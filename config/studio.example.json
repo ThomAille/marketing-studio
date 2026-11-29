@@ -1,0 +1,23 @@
+{
+  "studio": "Mon studio",
+  "timezone": "Europe/Paris",
+  "platforms": [
+    "tiktok",
+    "instagram",
+    "youtube"
+  ],
+  "scheduleAheadDays": 3,
+  "minBankDays": 10,
+  "generateBatch": 7,
+  "dailyRunTime": "09:00",
+  "claudeModel": null,
+  "generationSkills": [
+    "social-content",
+    "content-calendar"
+  ],
+  "studioProfile": null,
+  "studioPillars": [
+    "coulisses"
+  ],
+  "games": []
+}

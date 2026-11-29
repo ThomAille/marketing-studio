@@ -1,0 +1,159 @@
+use anyhow::{Context, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::sync::Mutex;
+
+use super::workspace::Workspace;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Envoyé (Upload-Post, YouTube, TikTok) avec une date de publication.
+    Scheduled,
+    Published,
+    Failed,
+    /// Retiré de la file par l'utilisateur.
+    Skipped,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlatformResult {
+    pub success: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// Où en est un réseau publié sans Upload-Post (YouTube, TikTok, Instagram, X).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DirectState {
+    /// TikTok : le brouillon partira le jour prévu. Instagram, X : publiés à l'heure prévue.
+    Waiting,
+    /// Instagram, X : publication en cours. Un passage interrompu ici ne relance pas l'envoi.
+    Sending,
+    /// YouTube : vidéo envoyée, privée jusqu'à l'heure prévue.
+    Scheduled,
+    /// TikTok : brouillon dans la boîte de réception, à publier depuis l'app TikTok.
+    Draft,
+    Published,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Direct {
+    pub state: DirectState,
+    /// Compte connecté qui publie (celui du jeu ou du studio).
+    pub account: String,
+    /// Identifiant de la vidéo YouTube, publish_id TikTok, média Instagram.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl Direct {
+    pub fn new(state: DirectState, account: &str, id: Option<String>) -> Self {
+        Self { state, account: account.to_string(), id, url: None, message: None }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderInfo {
+    /// Chemins relatifs au dossier data/
+    pub video: String,
+    pub poster: String,
+    pub hash: String,
+    pub at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PostState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub results: BTreeMap<String, PlatformResult>,
+    /// Réseaux publiés en direct (sans Upload-Post) et leur avancement.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub direct: BTreeMap<String, Direct>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub render: Option<RenderInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    pub started_at: DateTime<Utc>,
+    pub finished_at: DateTime<Utc>,
+    pub lines: Vec<String>,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct State {
+    #[serde(default)]
+    pub posts: BTreeMap<String, PostState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<RunSummary>,
+}
+
+pub fn key(game_id: &str, post_id: &str) -> String {
+    format!("{game_id}/{post_id}")
+}
+
+static LOCK: Mutex<()> = Mutex::new(());
+
+pub fn load(ws: &Workspace) -> Result<State> {
+    let path = ws.state_file();
+    if !path.exists() {
+        return Ok(State::default());
+    }
+    let text = fs::read_to_string(&path)?;
+    serde_json::from_str(&text).with_context(|| format!("État illisible : {}", path.display()))
+}
+
+fn save(ws: &Workspace, state: &State) -> Result<()> {
+    let path = ws.state_file();
+    fs::create_dir_all(ws.data())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(state)? + "\n")?;
+    fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+/// Relit l'état, applique la modification et l'écrit, sans entrelacement dans ce processus.
+pub fn update<R>(ws: &Workspace, f: impl FnOnce(&mut State) -> R) -> Result<R> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = load(ws)?;
+    let out = f(&mut state);
+    save(ws, &state)?;
+    Ok(out)
+}
+
+pub fn update_post(ws: &Workspace, key: &str, f: impl FnOnce(&mut PostState)) -> Result<()> {
+    update(ws, |s| {
+        let entry = s.posts.entry(key.to_string()).or_default();
+        f(entry);
+        entry.updated_at = Some(Utc::now());
+    })
+}

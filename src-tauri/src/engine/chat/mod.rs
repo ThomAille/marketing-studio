@@ -1,0 +1,384 @@
+//! Assistant marketing de l'app : Claude Code (`claude -p`) avec les skills OpenClaudia, comme
+//! les discussions de nakiros-app. Claude demande l'accord de l'utilisateur pour ce que son mode
+//! ne laisse pas passer, pose ses questions à choix et propose ses plans ; l'app les montre et
+//! renvoie les réponses sur l'entrée standard de Claude. Une conversation par contexte (« studio »
+//! ou l'id d'un projet), reprise d'un message à l'autre (`--resume`).
+
+mod claude;
+mod prompt;
+pub mod rights;
+mod turn;
+
+use anyhow::{anyhow, bail, Result};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::Notify;
+
+use super::config;
+use super::workspace::Workspace;
+pub use rights::Mode;
+pub use turn::send;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Author {
+    Human,
+    Claude,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub question: String,
+    pub header: String,
+    pub options: Vec<QuestionOption>,
+    pub multi_select: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswer {
+    pub question: String,
+    pub answer: Option<String>,
+}
+
+/// Un élément de la conversation, dans l'ordre où il arrive.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Item {
+    Text {
+        author: Author,
+        text: String,
+        at: DateTime<Utc>,
+        /// La méthode OpenClaudia lancée avec ce message.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        skill: Option<String>,
+    },
+    /// Ce que Claude a fait : lu, cherché, modifié, lancé…
+    Tool { action: String, target: String },
+    /// La réponse de l'utilisateur à une demande d'autorisation.
+    Permission {
+        tool: String,
+        target: String,
+        allowed: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        always: Option<String>,
+    },
+    Questions { questions: Vec<Question> },
+    Answers { answers: Vec<QuestionAnswer> },
+    /// Le plan proposé en mode Plan ; ouvert tant que rien n'a été dit depuis.
+    Plan { plan: String },
+    /// Images arrivées dans un dossier `generated/` pendant le tour (Codex).
+    Images { files: Vec<String> },
+    Notice {
+        text: String,
+        #[serde(default)]
+        error: bool,
+    },
+}
+
+impl Item {
+    pub fn notice(text: impl Into<String>, error: bool) -> Self {
+        Item::Notice { text: text.into(), error }
+    }
+}
+
+/// Ce que l'app montre en direct pendant un tour.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ChatEvent {
+    Delta { text: String },
+    Item { item: Item },
+    /// Claude demande à utiliser un outil : l'utilisateur autorise ou refuse.
+    Permission {
+        request_id: String,
+        tool: String,
+        target: String,
+        /// Ce que Claude dit vouloir faire.
+        description: Option<String>,
+        /// Pour une modification : le texte remplacé et le nouveau, ou le début du fichier écrit.
+        detail: Option<String>,
+        warning: Option<String>,
+        /// L'accord « Toujours » proposé pour une commande.
+        suggestion: Option<String>,
+        /// Une modification de fichier, que « Passer en Édition auto » laisserait passer.
+        edit: bool,
+    },
+    Question { request_id: String, questions: Vec<Question> },
+    /// Le mode a changé pendant le tour (« Passer en Édition auto »).
+    Mode { mode: Mode },
+    Done { edited: bool },
+    Error { message: String },
+}
+
+/// La réponse de l'utilisateur à une demande.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum ChatAnswer {
+    Permission {
+        request_id: String,
+        allowed: bool,
+        note: Option<String>,
+        /// Un accord « Toujours » à garder (commandes).
+        always: Option<String>,
+        /// « Passer en Édition auto » : autorise et change le mode de la conversation.
+        #[serde(default)]
+        switch_mode: Option<Mode>,
+    },
+    Question { request_id: String, answers: Option<Vec<String>> },
+}
+
+impl ChatAnswer {
+    fn request_id(&self) -> &str {
+        match self {
+            ChatAnswer::Permission { request_id, .. } | ChatAnswer::Question { request_id, .. } => request_id,
+        }
+    }
+}
+
+/// Ancien format (avant les demandes d'autorisation).
+#[derive(Debug, Clone, Deserialize)]
+struct LegacyMessage {
+    role: String,
+    text: String,
+    at: DateTime<Utc>,
+    #[serde(default)]
+    tools: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatStore {
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub items: Vec<Item>,
+    /// Mode, modèle et réflexion choisis pour cette conversation.
+    #[serde(default)]
+    pub mode: Option<Mode>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing)]
+    messages: Vec<LegacyMessage>,
+}
+
+fn store_path(ws: &Workspace, context: &str) -> PathBuf {
+    ws.data().join("chat").join(format!("{context}.json"))
+}
+
+pub fn check_context(ws: &Workspace, context: &str) -> Result<()> {
+    if context == "studio" || config::load_studio(ws)?.games.iter().any(|g| g == context) {
+        Ok(())
+    } else {
+        bail!("Projet inconnu : {context}")
+    }
+}
+
+fn convert(old: Vec<LegacyMessage>) -> Vec<Item> {
+    let mut items = Vec::new();
+    for m in old {
+        match m.role.as_str() {
+            "user" => items.push(Item::Text { author: Author::Human, text: m.text, at: m.at, skill: None }),
+            "assistant" => {
+                items.extend(m.tools.into_iter().map(|t| Item::Tool { action: "other".into(), target: t }));
+                items.push(Item::Text { author: Author::Claude, text: m.text, at: m.at, skill: None });
+            }
+            _ => items.push(Item::notice(m.text, false)),
+        }
+    }
+    items
+}
+
+pub fn load_store(ws: &Workspace, context: &str) -> ChatStore {
+    let mut store: ChatStore = fs::read_to_string(store_path(ws, context))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    if store.items.is_empty() && !store.messages.is_empty() {
+        store.items = convert(std::mem::take(&mut store.messages));
+    }
+    store
+}
+
+fn save_store(ws: &Workspace, context: &str, store: &ChatStore) -> Result<()> {
+    fs::create_dir_all(ws.data().join("chat"))?;
+    let path = store_path(ws, context);
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(store)?)?;
+    fs::rename(tmp, path)?;
+    Ok(())
+}
+
+fn update_store(ws: &Workspace, context: &str, f: impl FnOnce(&mut ChatStore)) -> Result<ChatStore> {
+    let mut store = load_store(ws, context);
+    f(&mut store);
+    save_store(ws, context, &store)?;
+    Ok(store)
+}
+
+/// Nouvelle conversation : l'historique repart de zéro, les choix (mode, modèle) restent.
+pub fn reset(ws: &Workspace, context: &str) -> Result<()> {
+    update_store(ws, context, |s| {
+        s.session_id = None;
+        s.items.clear();
+    })
+    .map(|_| ())
+}
+
+pub fn set_mode(ws: &Workspace, context: &str, mode: Mode) -> Result<()> {
+    check_context(ws, context)?;
+    update_store(ws, context, |s| s.mode = Some(mode)).map(|_| ())
+}
+
+/// Un modèle comme la ligne de commande le prend (`opus`, `claude-opus-5-5`), une réflexion en minuscules.
+fn valid_choice(value: &Option<String>, effort: bool) -> bool {
+    value.as_deref().is_none_or(|v| {
+        !v.is_empty()
+            && v.len() <= 100
+            && !v.starts_with('-')
+            && v.chars().all(|c| if effort { c.is_ascii_lowercase() } else { c.is_ascii_alphanumeric() || "-_.:[]".contains(c) })
+    })
+}
+
+pub fn set_choice(ws: &Workspace, context: &str, model: Option<String>, effort: Option<String>) -> Result<()> {
+    check_context(ws, context)?;
+    if !valid_choice(&model, false) || !valid_choice(&effort, true) {
+        bail!("Modèle ou réflexion invalide");
+    }
+    update_store(ws, context, |s| {
+        s.model = model;
+        s.effort = effort;
+    })
+    .map(|_| ())
+}
+
+/// Le tour en cours, partagé entre la commande qui l'a lancé et celles qui y répondent.
+#[derive(Default)]
+pub struct Live {
+    busy: AtomicBool,
+    pub cancel: Notify,
+    inner: Mutex<LiveInner>,
+}
+
+#[derive(Default)]
+struct LiveInner {
+    context: Option<String>,
+    answers: Option<UnboundedSender<ChatAnswer>>,
+    pending: Vec<ChatEvent>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveStatus {
+    pub busy: bool,
+    pub context: Option<String>,
+    /// Les demandes qui attendent l'utilisateur (à remontrer après un rechargement).
+    pub pending: Vec<ChatEvent>,
+}
+
+impl Live {
+    /// Réserve l'assistant pour un tour ; faux s'il répond déjà.
+    pub fn try_start(&self) -> bool {
+        !self.busy.swap(true, Ordering::SeqCst)
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, LiveInner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn begin(&self, context: &str, answers: UnboundedSender<ChatAnswer>) {
+        let mut inner = self.lock();
+        inner.context = Some(context.to_string());
+        inner.answers = Some(answers);
+        inner.pending.clear();
+    }
+
+    pub fn finish(&self) {
+        let mut inner = self.lock();
+        inner.context = None;
+        inner.answers = None;
+        inner.pending.clear();
+        self.busy.store(false, Ordering::SeqCst);
+    }
+
+    fn add_pending(&self, event: ChatEvent) {
+        self.lock().pending.push(event);
+    }
+
+    fn remove_pending(&self, id: &str) {
+        self.lock().pending.retain(|e| !matches!(e,
+            ChatEvent::Permission { request_id, .. } | ChatEvent::Question { request_id, .. } if request_id == id));
+    }
+
+    /// Transmet la réponse de l'utilisateur au tour en cours.
+    pub fn answer(&self, answer: ChatAnswer) -> Result<()> {
+        let inner = self.lock();
+        let known = inner.pending.iter().any(|e| matches!(e,
+            ChatEvent::Permission { request_id, .. } | ChatEvent::Question { request_id, .. } if request_id == answer.request_id()));
+        if !known {
+            bail!("Cette demande n'attend plus de réponse");
+        }
+        inner
+            .answers
+            .as_ref()
+            .ok_or_else(|| anyhow!("Aucune réponse en cours"))?
+            .send(answer)
+            .map_err(|_| anyhow!("La réponse est terminée"))
+    }
+
+    pub fn status(&self) -> LiveStatus {
+        let inner = self.lock();
+        LiveStatus { busy: self.is_busy(), context: inner.context.clone(), pending: inner.pending.clone() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_conversations_become_items() {
+        let json = r#"{"sessionId":"s","messages":[
+            {"role":"user","text":"Bonjour","at":"2026-11-28T10:00:00Z"},
+            {"role":"assistant","text":"Salut","at":"2026-11-28T10:00:05Z","tools":["Lecture de product.md"]}]}"#;
+        let mut store: ChatStore = serde_json::from_str(json).unwrap();
+        store.items = convert(std::mem::take(&mut store.messages));
+        assert_eq!(store.items.len(), 3);
+        assert!(matches!(&store.items[1], Item::Tool { target, .. } if target == "Lecture de product.md"));
+        let saved = serde_json::to_value(&store).unwrap();
+        assert!(saved.get("messages").is_none());
+        assert_eq!(saved["items"][0]["kind"], "text");
+        assert_eq!(saved["items"][0]["author"], "human");
+    }
+
+    #[test]
+    fn answers_are_read_as_the_app_sends_them() {
+        let a: ChatAnswer = serde_json::from_str(
+            r#"{"kind":"permission","requestId":"r1","allowed":true,"note":null,"always":"npm *","switchMode":"editAuto"}"#,
+        )
+        .unwrap();
+        assert!(matches!(a, ChatAnswer::Permission { switch_mode: Some(Mode::EditAuto), .. }));
+        let event = serde_json::to_value(ChatEvent::Question { request_id: "q".into(), questions: vec![] }).unwrap();
+        assert_eq!(event["requestId"], "q");
+        assert!(!valid_choice(&Some("--bad".into()), false));
+        assert!(valid_choice(&Some("claude-opus-5-5[1m]".into()), false));
+    }
+}

@@ -1,0 +1,40 @@
+[package]
+name = "tool-marketing"
+version = "0.1.0"
+description = "Marketing Studio : vidéos courtes générées et programmées automatiquement"
+edition = "2021"
+default-run = "tool-marketing"
+
+[lib]
+name = "tool_marketing_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "time", "sync", "net", "fs"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
+tauri-plugin-dialog = "2"
+sha2 = "0.10"
+
+# Le décodage des captures PNG est très lent sans optimisation, même en dev.
+[profile.dev.package.image]
+opt-level = 3
+[profile.dev.package.png]
+opt-level = 3
+[profile.dev.package.fdeflate]
+opt-level = 3
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+[profile.dev.package.zune-jpeg]
+opt-level = 3

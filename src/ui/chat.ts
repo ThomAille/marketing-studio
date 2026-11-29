@@ -1,0 +1,459 @@
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import type { Project, Skill } from './api';
+import { matchingSkills, menuView, toolsBar } from './chatComposer';
+import { suggestions } from './chatSide';
+import { cardOf, cards, chat, hooks, ui, type Agreement, type ChatEvent, type Status, type Store } from './chatState';
+import { answerOf, itemsView, liveView, modeOf, requestView, type Mode } from './chatView';
+import { esc } from './format';
+import { icon } from './icons';
+
+export { chatSidebar } from './chatSide';
+
+/**
+ * L'assistant, comme les discussions de nakiros-app : Claude demande l'accord pour ce que son
+ * mode ne laisse pas passer, pose ses questions à choix, propose ses plans ; le mode, le modèle et
+ * la méthode se choisissent à côté de l'envoi ; un message écrit pendant la réponse part après.
+ */
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const input = () => $<HTMLTextAreaElement>('#chat-input');
+
+const nearBottom = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+const scrollDown = () => requestAnimationFrame(() => ($('#chat-log').scrollTop = $('#chat-log').scrollHeight));
+
+function renderItems() {
+  const el = $('#chat-items');
+  if (!chat.items.length && !chat.busy) {
+    el.innerHTML = `<div class="chat-empty">
+      <p>Pose une question marketing ou demande une tâche : l’assistant choisit la bonne méthode OpenClaudia, lit la config de tes jeux et te demande ton accord pour ce que son mode ne laisse pas passer.</p>
+      <div class="suggestions">${suggestions(hooks.projects().find((p) => p.id === chat.context)).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+    </div>`;
+    return;
+  }
+  el.innerHTML = itemsView(chat.items, {
+    planOpen: !chat.busy && chat.requests.length === 0,
+    revising: ui.revising,
+    hideLastQuestions: chat.requests.some((r) => r.kind === 'question'),
+  });
+}
+
+const renderLive = () => ($('#chat-live').innerHTML = chat.busy && (chat.streaming || !chat.requests.length) ? liveView(chat.streaming) : '');
+
+function renderRequests() {
+  const queued = chat.queue
+    .map((q) => `<div class="msg human queued"><div class="bubble">${esc(q.text)}<span class="queued-tag">partira à la fin de la réponse</span></div></div>`)
+    .join('');
+  $('#chat-requests').innerHTML = chat.requests.map((r) => requestView(r, cardOf(r))).join('') + queued;
+}
+
+function renderComposer() {
+  $('#chat-tools').innerHTML = toolsBar(chat.mode, chat.model, chat.effort);
+  $('#chat-skill-chip').innerHTML = chat.skill
+    ? `<span class="skill-chip">${icon('slash', 12)} ${esc(chat.skill)}<button type="button" class="ghost" data-skill-clear aria-label="Retirer la méthode">${icon('x', 12)}</button></span>`
+    : '';
+  const m = $('#chat-menu');
+  m.hidden = !ui.menu;
+  m.innerHTML = ui.menu ? menuView(ui.menu, chat) : '';
+  $('#chat-stop').hidden = !chat.busy;
+  $('#chat-hint').textContent = chat.requests.length
+    ? 'Claude attend ta réponse ci-dessus.'
+    : chat.busy
+      ? 'Ton message partira à la fin de la réponse · ■ arrête Claude'
+      : 'Entrée pour envoyer · Maj+Entrée pour aller à la ligne · / pour lancer une méthode OpenClaudia';
+}
+
+function render() {
+  const stick = nearBottom($('#chat-log'));
+  renderItems();
+  renderLive();
+  renderRequests();
+  renderComposer();
+  const project = hooks.projects().find((p) => p.id === chat.context);
+  $('#chat-title').textContent = project ? project.name : 'Tout le studio';
+  if (stick || chat.busy) scrollDown();
+}
+
+async function loadHistory() {
+  try {
+    const store = await invoke<Store>('chat_history', { context: chat.context });
+    chat.items = store.items ?? [];
+    chat.mode = store.mode ?? 'editAuto';
+    chat.model = store.model;
+    chat.effort = store.effort;
+  } catch {
+    chat.items = [];
+  }
+  ui.revising = null;
+}
+
+async function loadAgreements() {
+  try {
+    chat.agreements = await invoke<Agreement[]>('chat_agreements');
+  } catch {
+    chat.agreements = [];
+  }
+}
+
+const notice = (text: string, error = false) => chat.items.push({ kind: 'notice', text, error });
+
+async function send(text: string, skill: string | null = null) {
+  text = text.trim();
+  const typed = /^\/([\w.:-]+)(?:\s+([\s\S]*))?$/.exec(text);
+  if (!skill && typed && chat.skills.some((k) => k.name === typed[1])) {
+    skill = typed[1];
+    text = (typed[2] ?? '').trim();
+  }
+  if (!text && skill) text = `Lance la méthode ${skill}.`;
+  if (!text) return;
+  if (chat.busy) {
+    chat.queue.push({ text, skill });
+    renderRequests();
+    scrollDown();
+    return;
+  }
+  ui.revising = null;
+  chat.items.push({ kind: 'text', author: 'human', text, at: new Date().toISOString(), skill });
+  chat.busy = true;
+  chat.streaming = '';
+  hooks.changed();
+  render();
+  scrollDown();
+  try {
+    await invoke('chat_send', { text, context: chat.context, skill });
+  } catch (e) {
+    notice(String(e), true);
+    chat.busy = false;
+    hooks.changed();
+    render();
+  }
+}
+
+function finishTurn(edited: boolean) {
+  chat.busy = false;
+  chat.streaming = '';
+  chat.requests = [];
+  cards.clear();
+  if (edited) {
+    notice('✓ Configuration mise à jour : les changements sont visibles dans l’app.');
+    hooks.edited();
+  }
+  void loadAgreements().then(hooks.changed);
+  render();
+  hooks.changed();
+  const next = chat.queue.shift();
+  if (next) void send(next.text, next.skill);
+}
+
+async function answer(requestId: string, payload: Record<string, unknown>) {
+  try {
+    await invoke('chat_answer', { answer: { requestId, ...payload } });
+    chat.requests = chat.requests.filter((r) => r.requestId !== requestId);
+    cards.delete(requestId);
+  } catch (e) {
+    notice(String(e), true);
+  }
+  render();
+  hooks.changed();
+}
+
+const permission = (requestId: string, allowed: boolean, extra: Record<string, unknown> = {}) =>
+  answer(requestId, { kind: 'permission', allowed, note: null, always: null, switchMode: null, ...extra });
+
+async function setMode(mode: Mode) {
+  try {
+    await invoke('chat_set_mode', { context: chat.context, mode });
+    chat.mode = mode;
+  } catch (e) {
+    notice(String(e), true);
+    renderItems();
+  }
+  ui.menu = null;
+  renderComposer();
+}
+
+async function setChoice(model: string | null, effort: string | null) {
+  try {
+    await invoke('chat_set_choice', { context: chat.context, model, effort });
+    chat.model = model;
+    chat.effort = effort;
+  } catch (e) {
+    notice(String(e), true);
+    renderItems();
+  }
+  renderComposer();
+}
+
+function pickSkill(name: string) {
+  chat.skill = name;
+  const el = input();
+  el.value = el.value.replace(/^\/[\w.:-]*\s*/, '');
+  ui.menu = null;
+  renderComposer();
+  el.focus();
+}
+
+/** Change de projet (et de conversation). */
+export async function setChatContext(context: string) {
+  if (chat.busy || context === chat.context) return;
+  chat.context = context;
+  localStorage.setItem('chat-context', context);
+  await loadHistory();
+  hooks.changed();
+  render();
+}
+
+/** Choisit la méthode OpenClaudia lancée avec le prochain message. */
+export function setChatSkill(name: string) {
+  if (!chat.skills.some((k) => k.name === name)) return;
+  chat.skill = name;
+  renderComposer();
+}
+
+const autoGrow = (el: HTMLTextAreaElement) => {
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+};
+
+function onLogClick(t: HTMLElement) {
+  const suggestion = t.closest<HTMLElement>('[data-suggest]');
+  if (suggestion) return void send(suggestion.dataset.suggest ?? '');
+  const link = t.closest<HTMLAnchorElement>('a[href]');
+  if (link && /^https?:/.test(link.href)) return void openUrl(link.href);
+  const card = t.closest<HTMLElement>('[data-req]');
+  const r = card && chat.requests.find((x) => x.requestId === card.dataset.req);
+  if (r && r.kind === 'permission') {
+    const s = cardOf(r);
+    const act = t.closest<HTMLElement>('[data-req-act]')?.dataset.reqAct;
+    if (act === 'allow') void permission(r.requestId, true);
+    else if (act === 'deny') void permission(r.requestId, false, { note: s.note.trim() || null });
+    else if (act === 'switch') void permission(r.requestId, true, { switchMode: 'editAuto' });
+    else if (act === 'always' && s.always?.trim()) void permission(r.requestId, true, { always: s.always.trim() });
+    else if (act === 'ask-always' || act === 'back') {
+      s.always = act === 'back' ? null : r.suggestion;
+      renderRequests();
+      $<HTMLInputElement>(`[data-req="${CSS.escape(r.requestId)}"] [data-req-always]`)?.focus();
+    }
+    return;
+  }
+  if (r && r.kind === 'question') {
+    const s = cardOf(r);
+    const q = r.questions[s.step];
+    const c = s.choices[s.step];
+    const pick = t.closest<HTMLElement>('[data-q-pick]');
+    const act = t.closest<HTMLElement>('[data-q-act]')?.dataset.qAct;
+    if (pick) {
+      const label = q.options[Number(pick.dataset.qPick)].label;
+      if (q.multiSelect) c.picked = c.picked.includes(label) ? c.picked.filter((x) => x !== label) : [...c.picked, label];
+      else Object.assign(c, { picked: [label], otherOn: false });
+    } else if (t.closest('[data-q-other]')) {
+      if (q.multiSelect) c.otherOn = !c.otherOn;
+      else Object.assign(c, { picked: [], otherOn: true });
+    } else if (act === 'skip') return void answer(r.requestId, { kind: 'question', answers: null });
+    else if (act === 'send') return void answer(r.requestId, { kind: 'question', answers: s.choices.map(answerOf) });
+    else if (act === 'next' || act === 'prev') s.step += act === 'next' ? 1 : -1;
+    else return;
+    renderRequests();
+    return;
+  }
+  const plan = t.closest<HTMLElement>('[data-plan]')?.dataset.plan;
+  const approve = t.closest<HTMLElement>('[data-plan-approve]')?.dataset.planApprove as Mode | undefined;
+  if (approve) {
+    void setMode(approve).then(() => send(`J’approuve ton plan, en ${modeOf(approve).label} : mets-le en œuvre.`));
+  } else if (plan === 'revise' || plan === 'back') {
+    ui.revising = plan === 'revise' ? '' : null;
+    renderItems();
+    $<HTMLTextAreaElement>('[data-plan-note]')?.focus();
+  } else if (plan === 'send' && ui.revising?.trim()) {
+    void send(ui.revising);
+  }
+}
+
+/** Ce qui s'écrit dans les cartes : gardé sans tout redessiner. */
+function onLogInput(t: HTMLInputElement | HTMLTextAreaElement) {
+  if (t.matches('[data-plan-note]')) return void (ui.revising = t.value);
+  const card = t.closest<HTMLElement>('[data-req]');
+  const r = card && chat.requests.find((x) => x.requestId === card.dataset.req);
+  if (!r) return;
+  const s = cardOf(r);
+  if (t.matches('[data-req-note]')) s.note = t.value;
+  if (t.matches('[data-req-always]')) {
+    s.always = t.value;
+    card.querySelector<HTMLButtonElement>('[data-req-act="always"]')!.disabled = !t.value.trim();
+  }
+  if (t.matches('[data-q-other-text]') && r.kind === 'question') {
+    s.choices[s.step].other = t.value;
+    const next = card.querySelector<HTMLButtonElement>('[data-q-act="send"], [data-q-act="next"]');
+    if (next) next.disabled = !answerOf(s.choices[s.step]);
+  }
+}
+
+function onComposerKey(ev: KeyboardEvent) {
+  if (ev.isComposing) return;
+  if (ui.menu?.kind === 'skill') {
+    const options = matchingSkills(chat.skills, ui.menu.query);
+    if (options.length && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      ev.preventDefault();
+      ui.menu.highlight = (ui.menu.highlight + (ev.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length;
+      return renderComposer();
+    }
+    if (options.length && (ev.key === 'Enter' || ev.key === 'Tab')) {
+      ev.preventDefault();
+      return pickSkill(options[Math.min(ui.menu.highlight, options.length - 1)].name);
+    }
+  }
+  if (ev.key === 'Escape' && ui.menu) {
+    ui.menu = null;
+    return renderComposer();
+  }
+  if (ev.key === 'Enter' && !ev.shiftKey) {
+    ev.preventDefault();
+    $<HTMLFormElement>('#chat-form').requestSubmit();
+  }
+}
+
+function onComposerClick(t: HTMLElement) {
+  const open = t.closest<HTMLElement>('[data-menu]')?.dataset.menu;
+  if (open) {
+    ui.menu = ui.menu?.kind === open ? null : open === 'skill' ? { kind: 'skill', query: '', highlight: 0 } : { kind: open as 'mode' | 'model' };
+    renderComposer();
+    if (open === 'skill') input().focus();
+    return;
+  }
+  const mode = t.closest<HTMLElement>('[data-set-mode]')?.dataset.setMode;
+  if (mode) return void setMode(mode as Mode);
+  const model = t.closest<HTMLElement>('[data-set-model]');
+  if (model) return void setChoice(model.dataset.setModel || null, chat.effort);
+  const effort = t.closest<HTMLElement>('[data-set-effort]');
+  if (effort) return void setChoice(chat.model, effort.dataset.setEffort || null);
+  const skill = t.closest<HTMLElement>('[data-pick-skill]')?.dataset.pickSkill;
+  if (skill) return pickSkill(skill);
+  if (t.closest('[data-skill-clear]')) {
+    chat.skill = null;
+    renderComposer();
+  }
+}
+
+export async function initChat(edited: () => void, projects: () => Project[], changed: () => void) {
+  hooks.projects = projects;
+  hooks.changed = changed;
+  hooks.edited = edited;
+  try {
+    chat.skills = await invoke<Skill[]>('skills');
+  } catch {
+    chat.skills = [];
+  }
+  const status = await invoke<Status>('chat_status').catch(() => null);
+  if (status?.busy && status.context) {
+    chat.context = status.context;
+    chat.busy = true;
+    chat.requests = status.pending;
+  }
+  await Promise.all([loadHistory(), loadAgreements()]);
+  hooks.changed();
+  render();
+
+  await listen<ChatEvent>('chat-event', (ev) => {
+    const e = ev.payload;
+    if (e.kind === 'delta') {
+      const stick = nearBottom($('#chat-log'));
+      chat.streaming += e.text;
+      renderLive();
+      if (stick) scrollDown();
+    } else if (e.kind === 'item') {
+      if (e.item.kind === 'text' && e.item.author === 'claude') chat.streaming = '';
+      chat.items.push(e.item);
+      render();
+    } else if (e.kind === 'permission' || e.kind === 'question') {
+      if (!chat.requests.some((r) => r.requestId === e.requestId)) chat.requests.push(e);
+      render();
+      hooks.changed();
+    } else if (e.kind === 'mode') {
+      chat.mode = e.mode;
+      renderComposer();
+    } else if (e.kind === 'done') {
+      finishTurn(e.edited);
+    } else if (e.kind === 'error') {
+      notice(e.message, true);
+      finishTurn(false);
+    }
+  });
+
+  document.addEventListener('click', async (ev) => {
+    const t = ev.target as HTMLElement;
+    const conv = t.closest<HTMLElement>('[data-chat-context]');
+    if (conv) return void setChatContext(conv.dataset.chatContext!);
+    const remove = t.closest<HTMLElement>('[data-agreement-remove]');
+    if (remove) {
+      await invoke('chat_agreement_remove', { pattern: remove.dataset.agreementRemove }).catch((e) => notice(String(e), true));
+      await loadAgreements();
+      return hooks.changed();
+    }
+    if (t.closest('[data-chat-reset]')) {
+      try {
+        await invoke('chat_reset', { context: chat.context });
+        chat.items = [];
+        ui.revising = null;
+      } catch (e) {
+        notice(String(e), true);
+      }
+      render();
+      hooks.changed();
+      return;
+    }
+    // Un bouton redessiné par le clic n'est plus dans la page : ce n'est pas un clic à côté.
+    if (ui.menu && t.isConnected && !t.closest('#chat-form')) {
+      ui.menu = null;
+      renderComposer();
+    }
+  });
+
+  const log = $('#chat-log');
+  log.addEventListener('click', (ev) => onLogClick(ev.target as HTMLElement));
+  log.addEventListener('input', (ev) => onLogInput(ev.target as HTMLInputElement));
+  log.addEventListener('keydown', (ev) => {
+    const t = ev.target as HTMLElement;
+    if (ev.key === 'Enter' && t.matches('[data-req-always]')) {
+      ev.preventDefault();
+      t.closest('[data-req]')?.querySelector<HTMLButtonElement>('[data-req-act="always"]')?.click();
+    }
+  });
+
+  const form = $<HTMLFormElement>('#chat-form');
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const el = input();
+    const skill = chat.skill;
+    if (!el.value.trim() && !skill) return;
+    const text = el.value;
+    el.value = '';
+    chat.skill = null;
+    ui.menu = null;
+    autoGrow(el);
+    renderComposer();
+    void send(text, skill);
+  });
+  form.addEventListener('click', (ev) => onComposerClick(ev.target as HTMLElement));
+  $('#chat-stop').addEventListener('click', () => void invoke('chat_stop'));
+  const el = input();
+  el.addEventListener('keydown', onComposerKey);
+  el.addEventListener('input', () => {
+    autoGrow(el);
+    const typing = /^\/([\w.:-]*)$/.exec(el.value);
+    if (typing) ui.menu = { kind: 'skill', query: typing[1], highlight: 0 };
+    else if (ui.menu?.kind === 'skill' && el.value) ui.menu = null;
+    renderComposer();
+  });
+}
+
+export const focusChat = () => input().focus();
+
+/** Prépare un message dans la zone de saisie (l'utilisateur relit puis envoie). */
+export const prefillChat = (text: string) => {
+  const el = input();
+  el.value = text;
+  autoGrow(el);
+  el.focus();
+  el.setSelectionRange(text.length, text.length);
+};

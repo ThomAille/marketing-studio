@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Marketing Studio</title>
+  </head>
+  <body data-view="planning">
+    <div class="app">
+      <nav id="rail" class="rail" aria-label="Navigation principale"></nav>
+      <aside id="sidebar" class="sidebar" aria-label="Menu"></aside>
+      <main class="main">
+        <section id="view-planning" class="view" aria-label="Planning"></section>
+        <section id="view-drafts" class="view" aria-label="À valider"></section>
+        <section id="view-project" class="view" aria-label="Projet"></section>
+        <section id="view-settings" class="view" aria-label="Réglages"></section>
+        <section id="view-assistant" class="view" aria-label="Assistant marketing">
+          <div class="assistant-inner">
+            <header class="chat-head">
+              <div>
+                <p class="eyebrow">Assistant · méthodes OpenClaudia</p>
+                <h1 id="chat-title">Tout le studio</h1>
+              </div>
+            </header>
+            <div id="chat-log" class="chat-log">
+              <div id="chat-items" class="chat-items"></div>
+              <div id="chat-live"></div>
+              <div id="chat-requests" class="chat-requests"></div>
+            </div>
+            <form id="chat-form" class="composer">
+              <div id="chat-menu" class="chat-menu" hidden></div>
+              <div id="chat-skill-chip"></div>
+              <textarea id="chat-input" rows="1" placeholder="Demande quelque chose à l’assistant…"></textarea>
+              <div class="composer-bar">
+                <div id="chat-tools" class="composer-tools"></div>
+                <div class="composer-send">
+                  <button type="button" id="chat-stop" class="icon-btn stop-btn" title="Arrêter Claude" hidden>■</button>
+                  <button id="chat-send" class="primary send-btn" aria-label="Envoyer">↑</button>
+                </div>
+              </div>
+            </form>
+            <p id="chat-hint" class="composer-hint"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+    <div id="scrim" class="scrim"></div>
+    <aside id="drawer" class="drawer" aria-label="Détail du post"></aside>
+    <div id="log" class="log-panel"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

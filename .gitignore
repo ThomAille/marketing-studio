@@ -1,0 +1,18 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+data/assets/
+data/renders/
+data/tmp/
+data/logs/
+data/.run.lock
+data/state.json.tmp
+.env
+.DS_Store
+
+# Propre à chaque utilisateur : réglages du studio, projets, état et historique, réglages Claude locaux
+config/studio.json
+config/games/
+data/
+.claude/settings.local.json

@@ -1,0 +1,50 @@
+import type { Project, Skill } from './api';
+import type { Menu } from './chatComposer';
+import type { CardState, Item, Mode, Request } from './chatView';
+
+/** L'état du chat de l'assistant, partagé par son menu latéral et sa page. */
+
+export type Store = { items: Item[]; mode: Mode | null; model: string | null; effort: string | null };
+export type ChatEvent =
+  | { kind: 'delta'; text: string }
+  | { kind: 'item'; item: Item }
+  | Request
+  | { kind: 'mode'; mode: Mode }
+  | { kind: 'done'; edited: boolean }
+  | { kind: 'error'; message: string };
+export type Status = { busy: boolean; context: string | null; pending: Request[] };
+export type Agreement = { pattern: string; at: string };
+
+export const chat = {
+  items: [] as Item[],
+  streaming: '',
+  busy: false,
+  context: localStorage.getItem('chat-context') ?? 'studio',
+  mode: 'editAuto' as Mode,
+  model: null as string | null,
+  effort: null as string | null,
+  skills: [] as Skill[],
+  /** La méthode lancée avec le prochain message. */
+  skill: null as string | null,
+  requests: [] as Request[],
+  queue: [] as { text: string; skill: string | null }[],
+  agreements: [] as Agreement[],
+};
+export const cards = new Map<string, CardState>();
+/** Le texte de « Modifier le plan », quand il est ouvert, et le menu ouvert de la zone de saisie. */
+export const ui = { revising: null as string | null, menu: null as Menu };
+export const hooks = {
+  projects: (() => []) as () => Project[],
+  changed: (() => {}) as () => void,
+  edited: (() => {}) as () => void,
+};
+
+export const cardOf = (r: Request): CardState => {
+  let s = cards.get(r.requestId);
+  if (!s) {
+    s = { note: '', always: null, step: 0, choices: r.kind === 'question' ? r.questions.map(() => ({ picked: [], other: '', otherOn: false })) : [] };
+    cards.set(r.requestId, s);
+  }
+  return s;
+};
+
