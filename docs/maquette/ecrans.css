@@ -1,0 +1,8 @@
+body{margin:0;background:#0D0E12}
+a{color:#C9CDD6}a:hover{color:#FFFFFF}
+button{font-family:inherit;cursor:pointer}
+.ms-hov:hover{background:#1A1C22 !important;color:#F1F2F4 !important}
+.ms-past:hover{transform:translateY(-1px)}
+.ms-ghost:hover{border-color:#4A4E5B !important;color:#F1F2F4 !important}
+.ms-prim:hover{background:#FFFFFF !important}
+.rg-tile:hover{border-color:#4A4E5B !important}

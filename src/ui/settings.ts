@@ -1,113 +1,209 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { api, NETWORKS, type Health, type Profile, type Project, type Skill, type StudioForm } from './api';
-import { accountUses, directCard, savedMessage, type DirectNetwork } from './direct';
-import { esc } from './format';
+import { api, NETWORKS, type CommentSettings, type Health, type Profile, type Project, type Skill, type StudioForm } from './api';
+import { DIRECT, networkCard, networkState, networkUses, savedMessage, type DirectNetwork } from './direct';
+import { dateShort, esc } from './format';
 
-type Ctx = { health: Health | null; projects: Project[] };
+type Ctx = { health: Health | null; projects: Project[]; section: SettingsSection };
+
+/** Les trois parties des Réglages, chacune sur sa page. */
+export type SettingsSection = 'networks' | 'comments' | 'auto';
+export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: string }[] = [
+  {
+    id: 'networks',
+    label: 'Réseaux et comptes',
+    lead: 'Pour chaque réseau, l’app dit comment elle y publie et avec quels comptes. Le mode choisi vaut pour tous les comptes du réseau.',
+  },
+  { id: 'comments', label: 'Commentaires', lead: 'Les réponses automatiques, projet par projet.' },
+  { id: 'auto', label: 'Automatisation', lead: 'Ce qui tourne tout seul sur ce Mac, et quand.' },
+];
 
 const s = {
   form: null as StudioForm | null,
   profiles: null as Profile[] | null,
   profilesError: null as string | null,
   skills: [] as Skill[],
+  comments: null as CommentSettings | null,
   busy: false,
 };
 
+const NET_LABEL: Record<string, string> = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok', x: 'X' };
+const COMMENT_NETS = ['youtube', 'instagram', 'tiktok'];
+
 let notify: (msg: string, kind?: 'info' | 'error') => void = () => {};
 let refreshApp: () => Promise<void> = async () => {};
-let getCtx: () => Ctx = () => ({ health: null, projects: [] });
+let getCtx: () => Ctx = () => ({ health: null, projects: [], section: 'networks' });
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const AUTO = NETWORKS.filter((n) => !n.manual);
 
-function profileCard(p: Profile, projects: Project[], studioProfile: string | null) {
+const listFr = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} et ${xs.at(-1)}`);
+
+/* ── Réseaux et comptes ─────────────────────────────────────────────── */
+
+function profileRow(p: Profile, projects: Project[], coulisses: string | null) {
   const users = projects.filter((x) => x.profile === p.username).map((x) => x.name);
-  if (p.username === studioProfile) users.push('coulisses');
+  if (p.username === coulisses) users.push('coulisses');
   const chips = AUTO.map((n) => {
     const a = p.accounts.find((x) => x.platform === n.id);
     return `<span class="chip ${a?.connected ? 'ok' : ''}" title="${esc(a?.handle ?? (a ? 'à reconnecter' : 'non connecté'))}">${n.label}${a?.connected && a.handle ? ` · ${esc(a.handle)}` : ''}</span>`;
   }).join('');
   return `
-  <div class="card profile">
-    <div>
-      <strong>${esc(p.displayName || p.username)}</strong> <code>${esc(p.username)}</code>
-      <p class="muted">${users.length ? `Utilisé par ${esc(users.join(', '))}` : 'Utilisé par aucun projet'}</p>
-      <div class="chips">${chips}</div>
-    </div>
-    <button class="small" data-connect="${esc(p.username)}">Connecter des réseaux</button>
+  <div class="acct">
+    <span class="acct-text"><span class="acct-name">${esc(p.displayName || p.username)} <code>${esc(p.username)}</code></span>
+      <span class="acct-who">${users.length ? esc(users.join(' · ')) : 'aucun projet'}</span><span class="chips">${chips}</span></span>
+    <span class="acct-ctl"><button class="small" data-connect="${esc(p.username)}">Connecter des réseaux</button></span>
   </div>`;
 }
 
-function view() {
-  const { health, projects } = getCtx();
-  const f = s.form;
-  if (!f || !health) return '<p class="muted">Chargement…</p>';
-  const scheduled = !!health.scheduleProgram;
-  const uses = accountUses(projects, f.studioProfile, f.studioPillars.includes('coulisses'));
+function uploadPostCard(health: Health, projects: Project[], f: StudioForm) {
+  const coulisses = f.studioPillars.includes('coulisses') ? f.studioProfile : null;
   const profiles = !health.apiKey
-    ? '<p class="muted">Ajoute ta clé API pour gérer tes comptes ici.</p>'
+    ? ''
     : s.profilesError
       ? `<p class="error-text">${esc(s.profilesError)}</p>`
       : s.profiles === null
         ? '<p class="muted">Chargement des comptes…</p>'
-        : s.profiles.map((p) => profileCard(p, projects, f.studioProfile)).join('') || '<p class="muted">Aucun compte pour l’instant.</p>';
-  return `
-  <div class="page settings">
-    <header class="page-head"><div><p class="eyebrow">Réglages</p><h1>Studio ${esc(f.studio)}</h1><p class="lead">Les comptes où l’app publie, le fonctionnement du studio et le passage automatique quotidien.</p></div></header>
-    <section class="card block" id="set-direct">
-      <h2 class="block-title">Publication directe, sans intermédiaire</h2>
-      <p class="hint">L’app publie elle-même, gratuitement : YouTube, TikTok et Instagram avec leurs API officielles (il faut créer une fois une « app » chez Google, TikTok et Meta), X par Claude dans ton Chrome. Ces apps sont les tiennes : tu les crées avec tes comptes et tu les présentes sur ton propre site (accueil, confidentialité, conditions, page de retour Instagram). Marketing Studio n’en fournit aucune. Un réseau connecté ici ne passe plus par Upload-Post. Instagram et X se publient à l’heure prévue : le Mac doit être allumé.</p>
-      <div class="direct-grid">
-        ${directCard('youtube', health, uses, projects)}
-        ${directCard('tiktok', health, uses, projects)}
-        ${directCard('instagram', health, uses, projects)}
-        ${directCard('x', health, uses, projects)}
-      </div>
-    </section>
-
-    <section class="card block" id="set-accounts">
-      <h2 class="block-title">Upload-Post · facultatif</h2>
-      <p class="hint">Les réseaux qui ne sont pas connectés en direct passent par Upload-Post, s’il est configuré. Un compte Upload-Post regroupe les réseaux d'un jeu (ou du studio) ; « Connecter des réseaux » ouvre la page où tu te connectes.</p>
+        : s.profiles.map((p) => profileRow(p, projects, coulisses)).join('') || '<p class="muted">Aucun compte pour l’instant.</p>';
+  return `<section class="card set-card">
+    <div class="set-row">
+      <span class="set-text"><strong>Intermédiaire facultatif · Upload-Post</strong>
+        <span>${health.apiKey ? 'Prend les réseaux qu’un compte n’a pas connectés ci-dessus.' : 'Non utilisé : chaque réseau ci-dessus passe par sa propre connexion.'} Utile seulement pour un réseau que l’app ne joint pas elle-même ; la clé reste sur ce Mac.</span></span>
       <form class="inline" data-settings="api-key">
-        <input type="password" name="key" autocomplete="off" placeholder="${health.apiKey ? 'Clé API enregistrée ✓ (en coller une autre pour la remplacer)' : 'Clé API Upload-Post'}" />
+        <input type="password" name="key" autocomplete="off" placeholder="${health.apiKey ? 'Clé enregistrée ✓ · coller une autre' : 'Colle ta clé ici'}" />
         <button class="small">${health.apiKey ? 'Remplacer' : 'Enregistrer'}</button>
-        <a href="https://app.upload-post.com" data-link class="small-link">Ouvrir Upload-Post</a>
       </form>
-      <div class="profiles">${profiles}</div>
-      ${health.apiKey ? `<form class="inline new-profile" data-settings="new-profile">
+    </div>
+    ${health.apiKey ? `<div class="accts">${profiles}</div>
+      <form class="inline" data-settings="new-profile">
         <input name="username" placeholder="identifiant (ex. odyssea)" required />
         <input name="display" placeholder="nom affiché (ex. Odyssea)" />
         <button class="small">Nouveau compte</button>
+        <a href="https://app.upload-post.com" data-link class="small-link">Ouvrir Upload-Post</a>
       </form>` : ''}
-    </section>
+  </section>`;
+}
 
-    <section class="card block" id="set-studio">
-      <h2 class="block-title">Studio</h2>
-      <form class="form" data-settings="studio">
-        <div class="grid3">
-          <label>Nom du studio<input name="studio" value="${esc(f.studio)}" /></label>
-          <label>Fuseau horaire<input name="timezone" value="${esc(f.timezone)}" /></label>
-          <label>Compte studio<input name="studioProfile" value="${esc(f.studioProfile ?? '')}" placeholder="mon-studio" /></label>
-        </div>
-        <div class="grid3">
-          <label>Passage quotidien à<input name="dailyRunTime" type="time" value="${esc(f.dailyRunTime)}" /></label>
-          <label>Programmer à l'avance (jours)<input name="scheduleAheadDays" type="number" min="1" max="14" value="${f.scheduleAheadDays}" /></label>
-          <label class="check"><input type="checkbox" name="coulisses" ${f.studioPillars.includes('coulisses') ? 'checked' : ''} /> Coulisses sur le compte studio</label>
-        </div>
-        <label>Réseaux par défaut des nouveaux projets</label>
-        <div class="chips">${NETWORKS.map((n) => `<label class="chip"><input type="checkbox" name="platform" value="${n.id}" ${f.platforms.includes(n.id) ? 'checked' : ''} /> ${n.label}</label>`).join('')}</div>
-        <label>Méthodes OpenClaudia pour écrire les posts automatiquement</label>
-        <div class="chips">${s.skills.filter((k) => k.featured || f.generationSkills.includes(k.name)).map((k) => `<label class="chip" title="${esc(k.description)}"><input type="checkbox" name="skill" value="${esc(k.name)}" ${f.generationSkills.includes(k.name) ? 'checked' : ''} /> ${esc(k.name)}</label>`).join('')}</div>
-        <div class="row"><button class="primary">Enregistrer</button></div>
+/** Ce qui s'applique quand un projet n'a rien choisi : ses réseaux, et le compte des coulisses. */
+function defaultsCard(f: StudioForm) {
+  return `<section class="card set-card">
+    <form class="form" data-settings="defaults">
+      <span class="set-text"><strong>Par défaut</strong><span>Pour les projets qui n’ont pas choisi leurs réseaux dans leurs propres réglages.</span></span>
+      <div class="chips">${NETWORKS.map((n) => `<label class="chip"><input type="checkbox" name="platform" value="${n.id}" ${f.platforms.includes(n.id) ? 'checked' : ''} /> ${n.label}</label>`).join('')}</div>
+      <div class="set-inline">
+        <label class="check"><input type="checkbox" name="coulisses" ${f.studioPillars.includes('coulisses') ? 'checked' : ''} /> Les posts « coulisses » de tous les projets partent sur le compte</label>
+        <input name="studioProfile" value="${esc(f.studioProfile ?? '')}" placeholder="identifiant du compte" />
+      </div>
+      <div class="row"><button class="small">Enregistrer</button></div>
+    </form>
+  </section>`;
+}
+
+function networksView(health: Health, projects: Project[], f: StudioForm) {
+  const coulisses = f.studioPillars.includes('coulisses') ? f.studioProfile : null;
+  const cards = DIRECT.map((n) => ({ n, uses: networkUses(n, health, projects, coulisses) }));
+  const states = cards.map((c) => networkState(c.n, health, c.uses));
+  const connected = states.reduce((a, x) => a + x.connected, 0);
+  const missing = states.reduce((a, x) => a + x.missing, 0);
+  const nets = cards.filter((c, i) => states[i].connected).length;
+  const summary = [
+    `<span class="sum"><i class="ok"></i>${connected} compte${connected > 1 ? 's' : ''} connecté${connected > 1 ? 's' : ''} sur ${nets} réseau${nets > 1 ? 'x' : ''}</span>`,
+    missing ? `<span class="sum"><i class="warn"></i>${missing} à connecter</span>` : '',
+  ].join('');
+  return `
+    <div class="sums">${summary}</div>
+    <div class="net-grid">${cards.map((c) => networkCard(c.n, health, c.uses, f.publishModes, projects)).join('')}</div>
+    ${defaultsCard(f)}
+    ${uploadPostCard(health, projects, f)}`;
+}
+
+/* ── Commentaires ───────────────────────────────────────────────────── */
+
+function commentsView(projects: Project[]) {
+  const c = s.comments;
+  if (!c) return '<p class="muted">Chargement…</p>';
+  const reconnect = c.reconnect.length
+    ? `<section class="set-warn"><strong><i></i>Reconnecte ${c.reconnect.length > 1 ? 'ces comptes' : 'ce compte'} pour lire les commentaires et y répondre</strong>
+        <span>${c.reconnect.map((r) => `${esc(NET_LABEL[r.network] ?? r.network)} « ${esc(r.name)} »`).join(', ')} : sa connexion date d’avant les commentaires. Déconnecte puis reconnecte-le dans « Réseaux et comptes ».</span></section>`
+    : '';
+  const rows = c.projects
+    .map((p) => {
+      const nets = (projects.find((x) => x.id === p.id)?.platforms ?? []).filter((n) => COMMENT_NETS.includes(n)).map((n) => NET_LABEL[n]);
+      const note = p.autoReplies ? `Claude répond seul sur ${listFr(nets) || 'ses réseaux'}` : 'Réponses automatiques désactivées : tout passe par « À valider »';
+      return `<label class="set-line" style="--project:${esc(p.color)}">
+        <span class="project-dot"></span>
+        <span class="set-text"><strong>${esc(p.name)}</strong><span>${note}</span></span>
+        <input type="checkbox" class="switch" data-auto-replies="${esc(p.id)}" ${p.autoReplies ? 'checked' : ''} aria-label="Réponses automatiques pour ${esc(p.name)}" />
+      </label>`;
+    })
+    .join('');
+  return `${reconnect}
+    <section class="card set-list">
+      ${rows}
+      <p class="set-foot">L’app lit les commentaires toutes les 30 minutes pendant 48 h, puis une fois par jour jusqu’à J+14 : YouTube et Instagram par leurs API, TikTok par Claude dans ton navigateur (${c.chrome ? 'il est ouvert' : '<span class="warn-text">fermé pour l’instant : les commentaires TikTok attendront</span>'}). Claude classe chaque commentaire et rédige la réponse dans sa langue. Il répond seul à un merci, à un compliment, à une question dont la fiche du projet a la réponse et, pour un jeu à énigmes, à une proposition de solution sans jamais donner de verdict avant la vidéo de solution. ${c.dailyMax} réponses par jour et par compte au plus, rien entre 23 h et 8 h. Le reste arrive dans « À valider » ; spam et insultes sont ignorés et notés au journal.</p>
+    </section>`;
+}
+
+/* ── Automatisation ─────────────────────────────────────────────────── */
+
+const ZONES: string[] = (() => {
+  try {
+    return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone');
+  } catch {
+    return [];
+  }
+})();
+
+function autoView(health: Health, f: StudioForm) {
+  const on = !!health.scheduleProgram;
+  const last = health.lastRun;
+  const zones = ZONES.includes(f.timezone) ? ZONES : [f.timezone, ...ZONES];
+  const tz = zones.length > 1
+    ? `<select name="timezone">${zones.map((z) => `<option ${z === f.timezone ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>`
+    : `<input name="timezone" value="${esc(f.timezone)}" />`;
+  const job = (name: string, note: string, when: string, state: string, tone: string) =>
+    `<div class="set-line"><span class="set-text"><strong>${name}</strong><span>${note}</span></span><span class="mono when">${when}</span><span class="net-state ${tone}"><i></i>${state}</span></div>`;
+  const lastState = last
+    ? `${esc(dateShort(last.finishedAt))} · ${last.errors.length ? `${last.errors.length} problème${last.errors.length > 1 ? 's' : ''}` : 'tout est bon'}`
+    : 'aucun passage';
+  return `
+    <section class="card set-card">
+      <form class="form set-grid" data-settings="auto">
+        <label>Fuseau horaire${tz}</label>
+        <label>Passage du matin<input name="dailyRunTime" type="time" value="${esc(f.dailyRunTime)}" /></label>
+        <label>Rappel des brouillons<input name="draftSessionTime" type="time" value="${esc(f.draftSessionTime || '18:00')}" /></label>
+        <label>Programmer à l’avance (jours)<input name="scheduleAheadDays" type="number" min="1" max="14" value="${f.scheduleAheadDays}" /></label>
+        <span class="set-hint">Le rappel liste en une seule notification ce qu’il y a à publier toi-même ce jour-là ; s’il n’y a qu’un brouillon, sa légende est déjà copiée.</span>
+        <div class="row"><button class="small">Enregistrer</button></div>
       </form>
     </section>
-
-    <section class="card block" id="set-auto">
-      <h2 class="block-title">Automatisation</h2>
-      <p>${scheduled ? `Active : chaque jour à ${esc(health.dailyRunTime)}, même app fermée (Mac allumé ou en veille).` : 'Désactivée : rien ne part tant que tu ne l’actives pas.'}</p>
-      <button class="${scheduled ? 'ghost' : 'primary'} small" data-action="${scheduled ? 'uninstall' : 'install'}">${scheduled ? 'Désactiver' : 'Activer'}</button>
-      <p class="hint">Dossier de travail : <code>${esc(health.workspace)}</code></p>
+    <section class="card set-list">
+      ${job('Passage du matin', `Rend les vidéos, programme ${f.scheduleAheadDays} jours à l’avance, fait écrire des posts quand la réserve baisse`, `tous les jours ${esc(f.dailyRunTime)}`, on ? lastState : 'désactivé', !on ? 'warn' : last?.errors.length ? 'warn' : 'ok')}
+      ${job('Publication et suivi', 'Publie à l’heure là où l’app publie seule, suit les brouillons, relève les chiffres et les commentaires', 'toutes les 15 min', on ? 'actif' : 'désactivé', on ? 'ok' : 'warn')}
+      <div class="set-line">
+        <span class="set-text"><strong>${on ? 'Actif, même app fermée' : 'Désactivé'}</strong><span>${on ? 'Le Mac doit être allumé ou en veille.' : 'Rien ne se prépare ni ne part tant que l’app est fermée.'}</span></span>
+        <button class="${on ? '' : 'primary'} small" data-action="${on ? 'uninstall' : 'install'}">${on ? 'Désactiver' : 'Activer'}</button>
+      </div>
     </section>
+    <section class="card set-card">
+      <form class="form" data-settings="skills">
+        <span class="set-text"><strong>Écriture des posts</strong><span>Quand la réserve d’un projet baisse, le passage du matin fait écrire de nouveaux posts avec ces méthodes OpenClaudia.</span></span>
+        <div class="chips">${s.skills.filter((k) => k.featured || f.generationSkills.includes(k.name)).map((k) => `<label class="chip" title="${esc(k.description)}"><input type="checkbox" name="skill" value="${esc(k.name)}" ${f.generationSkills.includes(k.name) ? 'checked' : ''} /> ${esc(k.name)}</label>`).join('')}</div>
+        <div class="row"><button class="small">Enregistrer</button></div>
+      </form>
+    </section>
+    <p class="hint">Dossier de travail : <code>${esc(health.workspace)}</code></p>`;
+}
+
+function view() {
+  const { health, projects, section } = getCtx();
+  const f = s.form;
+  if (!f || !health) return '<p class="muted">Chargement…</p>';
+  const meta = SETTINGS_SECTIONS.find((x) => x.id === section) ?? SETTINGS_SECTIONS[0];
+  const body = meta.id === 'comments' ? commentsView(projects) : meta.id === 'auto' ? autoView(health, f) : networksView(health, projects, f);
+  return `
+  <div class="page settings">
+    <header class="page-head"><div><p class="eyebrow">Réglages · ce Mac</p><h1>${meta.label}</h1><p class="lead">${meta.lead}</p></div></header>
+    ${body}
   </div>`;
 }
 
@@ -169,7 +265,7 @@ export function renderSettings() {
 
 export async function loadSettings() {
   try {
-    [s.form, s.skills] = await Promise.all([api.studioForm(), api.skills()]);
+    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings()]);
   } catch (e) {
     notify(String(e), 'error');
   }
@@ -190,6 +286,15 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
   notify = toast;
   refreshApp = refresh;
   const root = $('#view-settings');
+  /** Enregistre une partie des réglages : le reste du formulaire garde ses valeurs. */
+  const save = async (form: HTMLElement | null, patch: Partial<StudioForm>, message = 'Réglages enregistrés') => {
+    if (!s.form) return;
+    await api.studioSave({ ...s.form, ...patch });
+    if (form) forget(form);
+    notify(message);
+    await refreshApp();
+    await loadSettings();
+  };
   root.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const el = ev.target as HTMLFormElement;
@@ -198,7 +303,7 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
       if (el.dataset.settings === 'direct-app') {
         const network = el.dataset.network as DirectNetwork;
         const field = (name: string) => ((data.get(name) as string | null) ?? '').trim();
-        await api.saveDirectApp(network, field('id'), field('secret'), field('redirect'));
+        await api.saveDirectApp(network, field('id'), field('secret'), field('redirect'), field('config'));
         forget(el);
         await refreshApp();
         notify(savedMessage(getCtx().health, network));
@@ -215,23 +320,21 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
         forget(el);
         notify(`Compte « ${username} » créé : connecte maintenant ses réseaux`);
         await loadSettings();
-      } else if (el.dataset.settings === 'studio' && s.form) {
-        const f: StudioForm = {
-          ...s.form,
-          studio: data.get('studio') as string,
+      } else if (el.dataset.settings === 'auto' && s.form) {
+        await save(el, {
           timezone: data.get('timezone') as string,
-          studioProfile: ((data.get('studioProfile') as string) || '').trim() || null,
           dailyRunTime: data.get('dailyRunTime') as string,
+          draftSessionTime: (data.get('draftSessionTime') as string) || '18:00',
           scheduleAheadDays: Number(data.get('scheduleAheadDays')),
-          studioPillars: data.get('coulisses') === 'on' ? ['coulisses'] : [],
+        });
+      } else if (el.dataset.settings === 'defaults' && s.form) {
+        await save(el, {
           platforms: data.getAll('platform') as string[],
-          generationSkills: data.getAll('skill') as string[],
-        };
-        await api.studioSave(f);
-        forget(el);
-        notify('Réglages enregistrés');
-        await refreshApp();
-        await loadSettings();
+          studioProfile: ((data.get('studioProfile') as string) || '').trim() || null,
+          studioPillars: data.get('coulisses') === 'on' ? ['coulisses'] : [],
+        });
+      } else if (el.dataset.settings === 'skills' && s.form) {
+        await save(el, { generationSkills: data.getAll('skill') as string[] });
       }
     } catch (e) {
       notify(String(e), 'error');
@@ -244,10 +347,33 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
   };
   root.addEventListener('input', keep);
   root.addEventListener('change', keep);
+  root.addEventListener('change', async (ev) => {
+    const box = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-auto-replies]');
+    if (!box) return;
+    try {
+      await api.setAutoReplies(box.dataset.autoReplies!, box.checked);
+      notify(box.checked ? 'Réponses automatiques activées' : 'Réponses automatiques coupées : tout passera par « À valider »');
+      s.comments = await api.commentSettings();
+      renderSettings();
+    } catch (e) {
+      notify(String(e), 'error');
+    }
+  });
   root.addEventListener('click', async (ev) => {
     const summary = (ev.target as HTMLElement).closest('summary');
     const details = summary?.parentElement;
     if (details instanceof HTMLDetailsElement && details.dataset.openKey) opened.set(details.dataset.openKey, !details.open);
+    const mode = (ev.target as HTMLElement).closest<HTMLElement>('[data-mode]');
+    if (mode && s.form) {
+      const [net, m] = mode.dataset.mode!.split('|');
+      if ((s.form.publishModes[net] ?? 'auto') === m) return;
+      try {
+        await save(null, { publishModes: { ...s.form.publishModes, [net]: m } }, `${NET_LABEL[net] ?? net} : ${m === 'draft' ? 'brouillon' : 'publié par l’app'}, pour les posts programmés à partir de maintenant`);
+      } catch (e) {
+        notify(String(e), 'error');
+      }
+      return;
+    }
     const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-connect]');
     if (!btn) return;
     const username = btn.dataset.connect!;

@@ -21,7 +21,7 @@ export const suggestions = (project: Project | undefined) =>
 /** Menu latéral : une conversation par projet, et les accords « Toujours » donnés aux commandes. */
 export function chatSidebar() {
   const projects = hooks.projects();
-  if (chat.context !== 'studio' && !projects.some((p) => p.id === chat.context)) chat.context = 'studio';
+  if (chat.context !== 'studio' && !chat.context.includes('/') && !projects.some((p) => p.id === chat.context)) chat.context = 'studio';
   const badge = (id: string) =>
     chat.busy && chat.context === id ? `<span class="state-badge ${chat.requests.length ? 'waiting' : ''}">${chat.requests.length ? 'T’attend' : 'En cours'}</span>` : '';
   const conv = (id: string, name: string, color: string) =>

@@ -20,18 +20,8 @@ const TARGET_BYTES: f64 = 8_500_000.0;
 const POST_TIMEOUT: Duration = Duration::from_secs(8 * 60);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(3 * 60);
 
-const TOOLS: &[&str] = &[
-    "tabs_context_mcp",
-    "tabs_create_mcp",
-    "tabs_close_mcp",
-    "navigate",
-    "computer",
-    "read_page",
-    "find",
-    "get_page_text",
-    "form_input",
-    "file_upload",
-];
+const TOOLS: &[&str] =
+    &["tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "navigate", "computer", "read_page", "find", "get_page_text", "form_input", "file_upload"];
 
 const SCHEMA: &str = r#"{"type":"object","properties":{"status":{"type":"string","enum":["posted","failed","unknown","ok"]},"url":{"type":["string","null"]},"reason":{"type":["string","null"]}},"required":["status"]}"#;
 
@@ -61,11 +51,7 @@ async fn light_video(ws: &Workspace, video: &Path, dir: &Path) -> Result<PathBuf
     }
     let ffprobe = bins::ffmpeg_tool("ffprobe", &ws.root).ok_or_else(|| anyhow!("ffprobe introuvable (brew install ffmpeg)"))?;
     let ffmpeg = bins::ffmpeg_tool("ffmpeg", &ws.root).ok_or_else(|| anyhow!("ffmpeg introuvable (brew install ffmpeg)"))?;
-    let probe = Command::new(ffprobe)
-        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
-        .arg(video)
-        .output()
-        .await?;
+    let probe = Command::new(ffprobe).args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(video).output().await?;
     let seconds: f64 = String::from_utf8_lossy(&probe.stdout).trim().parse().map_err(|_| anyhow!("durée de la vidéo illisible"))?;
     let kbps = ((TARGET_BYTES * 8.0 / seconds.max(1.0)) / 1000.0 - 128.0).max(300.0) as u64;
     let status = Command::new(ffmpeg)
@@ -139,13 +125,59 @@ fn not_connected(text: &str) -> bool {
 }
 
 async fn run(prompt: &str, dir: &Path, timeout: Duration) -> Result<String> {
+    run_schema(prompt, dir, timeout, SCHEMA).await
+}
+
+/// Claude dans Chrome avec une consigne et le schéma de sa réponse (aussi utilisé pour TikTok) :
+/// renvoie la réponse structurée, ou une erreur si Chrome ou l'extension ne répondent pas.
+pub(super) async fn chrome_json(prompt: &str, schema: &str, timeout: Duration) -> Result<Value> {
+    let dir = work_dir();
+    tokio::fs::create_dir_all(&dir).await?;
+    let stdout = run_schema(prompt, &dir, timeout, schema).await?;
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
+    let text = v["result"].as_str().unwrap_or(&stdout).to_string();
+    if not_connected(&text) {
+        bail!("{CHROME_OFF}");
+    }
+    v.get("structured_output")
+        .filter(|s| s.is_object())
+        .cloned()
+        .or_else(|| {
+            let (s, e) = (text.find('{')?, text.rfind('}')?);
+            serde_json::from_str::<Value>(&text[s..=e]).ok()
+        })
+        .ok_or_else(|| anyhow!("réponse de Claude illisible : {}", text.chars().take(200).collect::<String>()))
+}
+
+/// Message quand Claude ne voit pas Chrome.
+pub(super) const CHROME_OFF: &str = "navigateur fermé ou extension Claude in Chrome déconnectée";
+
+/// Navigateurs où l'extension Claude in Chrome peut tourner.
+const BROWSERS: &[&str] = &["Google Chrome", "Brave Browser", "Microsoft Edge", "Chromium", "Arc"];
+
+/// Un navigateur avec fenêtres est ouvert (sinon, inutile de lancer Claude).
+pub(super) fn chrome_running() -> bool {
+    std::process::Command::new("ps").args(["-axo", "command="]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).lines().any(browser_window))
+}
+
+/// Processus principal d'un navigateur. Les Chrome sans fenêtre (--headless, lancés par des tests
+/// ou d'autres outils) ne comptent pas : l'extension n'y tourne pas.
+fn browser_window(cmd: &str) -> bool {
+    !cmd.contains("--headless")
+        && BROWSERS.iter().any(|b| {
+            let exe = format!("{b}.app/Contents/MacOS/{b}");
+            cmd.find(&exe).is_some_and(|i| cmd[i + exe.len()..].chars().next().is_none_or(|c| c == ' '))
+        })
+}
+
+async fn run_schema(prompt: &str, dir: &Path, timeout: Duration, schema: &str) -> Result<String> {
     let claude = bins::claude().ok_or_else(|| anyhow!("CLI « claude » introuvable"))?;
     let allowed: Vec<String> = TOOLS.iter().map(|t| format!("mcp__claude-in-chrome__{t}")).collect();
     // La consigne passe par l'entrée standard : les options à plusieurs valeurs (--tools,
     // --allowedTools) avaleraient un argument placé après elles.
     let mut child = Command::new(claude)
         .args(["-p", "--chrome", "--output-format", "json", "--no-session-persistence", "--model", "sonnet"])
-        .args(["--json-schema", SCHEMA])
+        .args(["--json-schema", schema])
         .args(["--allowedTools", &allowed.join(",")])
         .args(["--tools", ""])
         .current_dir(dir)
@@ -159,9 +191,7 @@ async fn run(prompt: &str, dir: &Path, timeout: Duration) -> Result<String> {
     let mut stdin = child.stdin.take().ok_or_else(|| anyhow!("entrée de claude indisponible"))?;
     stdin.write_all(prompt.as_bytes()).await?;
     drop(stdin);
-    let out = tokio::time::timeout(timeout, child.wait_with_output())
-        .await
-        .map_err(|_| anyhow!("Claude n'a pas fini dans le temps imparti"))??;
+    let out = tokio::time::timeout(timeout, child.wait_with_output()).await.map_err(|_| anyhow!("Claude n'a pas fini dans le temps imparti"))??;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     if stdout.trim().is_empty() {
         bail!("claude a échoué : {}", String::from_utf8_lossy(&out.stderr).chars().take(300).collect::<String>());
@@ -189,14 +219,13 @@ pub async fn post(ws: &Workspace, handle: &str, text: &str, video: &Path) -> Out
     };
     let (status, url, reason, text) = parse_reply(&stdout);
     if not_connected(&text) || reason.as_deref().is_some_and(not_connected) {
-        return Outcome::Retry("Chrome fermé ou extension Claude in Chrome déconnectée".into());
+        return Outcome::Retry(CHROME_OFF.into());
     }
     match status.as_str() {
         "posted" => Outcome::Posted(url.filter(|u| u.contains("/status/"))),
-        "unknown" => Outcome::Failed(format!(
-            "publication non confirmée{} — regarde sur X avant de relancer",
-            reason.map(|r| format!(" ({r})")).unwrap_or_default()
-        )),
+        "unknown" => {
+            Outcome::Failed(format!("publication non confirmée{} — regarde sur X avant de relancer", reason.map(|r| format!(" ({r})")).unwrap_or_default()))
+        }
         _ => Outcome::Failed(reason.unwrap_or_else(|| text.chars().take(200).collect())),
     }
 }
@@ -235,6 +264,16 @@ mod tests {
     fn spots_a_disconnected_extension() {
         assert!(not_connected("ERREUR : Browser extension is not connected. Please ensure…"));
         assert!(!not_connected("posted"));
+    }
+
+    #[test]
+    fn headless_chrome_is_not_an_open_browser() {
+        assert!(browser_window("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"));
+        assert!(browser_window("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser --flag-switches-begin"));
+        assert!(!browser_window("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --headless=new --user-data-dir=/tmp/p about:blank"));
+        assert!(!browser_window(
+            "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --type=renderer"
+        ));
     }
 
     #[test]

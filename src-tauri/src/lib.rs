@@ -1,5 +1,12 @@
+mod atelier_commands;
+mod carousel_commands;
 mod commands;
+mod comment_commands;
+mod identity_commands;
+mod media_commands;
 pub mod engine;
+mod post_commands;
+mod voice_commands;
 
 use tauri::Manager;
 
@@ -35,6 +42,7 @@ pub fn run() {
             commands::chat_history,
             commands::chat_send,
             commands::chat_stop,
+            commands::chat_attach,
             commands::chat_reset,
             commands::chat_answer,
             commands::chat_status,
@@ -44,7 +52,48 @@ pub fn run() {
             commands::chat_agreement_remove,
             commands::projects,
             commands::scan_media,
+            commands::translate_locale,
+            comment_commands::comment_settings,
+            comment_commands::set_auto_replies,
+            comment_commands::draft_comment_send,
+            comment_commands::language_form,
+            comment_commands::language_save,
+            comment_commands::language_add,
+            comment_commands::language_options,
+            comment_commands::language_prepare,
+            comment_commands::language_remove,
+            comment_commands::language_active,
+            atelier_commands::video_templates,
+            atelier_commands::atelier_list,
+            atelier_commands::atelier_create,
+            atelier_commands::atelier_open_post,
+            atelier_commands::atelier_detail,
+            atelier_commands::atelier_save,
+            atelier_commands::atelier_restore,
+            atelier_commands::atelier_note_add,
+            atelier_commands::atelier_note_remove,
+            atelier_commands::atelier_notes_sent,
+            atelier_commands::atelier_to_calendar,
+            atelier_commands::atelier_remove,
+            post_commands::download_video,
+            post_commands::mark_instagram_published,
             commands::set_media_usable,
+            media_commands::media_import,
+            media_commands::media_candidates,
+            media_commands::media_set_moment,
+            media_commands::media_remove_moment,
+            identity_commands::identity_load,
+            identity_commands::identity_save,
+            identity_commands::identity_add_font,
+            voice_commands::voice_status,
+            voice_commands::voice_catalog,
+            voice_commands::voice_settings,
+            voice_commands::voice_set,
+            voice_commands::voice_sample,
+            voice_commands::voice_design,
+            voice_commands::voice_try,
+            voice_commands::voice_keep,
+            voice_commands::atelier_voice,
             commands::skills,
             commands::project_form,
             commands::project_save,
@@ -59,6 +108,17 @@ pub fn run() {
             commands::drafts,
             commands::draft_mark,
             commands::draft_delete,
+            commands::draft_status,
+            commands::draft_save,
+            commands::draft_carousel_pdf,
+            commands::draft_slide_image,
+            carousel_commands::content_create,
+            carousel_commands::carousel_create,
+            carousel_commands::carousel_detail,
+            carousel_commands::carousel_save,
+            carousel_commands::carousel_restore,
+            carousel_commands::carousel_settings,
+            carousel_commands::carousel_images,
             commands::draft_discord,
             commands::draft_publish,
             commands::strategy,
@@ -84,7 +144,9 @@ fn cli_context() -> Option<(Workspace, tokio::runtime::Runtime)> {
 
 /// Passage quotidien sans interface (`tool-marketing --daily`, lancé par launchd).
 pub fn run_daily_cli() -> i32 {
-    let Some((ws, runtime)) = cli_context() else { return 1 };
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
     let summary = runtime.block_on(engine::pipeline::run_daily(&ws, Logger::new(&ws)));
     if summary.errors.is_empty() {
         0
@@ -95,7 +157,9 @@ pub fn run_daily_cli() -> i32 {
 
 /// Publication à l'heure (`tool-marketing --publish-due`, lancé par launchd toutes les 15 minutes).
 pub fn run_publish_due_cli() -> i32 {
-    let Some((ws, runtime)) = cli_context() else { return 1 };
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
     match runtime.block_on(engine::pipeline::run_publish_due(&ws, Logger::new(&ws))) {
         Ok(()) => 0,
         Err(e) => {
@@ -107,7 +171,9 @@ pub fn run_publish_due_cli() -> i32 {
 
 /// `tool-marketing --generate <jeu> [nombre] [--dry-run]` : Claude écrit un lot de posts.
 pub fn run_generate_cli(args: &[String]) -> i32 {
-    let Some((ws, runtime)) = cli_context() else { return 1 };
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
     let dry_run = args.iter().any(|a| a == "--dry-run");
     let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let Some(game) = positional.first() else {
@@ -131,18 +197,24 @@ pub fn run_generate_cli(args: &[String]) -> i32 {
 /// `tool-marketing --chat "message"` : un échange avec l'assistant, dans le terminal.
 pub fn run_chat_cli(args: &[String]) -> i32 {
     use std::io::Write;
-    let Some((ws, runtime)) = cli_context() else { return 1 };
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let context = flag("--context").unwrap_or_else(|| "studio".into());
     let skill = flag("--skill");
-    let skip: Vec<&String> = ["--context", "--skill"].iter().filter_map(|f| flag(f).map(|_| *f)).flat_map(|f| {
-        let i = args.iter().position(|a| a == f).unwrap();
-        [&args[i], &args[i + 1]]
-    }).collect();
+    let skip: Vec<&String> = ["--context", "--skill"]
+        .iter()
+        .filter_map(|f| flag(f).map(|_| *f))
+        .flat_map(|f| {
+            let i = args.iter().position(|a| a == f).unwrap();
+            [&args[i], &args[i + 1]]
+        })
+        .collect();
     let text = args.iter().filter(|a| !skip.contains(a)).cloned().collect::<Vec<_>>().join(" ");
     let live = engine::chat::Live::default();
     live.try_start();
-    let result = runtime.block_on(engine::chat::send(&ws, &live, &context, skill.as_deref(), &text, false, |event| match event {
+    let result = runtime.block_on(engine::chat::send(&ws, &live, &context, skill.as_deref(), &text, &[], false, |event| match event {
         engine::chat::ChatEvent::Delta { text } => {
             print!("{text}");
             let _ = std::io::stdout().flush();
@@ -164,7 +236,9 @@ pub fn run_chat_cli(args: &[String]) -> i32 {
 
 /// `tool-marketing --scan-media <jeu>` : Claude décrit les nouveaux visuels du jeu.
 pub fn run_scan_cli(args: &[String]) -> i32 {
-    let Some((ws, runtime)) = cli_context() else { return 1 };
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
     let Some(game) = args.first() else {
         eprintln!("Usage : --scan-media <jeu>");
         return 1;
@@ -177,7 +251,7 @@ pub fn run_scan_cli(args: &[String]) -> i32 {
         }
     };
     let mut log = Logger::new(&ws);
-    match runtime.block_on(engine::media::scan(&ws, &studio, game, &mut log)) {
+    match runtime.block_on(engine::media::scan(&ws, &studio, game, None, &mut log)) {
         Ok((added, remaining)) => {
             println!("{added} visuel(s) ajoutés, {remaining} restant(s)");
             0
@@ -189,9 +263,91 @@ pub fn run_scan_cli(args: &[String]) -> i32 {
     }
 }
 
+/// Textes d'une langue écrits par Claude : `tool-marketing --prepare-language qui-a-tue-le-roi es`.
+pub fn run_prepare_language_cli(args: &[String]) -> i32 {
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
+    let (Some(game), Some(lang)) = (args.first(), args.get(1)) else {
+        eprintln!("Usage : --prepare-language <jeu> <langue>");
+        return 1;
+    };
+    let studio = match engine::config::load_studio(&ws) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e:#}");
+            return 1;
+        }
+    };
+    let mut log = Logger::new(&ws);
+    match runtime.block_on(engine::lang_setup::prepare(&ws, &studio, game, lang, &mut log)) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e:#}");
+            1
+        }
+    }
+}
+
+/// Transcréation : `tool-marketing --translate qui-a-tue-le-roi en` (aussi pour une langue en pause).
+pub fn run_translate_cli(args: &[String]) -> i32 {
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
+    let (Some(game), Some(lang)) = (args.first(), args.get(1)) else {
+        eprintln!("Usage : --translate <jeu> <langue>");
+        return 1;
+    };
+    let mut log = Logger::new(&ws);
+    match runtime.block_on(engine::translate::run_one(&ws, game, lang, &mut log)) {
+        Ok(n) => {
+            println!("{n} traduction(s) ajoutée(s)");
+            0
+        }
+        Err(e) => {
+            eprintln!("{e:#}");
+            1
+        }
+    }
+}
+
+/// Catalogue musical TikTok, lecture seule : `tool-marketing --tiktok-music <compte> [pays]`.
+pub fn run_tiktok_music_cli(args: &[String]) -> i32 {
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
+    let Some(account) = args.first() else {
+        eprintln!("Usage : --tiktok-music <compte> [pays]");
+        return 1;
+    };
+    let country = args.get(1).map(String::as_str).unwrap_or("FR");
+    runtime.block_on(async {
+        let client = match engine::tiktok::Client::for_account(&ws, account).await {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{e:#}");
+                return 1;
+            }
+        };
+        println!("Autorisations : {}", client.scopes());
+        match client.trending_music(country, "7DAY").await {
+            Ok(v) => {
+                println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default().chars().take(4000).collect::<String>());
+                0
+            }
+            Err(e) => {
+                eprintln!("{e:#}");
+                1
+            }
+        }
+    })
+}
+
 /// Aperçus : `tool-marketing --render qui-a-tue-le-roi/enigme-niveau9 …`
 pub fn run_render_cli(keys: &[String]) -> i32 {
-    let Some((ws, runtime)) = cli_context() else { return 1 };
+    let Some((ws, runtime)) = cli_context() else {
+        return 1;
+    };
     let mut log = Logger::new(&ws);
     let mut code = 0;
     for key in keys {

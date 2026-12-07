@@ -10,16 +10,12 @@ pub struct Workspace {
 impl Workspace {
     /// `MARKETING_HOME` si défini, sinon le dossier du projet (parent de src-tauri).
     pub fn locate() -> Result<Self> {
-        let root = std::env::var_os("MARKETING_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
+        let root = std::env::var_os("MARKETING_HOME").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
         Self::at(&root)
     }
 
     pub fn at(root: &Path) -> Result<Self> {
-        let root = root
-            .canonicalize()
-            .with_context(|| format!("Dossier de travail introuvable : {}", root.display()))?;
+        let root = root.canonicalize().with_context(|| format!("Dossier de travail introuvable : {}", root.display()))?;
         let studio = root.join("config/studio.json");
         let example = root.join("config/studio.example.json");
         if !studio.exists() && example.exists() {

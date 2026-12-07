@@ -38,7 +38,8 @@ pub enum DirectState {
     Sending,
     /// YouTube : vidéo envoyée, privée jusqu'à l'heure prévue.
     Scheduled,
-    /// TikTok : brouillon dans la boîte de réception, à publier depuis l'app TikTok.
+    /// Brouillon prêt, à publier depuis l'app du réseau : TikTok (boîte de réception), YouTube
+    /// (vidéo privée sans date), Instagram (vidéo dans Photos).
     Draft,
     Published,
     Failed,
@@ -57,11 +58,28 @@ pub struct Direct {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Mode brouillon : l'utilisateur termine et publie lui-même depuis l'app du réseau.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
+    /// Compte pas connecté (Instagram) : l'utilisateur publie lui-même sur le site du réseau,
+    /// l'app n'appelle jamais son API pour ce post (unlinked.rs).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unlinked: bool,
 }
 
 impl Direct {
     pub fn new(state: DirectState, account: &str, id: Option<String>) -> Self {
-        Self { state, account: account.to_string(), id, url: None, message: None }
+        Self { state, account: account.to_string(), id, url: None, message: None, manual: false, unlinked: false }
+    }
+
+    pub fn manual(mut self, manual: bool) -> Self {
+        self.manual = manual;
+        self
+    }
+
+    pub fn unlinked(mut self, unlinked: bool) -> Self {
+        self.unlinked = unlinked;
+        self
     }
 }
 
@@ -115,6 +133,9 @@ pub struct State {
     pub posts: BTreeMap<String, PostState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run: Option<RunSummary>,
+    /// Jour de la dernière notification des brouillons à publier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_session: Option<chrono::NaiveDate>,
 }
 
 pub fn key(game_id: &str, post_id: &str) -> String {

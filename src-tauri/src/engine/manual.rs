@@ -1,0 +1,257 @@
+//! Mode « brouillon » : pour un réseau réglé ainsi, l'app prépare le post et l'utilisateur le
+//! termine lui-même dans l'app du réseau (son du catalogue, effets), en une trentaine de secondes.
+//! - TikTok : toujours en brouillon (boîte de réception TikTok, voir publish.rs).
+//! - YouTube : vidéo privée sans date, déjà titrée et décrite, rendue publique depuis YouTube Studio.
+//! - Instagram : le jour du post, la vidéo va dans Photos (album « Marketing Studio », synchronisé
+//!   par iCloud avec l'iPhone) ; la légende se copie depuis l'app.
+//!
+//! Une seule notification par jour, à l'heure choisie, liste les brouillons du jour. L'app retrouve
+//! ensuite le post publié (settle.rs) pour ses statistiques et ses commentaires.
+
+use anyhow::Result;
+use chrono::{Duration, TimeZone, Utc};
+use chrono_tz::Tz;
+use std::collections::BTreeMap;
+
+use super::captions;
+use super::config::{Game, Post, Studio};
+use super::journal::Logger;
+use super::notify;
+use super::publish::{label, local};
+use super::state::{self, DirectState, Status};
+use super::time::{local_date, parse_hhmm, start_of_local_day};
+use super::workspace::Workspace;
+
+/// Réseaux qu'on peut passer en brouillon (TikTok l'est toujours, X jamais).
+pub const DRAFTABLE: &[&str] = &["youtube", "instagram"];
+
+/// Mode d'un réseau : "draft" ou "auto".
+pub fn mode(studio: &Studio, network: &str) -> &'static str {
+    if network == "tiktok" || DRAFTABLE.contains(&network) && studio.publish_modes.get(network).is_some_and(|m| m == "draft") {
+        "draft"
+    } else {
+        "auto"
+    }
+}
+
+pub fn is_draft(studio: &Studio, network: &str) -> bool {
+    mode(studio, network) == "draft"
+}
+
+/// Le jour du post (passage quotidien, sinon dès trois heures avant), la vidéo Instagram en
+/// brouillon part dans Photos. Renvoie vrai si un post a changé d'état.
+pub async fn prepare_instagram(ws: &Workspace, tz: Tz, daily: bool, log: &mut Logger) -> Result<bool> {
+    let snapshot = state::load(ws)?;
+    let now = Utc::now();
+    let today = local_date(tz, now);
+    let mut changed = false;
+    for (k, entry) in &snapshot.posts {
+        if entry.status != Some(Status::Scheduled) {
+            continue;
+        }
+        let Some(d) = entry.direct.get("instagram").filter(|d| d.manual && d.state == DirectState::Waiting) else {
+            continue;
+        };
+        let Some(slot) = entry.slot else { continue };
+        if local_date(tz, slot) > today || (!daily && (d.message.is_some() || now < slot - Duration::hours(3))) {
+            continue;
+        }
+        let late = slot < now - Duration::days(2);
+        let done = if late {
+            Err("brouillon pas préparé à temps (aucun passage le jour prévu)".to_string())
+        } else if let Some(render) = &entry.render {
+            let name = format!("{}.mp4", k.replace(['/', '@'], "-"));
+            notify::to_photos(ws, &ws.data().join(&render.video), &name).await.map_err(|e| format!("{e:#}"))
+        } else {
+            Err("pas de vidéo".to_string())
+        };
+        let whereto = if d.unlinked { "sur instagram.com (Planning › À publier aujourd'hui)" } else { "depuis l'app Instagram" };
+        match &done {
+            Ok(place) => log.info(format!("Instagram : brouillon de {k} prêt ({place}) — publie-le {whereto} (prévu le {})", local(tz, slot))),
+            Err(e) => log.error(format!("Instagram (brouillon), {k} : {e}")),
+        }
+        changed = true;
+        state::update_post(ws, k, |e| {
+            if let Some(i) = e.direct.get_mut("instagram") {
+                match &done {
+                    Ok(place) => {
+                        i.state = DirectState::Draft;
+                        i.url = None;
+                        i.id = None;
+                        // Brouillon prêt : le message dit où est la vidéo.
+                        i.message = Some(place.clone());
+                    }
+                    Err(err) => {
+                        i.message = Some(err.clone());
+                        if late {
+                            i.state = DirectState::Failed;
+                        }
+                    }
+                }
+            }
+        })?;
+    }
+    Ok(changed)
+}
+
+/// Un post dont l'heure est passée attend encore un réseau : brouillon pas encore publié depuis
+/// l'app (TikTok, YouTube, Instagram connecté) ou YouTube programmé pas encore confirmé public.
+/// Ceux d'un compte pas connecté ne se suivent pas : l'utilisateur dit lui-même « C'est publié ».
+pub fn following(ws: &Workspace) -> bool {
+    let now = Utc::now();
+    state::load(ws).is_ok_and(|s| {
+        s.posts.values().any(|e| {
+            e.slot.is_some_and(|t| t > now - Duration::days(super::settle::FOLLOW_DAYS) && t < now - Duration::minutes(super::settle::GRACE_MINUTES))
+                && e.direct.values().any(|d| super::unlinked::readable(ws, d) && matches!(d.state, DirectState::Draft | DirectState::Scheduled))
+        })
+    })
+}
+
+/// Un brouillon à publier aujourd'hui.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Todo {
+    pub key: String,
+    pub network: String,
+    pub ready: bool,
+}
+
+/// Brouillons du jour (prêts ou en préparation), dans l'ordre des créneaux.
+pub fn today(ws: &Workspace, tz: Tz) -> Vec<Todo> {
+    let Ok(s) = state::load(ws) else {
+        return Vec::new();
+    };
+    let day = local_date(tz, Utc::now());
+    let mut list: Vec<(chrono::DateTime<Utc>, Todo)> = Vec::new();
+    for (k, e) in &s.posts {
+        let Some(slot) = e.slot.filter(|t| local_date(tz, *t) == day) else {
+            continue;
+        };
+        if !matches!(e.status, Some(Status::Scheduled | Status::Published)) {
+            continue;
+        }
+        for (net, d) in &e.direct {
+            // TikTok est toujours un brouillon (même programmé avant le réglage des modes).
+            if (d.manual || net == "tiktok") && matches!(d.state, DirectState::Waiting | DirectState::Draft) {
+                list.push((slot, Todo { key: k.clone(), network: net.clone(), ready: d.state == DirectState::Draft }));
+            }
+        }
+    }
+    list.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.network.cmp(&b.1.network)));
+    list.into_iter().map(|(_, t)| t).collect()
+}
+
+/// Texte de la notification du jour.
+pub fn session_text(todo: &[Todo], copied: bool) -> (String, String, String) {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for t in todo {
+        *counts.entry(label(&t.network)).or_default() += 1;
+    }
+    let waiting = todo.iter().filter(|t| !t.ready).count();
+    (
+        format!("{} brouillon{} à publier aujourd'hui", todo.len(), if todo.len() > 1 { "s" } else { "" }),
+        counts.iter().map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(" · "),
+        format!(
+            "Marketing Studio › Planning › À publier : légendes à copier{}{}",
+            if copied { " (celle-ci est déjà copiée)" } else { "" },
+            if waiting > 0 { format!(", {waiting} encore en préparation") } else { String::new() }
+        ),
+    )
+}
+
+/// À l'heure choisie, une seule notification liste les brouillons du jour. S'il n'y en a qu'un,
+/// sa légende est déjà dans le presse-papiers.
+pub fn session(ws: &Workspace, studio: &Studio, tz: Tz, games: &[(Game, Vec<Post>)], log: &mut Logger) -> Result<()> {
+    let now = Utc::now();
+    let day = local_date(tz, now);
+    let Ok(time) = parse_hhmm(&studio.draft_session_time) else {
+        return Ok(());
+    };
+    let Some(at) = tz.from_local_datetime(&day.and_time(time)).earliest() else {
+        return Ok(());
+    };
+    if now < at.with_timezone(&Utc) || now > start_of_local_day(tz, day) + Duration::days(1) {
+        return Ok(());
+    }
+    if state::load(ws)?.draft_session == Some(day) {
+        return Ok(());
+    }
+    state::update(ws, |s| s.draft_session = Some(day))?;
+    let todo = today(ws, tz);
+    if todo.is_empty() {
+        return Ok(());
+    }
+    // Une seule légende à copier : on la met dans le presse-papiers (YouTube a déjà la sienne).
+    let mut copied = false;
+    if let [only] = todo.as_slice() {
+        let found = only.key.split_once('/').and_then(|(unit, post_id)| {
+            let (game, posts) = games.iter().find(|(g, _)| g.unit() == unit)?;
+            Some((game, posts.iter().find(|p| p.id == post_id)?))
+        });
+        if let Some((game, post)) = found {
+            let c = captions::build(game, post);
+            let text = match only.network.as_str() {
+                "tiktok" => Some(c.tiktok),
+                "instagram" => Some(c.instagram),
+                _ => None,
+            };
+            if let Some(t) = text {
+                copied = notify::copy(&t).is_ok();
+            }
+        }
+    }
+    let (title, subtitle, mut body) = session_text(&todo, copied);
+    // Son tendance proposé pour le TikTok du jour (à choisir dans l'éditeur en finissant le brouillon).
+    let picks = super::music::load(ws).picks;
+    if let Some(p) = todo.iter().filter(|t| t.network == "tiktok").find_map(|t| picks.get(&t.key)) {
+        body.push_str(&format!(" · Son TikTok : « {} » — {}", p.title, p.artist));
+    }
+    if let Err(e) = notify::show(&title, &subtitle, &body) {
+        log.error(format!("Notification des brouillons : {e:#}"));
+    }
+    log.info(format!("{title} ({subtitle})"));
+    Ok(())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn studio(modes: &[(&str, &str)]) -> Studio {
+        Studio {
+            studio: "S".into(),
+            timezone: "Europe/Paris".into(),
+            platforms: vec![],
+            schedule_ahead_days: 3,
+            min_bank_days: 10,
+            generate_batch: 7,
+            daily_run_time: "09:00".into(),
+            claude_model: None,
+            generation_skills: vec![],
+            studio_profile: None,
+            studio_pillars: vec![],
+            games: vec![],
+            publish_modes: modes.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
+            draft_session_time: "18:00".into(),
+        }
+    }
+
+    #[test]
+    fn tiktok_is_always_a_draft_and_x_never() {
+        let s = studio(&[("instagram", "draft"), ("x", "draft"), ("youtube", "auto")]);
+        assert!(is_draft(&s, "tiktok") && is_draft(&s, "instagram"));
+        assert!(!is_draft(&s, "youtube") && !is_draft(&s, "x"));
+        assert!(!is_draft(&studio(&[]), "instagram"));
+    }
+
+    #[test]
+    fn one_notification_sums_up_the_day() {
+        let t = |n: &str, ready: bool| Todo { key: "jeu/a".into(), network: n.into(), ready };
+        let (title, sub, body) = session_text(&[t("tiktok", true), t("instagram", false), t("tiktok", true)], false);
+        assert_eq!(title, "3 brouillons à publier aujourd'hui");
+        assert_eq!(sub, "Instagram 1 · TikTok 2");
+        assert!(body.contains("1 encore en préparation"));
+        let (title, _, body) = session_text(&[t("youtube", true)], true);
+        assert_eq!(title, "1 brouillon à publier aujourd'hui");
+        assert!(body.contains("déjà copiée"));
+    }
+}

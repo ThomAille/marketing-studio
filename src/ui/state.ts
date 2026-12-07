@@ -4,13 +4,13 @@ import {
 
 export type ProjectPage =
   | 'overview' | 'positioning' | 'content' | 'calendar' | 'launch' | 'growth' | 'review'
-  | 'media' | 'socials' | 'sites' | 'settings';
+  | 'media' | 'atelier' | 'identity' | 'voice' | 'settings';
 
 export type Route =
   | { view: 'planning' }
   | { view: 'drafts' }
   | { view: 'assistant' }
-  | { view: 'settings' }
+  | { view: 'settings'; section?: 'networks' | 'comments' | 'auto' }
   | { view: 'new-project' }
   | { view: 'project'; id: string; page: ProjectPage };
 
@@ -42,6 +42,8 @@ export const app = {
   running: false,
   liveLog: [] as string[],
   scanning: new Set<string>(),
+  /** Langues en cours de traduction : « jeu@lang ». */
+  translating: new Set<string>(),
   editingProduct: null as string | null,
   draftChannel: 'all',
 };

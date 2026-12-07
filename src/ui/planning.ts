@@ -2,26 +2,75 @@ import { listen } from '@tauri-apps/api/event';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { api, type Item, type RunSummary } from './api';
 import { addDays, esc, plainHook, setTimezone, todayIso, weekRange } from './format';
+import { icon } from './icons';
 import { app, loadCore, rerender, toast } from './state';
-import { alertsView, drawerView, logView, skippedView, weekView } from './views';
+import { alertsView, drawerView, logView, skippedView, toPublishView } from './views';
+import { reserveView, setOpenTile, weekLead, weekView, type Extra } from './week';
+import { draftList } from './drafts';
+import { postHandRows, postTile } from './posts';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
-const allItems = (): Item[] => [...(app.overview?.days.flatMap((d) => d.items) ?? []), ...(app.overview?.skipped ?? [])];
+const allItems = (): Item[] => [
+  ...(app.overview?.days.flatMap((d) => d.items) ?? []),
+  ...(app.overview?.skipped ?? []),
+  ...(app.overview?.toPublish ?? []),
+];
 const findItem = (key: string) => allItems().find((i) => i.key === key) ?? null;
+
+/** Formulaires « C'est publié » ouverts : clé du post → adresse du Reel en cours de saisie (gardée au rafraîchissement). */
+const byHand = new Map<string, string>();
+
+const homeShort = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
+
+/** Réseaux réglés pour la langue du post dans son projet. */
+const projectPlatforms = (item: Item): string[] => {
+  const project = app.projects.find((p) => p.id === item.gameId);
+  return project?.languages.find((l) => l.lang === item.language)?.platforms ?? project?.platforms ?? app.health?.platforms ?? [];
+};
+/** Réseaux d'un post : ceux où il est programmé, sinon ceux de son projet. */
+const platformsOf = (item: Item): string[] => (item.platforms.length ? item.platforms : projectPlatforms(item));
+
+async function downloadVideo(key: string) {
+  const item = findItem(key);
+  if (!item) return;
+  try {
+    const path = await api.downloadVideo(item.unit, item.postId, item.slot);
+    void revealItemInDir(path);
+    toast(`Vidéo enregistrée : ${homeShort(path)}`);
+  } catch (e) {
+    toast(String(e), 'error');
+  }
+}
 
 export function renderPlanning() {
   const ov = app.overview;
   if (ov) setTimezone(ov.timezone);
   const h = app.health;
-  const auto = h?.scheduleProgram ? `Chaque jour à ${esc(h.dailyRunTime)}, les vidéos se préparent et se programment ${h.scheduleAheadDays} jours à l’avance. ` : '';
-  $('#view-planning').innerHTML = `<div class="page">
+  const visible = (id: string) => !app.hidden.has(id);
+  const thisWeek = !ov || ov.weekStart === todayIso(ov.now);
+  setOpenTile(app.openKey);
+  const colors = new Map(app.projects.map((p) => [p.id, p.color]));
+  // Posts texte et carrousels : ceux qui ont une heure cette semaine, dans les projets affichés.
+  const today = ov ? todayIso(ov.now) : '';
+  const week = new Set(ov?.days.map((d) => d.date) ?? []);
+  const posts = draftList().filter((d) => d.post && d.localDate && week.has(d.localDate) && visible(d.gameId));
+  const extras = (date: string): Extra[] => posts.filter((d) => d.localDate === date).map((d) => ({ time: d.localTime ?? '', html: postTile(d, today) }));
+  const others = posts.map((d) => ({ net: d.channel, done: d.status === 'done' }));
+  $('#view-planning').innerHTML = `<div class="page planning">
     <header class="page-head">
       <div><p class="eyebrow">Planning · tous les projets</p><h1>${ov ? esc(weekRange(ov.weekStart)) : '…'}</h1>
-        <p class="lead">${auto}Clique une vidéo pour la voir, relire ses textes ou la retirer.</p></div>
+        <p class="lead">${ov ? esc(weekLead(ov, visible, platformsOf, others)) : ''}</p></div>
+      <div class="page-actions week-nav">
+        <button class="icon-btn" data-week="-7" aria-label="Semaine précédente">${icon('left', 16)}</button>
+        <button data-week="today" ${thisWeek ? 'disabled' : ''}>Cette semaine</button>
+        <button class="icon-btn" data-week="7" aria-label="Semaine suivante">${icon('right', 16)}</button>
+      </div>
     </header>
     ${h ? alertsView(h, app.accounts) : ''}
-    <section class="week" aria-label="Vidéos de la semaine">${ov ? weekView(ov, (id) => !app.hidden.has(id)) : ''}</section>
+    ${ov ? toPublishView(ov, today, byHand, (net, account) => !!h?.direct.connections[net]?.[account], postHandRows(draftList().filter((d) => visible(d.gameId)), today, Date.parse(ov.now))) : ''}
+    <section class="week" aria-label="Posts de la semaine">${ov ? weekView(ov, visible, platformsOf, extras) : ''}</section>
+    ${h && ov ? reserveView(h, visible, ov.now, colors) : ''}
     <section class="skipped">${ov ? skippedView(ov.skipped) : ''}</section>
   </div>`;
   renderDrawer();
@@ -31,6 +80,8 @@ export function renderDrawer() {
   const drawer = $('#drawer');
   const item = app.openKey ? findItem(app.openKey) : null;
   document.body.classList.toggle('drawer-open', !!item);
+  document.querySelectorAll('.tile.open').forEach((el) => el.classList.remove('open'));
+  if (item) document.querySelector(`.tile[data-open="${CSS.escape(item.key)}"]`)?.classList.add('open');
   if (!item) {
     drawer.innerHTML = '';
     return;
@@ -38,8 +89,7 @@ export function renderDrawer() {
   const video = drawer.querySelector('video');
   if (video && !video.paused && drawer.dataset.key === item.key) return;
   drawer.dataset.key = item.key;
-  const platforms = app.projects.find((p) => p.id === item.gameId)?.platforms ?? app.health?.platforms ?? [];
-  drawer.innerHTML = drawerView(item, app.rendering.has(item.key), platforms);
+  drawer.innerHTML = drawerView(item, app.rendering.has(item.key), projectPlatforms(item));
 }
 
 function showLog(lines: string[]) {
@@ -62,6 +112,25 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
       renderDrawer();
       return;
     }
+    const download = t.closest<HTMLElement>('[data-download]');
+    if (download) {
+      await downloadVideo(download.dataset.download!);
+      return;
+    }
+    const done = t.closest<HTMLElement>('[data-by-hand]');
+    if (done) {
+      const key = done.dataset.byHand!;
+      byHand.set(key, byHand.get(key) ?? '');
+      rerender();
+      document.querySelector<HTMLInputElement>(`[data-by-hand-url="${CSS.escape(key)}"]`)?.focus();
+      return;
+    }
+    const cancel = t.closest<HTMLElement>('[data-by-hand-cancel]');
+    if (cancel) {
+      byHand.delete(cancel.dataset.byHandCancel!);
+      rerender();
+      return;
+    }
     const copy = t.closest<HTMLElement>('[data-copy]');
     if (copy) {
       ev.preventDefault();
@@ -75,8 +144,8 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
       const item = findItem((skip ?? unskip)!.dataset[skip ? 'skip' : 'unskip']!);
       if (!item) return;
       try {
-        if (skip) await api.skip(item.gameId, item.postId);
-        else await api.unskip(item.gameId, item.postId);
+        if (skip) await api.skip(item.unit, item.postId);
+        else await api.unskip(item.unit, item.postId);
         toast(skip ? `« ${plainHook(item.hook)} » ne sera pas publié. Le créneau sera repris au prochain passage.` : 'Remis dans la file');
         app.openKey = null;
       } catch (e) {
@@ -124,7 +193,7 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
       app.rendering.add(item.key);
       renderDrawer();
       try {
-        await api.render(item.gameId, item.postId);
+        await api.render(item.unit, item.postId);
         toast('Vidéo prête');
       } catch (e) {
         toast(String(e), 'error');
@@ -148,6 +217,29 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
     } else if (action === 'close-log') {
       $('#log').classList.remove('show');
     }
+  });
+
+  document.addEventListener('input', (ev) => {
+    const input = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-by-hand-url]');
+    if (input) byHand.set(input.dataset.byHandUrl!, input.value);
+  });
+  document.addEventListener('submit', async (ev) => {
+    const form = ev.target as HTMLFormElement;
+    const key = form.dataset.byHandForm;
+    if (!key) return;
+    ev.preventDefault();
+    const item = findItem(key);
+    if (!item) return;
+    const url = (byHand.get(key) ?? '').trim();
+    try {
+      await api.markInstagramPublished(item.unit, item.postId, url || null);
+      byHand.delete(key);
+      toast(`« ${plainHook(item.hook)} » est publié sur Instagram`);
+    } catch (e) {
+      toast(String(e), 'error');
+      return;
+    }
+    await refresh();
   });
 
   $('#scrim').addEventListener('click', () => {

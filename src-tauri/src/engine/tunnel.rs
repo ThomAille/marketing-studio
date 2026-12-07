@@ -1,7 +1,8 @@
 //! Adresse publique temporaire pour une vidéo du Mac. Instagram ne reçoit pas de fichier : il
 //! télécharge la vidéo à une adresse publique. L'app la sert donc elle-même (petit serveur local,
 //! adresse impossible à deviner) derrière un tunnel Cloudflare « rapide » (sans compte, adresse au
-//! hasard en trycloudflare.com), le temps qu'Instagram la récupère ; tout est fermé ensuite.
+//! hasard en trycloudflare.com), le temps qu'Instagram la récupère ; tout est fermé ensuite. Les
+//! images d'une story passent de même, toutes par le même tunnel.
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -15,9 +16,12 @@ use tokio::task::JoinHandle;
 use super::bins;
 use super::oauth;
 
-/// Vidéo servie tant que cette valeur vit : le tunnel et le serveur s'arrêtent avec elle.
+/// Fichiers servis tant que cette valeur vit : le tunnel et le serveur s'arrêtent avec elle.
 pub struct Shared {
+    /// L'adresse du premier fichier (la vidéo).
     pub url: String,
+    /// L'adresse de chaque fichier, dans l'ordre.
+    pub urls: Vec<String>,
     server: JoinHandle<()>,
     _tunnel: Child,
 }
@@ -37,9 +41,13 @@ enum Range {
 
 /// En-tête « Range: bytes=… » ; une plage invalide est ignorée (fichier entier), comme le veut HTTP.
 fn parse_range(header: &str, size: u64) -> Range {
-    let Some(spec) = header.trim().strip_prefix("bytes=") else { return Range::Full };
+    let Some(spec) = header.trim().strip_prefix("bytes=") else {
+        return Range::Full;
+    };
     let first = spec.split(',').next().unwrap_or("").trim();
-    let Some((a, b)) = first.split_once('-') else { return Range::Full };
+    let Some((a, b)) = first.split_once('-') else {
+        return Range::Full;
+    };
     if size == 0 {
         return Range::Full;
     }
@@ -51,7 +59,9 @@ fn parse_range(header: &str, size: u64) -> Range {
             Err(_) => Range::Full,
         };
     }
-    let Ok(start) = a.parse::<u64>() else { return Range::Full };
+    let Ok(start) = a.parse::<u64>() else {
+        return Range::Full;
+    };
     if start >= size {
         return Range::Unsatisfiable;
     }
@@ -80,7 +90,22 @@ async fn read_head(sock: &mut TcpStream) -> Result<String> {
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
-async fn respond(mut sock: TcpStream, file: &Path, size: u64, path: &str) -> Result<()> {
+/// Un fichier servi : son chemin secret, le fichier, sa taille.
+struct Served {
+    path: String,
+    file: PathBuf,
+    size: u64,
+}
+
+fn content_type(file: &Path) -> &'static str {
+    match file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        _ => "video/mp4",
+    }
+}
+
+async fn respond(mut sock: TcpStream, files: &[Served]) -> Result<()> {
     let head = tokio::time::timeout(Duration::from_secs(30), read_head(&mut sock)).await??;
     let mut lines = head.lines();
     let mut parts = lines.next().unwrap_or("").split_whitespace();
@@ -89,18 +114,18 @@ async fn respond(mut sock: TcpStream, file: &Path, size: u64, path: &str) -> Res
         let (k, v) = l.split_once(':')?;
         k.trim().eq_ignore_ascii_case("range").then(|| v.trim().to_string())
     });
-    if !matches!(method, "GET" | "HEAD") || target.split('?').next() != Some(path) {
+    let found = files.iter().find(|f| target.split('?').next() == Some(f.path.as_str()));
+    let Some(Served { file, size, .. }) = found.filter(|_| matches!(method, "GET" | "HEAD")) else {
         sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
         return Ok(());
-    }
-    let common = "Content-Type: video/mp4\r\nAccept-Ranges: bytes\r\nConnection: close";
+    };
+    let size = *size;
+    let common = format!("Content-Type: {}\r\nAccept-Ranges: bytes\r\nConnection: close", content_type(file));
     let (start, len, head) = match range.map(|r| parse_range(&r, size)).unwrap_or(Range::Full) {
         Range::Full => (0, size, format!("HTTP/1.1 200 OK\r\n{common}\r\nContent-Length: {size}\r\n\r\n")),
-        Range::Part(s, e) => (
-            s,
-            e - s + 1,
-            format!("HTTP/1.1 206 Partial Content\r\n{common}\r\nContent-Length: {}\r\nContent-Range: bytes {s}-{e}/{size}\r\n\r\n", e - s + 1),
-        ),
+        Range::Part(s, e) => {
+            (s, e - s + 1, format!("HTTP/1.1 206 Partial Content\r\n{common}\r\nContent-Length: {}\r\nContent-Range: bytes {s}-{e}/{size}\r\n\r\n", e - s + 1))
+        }
         Range::Unsatisfiable => {
             let h = format!("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{size}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             sock.write_all(h.as_bytes()).await?;
@@ -117,22 +142,28 @@ async fn respond(mut sock: TcpStream, file: &Path, size: u64, path: &str) -> Res
     Ok(())
 }
 
-/// Sert ce seul fichier sur 127.0.0.1 ; renvoie le port, le chemin secret et la tâche du serveur.
-async fn serve(file: &Path) -> Result<(u16, String, JoinHandle<()>)> {
-    let size = tokio::fs::metadata(file).await.with_context(|| format!("Lecture de {}", file.display()))?.len();
-    let listener = TcpListener::bind("127.0.0.1:0").await.context("Serveur local de la vidéo")?;
+/// Sert ces seuls fichiers sur 127.0.0.1 ; renvoie le port, le chemin secret de chacun et la tâche du serveur.
+async fn serve(files: &[PathBuf]) -> Result<(u16, Vec<String>, JoinHandle<()>)> {
+    let secret = oauth::random_hex(16)?;
+    let mut served = Vec::new();
+    for (i, file) in files.iter().enumerate() {
+        let size = tokio::fs::metadata(file).await.with_context(|| format!("Lecture de {}", file.display()))?.len();
+        let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
+        served.push(Served { path: format!("/{secret}/{:02}.{ext}", i + 1), file: file.clone(), size });
+    }
+    let paths = served.iter().map(|s| s.path.clone()).collect();
+    let listener = TcpListener::bind("127.0.0.1:0").await.context("Serveur local des fichiers")?;
     let port = listener.local_addr()?.port();
-    let path = format!("/{}/video.mp4", oauth::random_hex(16)?);
-    let (file, p): (PathBuf, String) = (file.to_path_buf(), path.clone());
+    let served = std::sync::Arc::new(served);
     let task = tokio::spawn(async move {
         while let Ok((sock, _)) = listener.accept().await {
-            let (file, p) = (file.clone(), p.clone());
+            let served = served.clone();
             tokio::spawn(async move {
-                let _ = respond(sock, &file, size, &p).await;
+                let _ = respond(sock, &served).await;
             });
         }
     });
-    Ok((port, path, task))
+    Ok((port, paths, task))
 }
 
 /// Adresse du tunnel dans une ligne du journal de cloudflared.
@@ -160,9 +191,17 @@ async fn wait_reachable(url: &str) -> Result<()> {
 
 /// Rend la vidéo accessible à une adresse publique, le temps que la valeur renvoyée vit.
 pub async fn share(file: &Path) -> Result<Shared> {
+    share_all(&[file.to_path_buf()]).await
+}
+
+/// Rend ces fichiers accessibles par un même tunnel, le temps que la valeur renvoyée vit.
+pub async fn share_all(files: &[PathBuf]) -> Result<Shared> {
     let bin = bins::cloudflared()
-        .ok_or_else(|| anyhow!("cloudflared absent : installe-le avec « brew install cloudflared » (Instagram télécharge la vidéo par ce tunnel)"))?;
-    let (port, path, server) = serve(file).await?;
+        .ok_or_else(|| anyhow!("cloudflared absent : installe-le avec « brew install cloudflared » (Instagram télécharge les fichiers par ce tunnel)"))?;
+    if files.is_empty() {
+        bail!("Rien à partager");
+    }
+    let (port, paths, server) = serve(files).await?;
     let opened = async {
         let mut child = Command::new(bin)
             .args(["tunnel", "--no-autoupdate", "--url", &format!("http://127.0.0.1:{port}")])
@@ -190,15 +229,15 @@ pub async fn share(file: &Path) -> Result<Shared> {
         .map_err(|_| anyhow!("cloudflared n'a pas donné d'adresse en une minute"))??;
         // Le journal doit continuer d'être lu, sinon cloudflared se bloque.
         tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-        let url = format!("{found}{path}");
+        let urls: Vec<String> = paths.iter().map(|p| format!("{found}{p}")).collect();
         // Simple attente : si le Mac lui-même n'y arrive pas (DNS local), Instagram peut y arriver ;
-        // sinon il refuse la vidéo et l'envoi est retenté au passage suivant.
-        let _ = wait_reachable(&url).await;
-        Ok::<_, anyhow::Error>((url, child))
+        // sinon il refuse le fichier et l'envoi est retenté au passage suivant.
+        let _ = wait_reachable(&urls[0]).await;
+        Ok::<_, anyhow::Error>((urls, child))
     }
     .await;
     match opened {
-        Ok((url, child)) => Ok(Shared { url, server, _tunnel: child }),
+        Ok((urls, child)) => Ok(Shared { url: urls[0].clone(), urls, server, _tunnel: child }),
         Err(e) => {
             server.abort();
             Err(e)
@@ -235,7 +274,10 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("v.mp4");
         std::fs::write(&file, b"0123456789").unwrap();
-        let (port, path, task) = serve(&file).await.unwrap();
+        let jpg = dir.join("01.JPG");
+        std::fs::write(&jpg, b"jpeg").unwrap();
+        let (port, paths, task) = serve(&[file, jpg]).await.unwrap();
+        let path = &paths[0];
         let http = reqwest::Client::new();
         let base = format!("http://127.0.0.1:{port}");
         let full = http.get(format!("{base}{path}")).send().await.unwrap();
@@ -246,7 +288,11 @@ mod tests {
         assert_eq!(part.headers()["content-range"], "bytes 2-4/10");
         assert_eq!(part.bytes().await.unwrap().as_ref(), b"234");
         let head = http.head(format!("{base}{path}")).send().await.unwrap();
-        assert_eq!(head.headers()["content-length"], "10");
+        assert_eq!((head.headers()["content-length"].to_str().unwrap(), head.headers()["content-type"].to_str().unwrap()), ("10", "video/mp4"));
+        let image = http.get(format!("{base}{}", paths[1])).send().await.unwrap();
+        assert_eq!(image.headers()["content-type"], "image/jpeg");
+        assert_eq!(image.bytes().await.unwrap().as_ref(), b"jpeg");
+        assert!(paths[1].ends_with("/02.jpg") && paths[0][..33] == paths[1][..33], "un même secret pour tous les fichiers");
         assert_eq!(http.get(format!("{base}/video.mp4")).send().await.unwrap().status().as_u16(), 404);
         task.abort();
         let _ = std::fs::remove_dir_all(dir);

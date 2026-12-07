@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marketing Studio — maquette de la repasse graphique</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600&family=Fredoka:wght@600;700&family=New+Rocker&family=Oxanium:wght@600;700&family=Michroma&family=Caveat:wght@600;700&family=Montserrat:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ecrans.css">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0D0E12; }
+  #erreur-vivante { position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 10; margin: 0; padding: 12px 16px; border-radius: 10px; background: #2A1214; color: #FF8A8A; font: 12px/1.5 monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  window.addEventListener('error', (e) => {
+    let box = document.getElementById('erreur-vivante');
+    if (!box) { box = document.createElement('pre'); box.id = 'erreur-vivante'; document.body.appendChild(box); }
+    box.textContent = String(e.error && e.error.stack || e.message);
+  });
+</script>
+<script src="moteur.js"></script>
+<script src="ecrans/planning.js"></script>
+<script src="ecrans/valider.js"></script>
+<script src="ecrans/assistant.js"></script>
+<script src="ecrans/reglages.js"></script>
+<script src="ecrans/projet.js"></script>
+<script src="ecrans/strategie.js"></script>
+<script src="ecrans/atelier.js"></script>
+<script src="ecrans/mediatheque.js"></script>
+<script src="ecrans/identite.js"></script>
+<script src="ecrans/bilan.js"></script>
+<script src="ecrans/reglages-projet.js"></script>
+<script src="ecrans/nouveau.js"></script>
+<script src="ecrans/atelier-post.js"></script>
+<script src="ecrans/main.js"></script>
+<script>DC.mount('Main', document.getElementById('app'));</script>
+</body>
+</html>

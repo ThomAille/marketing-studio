@@ -1,12 +1,51 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { Status } from './api';
+import type { Counts, Project, Status } from './api';
 
 export const esc = (s: string | null | undefined): string =>
   (s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 /** Langue des vidéos d'un projet, pour « vidéos en … ». */
-export const languageLabel = (code: string): string =>
-  ({ en: 'anglais', es: 'espagnol' } as Record<string, string>)[code] ?? 'français';
+const LANG_NAMES = (() => {
+  try {
+    return new Intl.DisplayNames(['fr'], { type: 'language' });
+  } catch {
+    return null;
+  }
+})();
+
+/** Nom d'une langue en français, pour tous les codes (« de » → « allemand », « pt-BR » → « portugais (Brésil) »). */
+export const languageLabel = (code: string): string => {
+  try {
+    return LANG_NAMES?.of(code) ?? code;
+  } catch {
+    return code;
+  }
+};
+
+/** Langues courantes, pour choisir la langue principale d'un nouveau projet. */
+export const COMMON_LANGUAGES = ['fr', 'en', 'es', 'de', 'it', 'pt', 'pt-BR', 'nl', 'pl', 'sv', 'da', 'fi', 'cs', 'sk', 'hu', 'ro', 'bg', 'el', 'hr', 'sl', 'et', 'lv', 'lt', 'ja', 'ko', 'zh-Hans'];
+
+/** « vidéos en français · anglais (en pause) » pour l'en-tête d'un projet. */
+export const languagesLine = (p: Project): string =>
+  `${!p.formats?.length || p.formats.includes('video') ? 'vidéos' : 'posts'} en ${(p.languages?.length ? p.languages : [{ lang: p.language, active: p.active, main: true }])
+    .map((l) => `${languageLabel(l.lang)}${!l.main && !l.active ? ' (en pause)' : ''}`)
+    .join(' · ')}`;
+
+const numbers = new Intl.NumberFormat('fr-FR');
+
+/** « 1 234 vues · 56 j’aime · 3 commentaires » ; vide quand le réseau n'a donné aucun chiffre. */
+export const countsText = (c?: Counts | null): string =>
+  c
+    ? ([
+        [c.views, 'vue', 'vues'],
+        [c.likes, 'j’aime', 'j’aime'],
+        [c.comments, 'commentaire', 'commentaires'],
+        [c.shares, 'partage', 'partages'],
+      ] as const)
+        .filter(([n]) => n != null)
+        .map(([n, one, many]) => `${numbers.format(n!)} ${n! > 1 ? many : one}`)
+        .join(' · ')
+    : '';
 
 /** « Le roi est *mort* » → texte avec les mots mis en avant. */
 export const hookHtml = (hook: string): string =>
@@ -18,6 +57,14 @@ export const hookHtml = (hook: string): string =>
 export const plainHook = (hook: string): string => hook.replace(/\*/g, '');
 
 export const fileUrl = (path: string | null): string | null => (path ? convertFileSrc(path) : null);
+
+/** 12,4 → « 0:12 » ; avec `tenths`, « 0:12,4 ». */
+export const clipTime = (seconds: number, tenths = false): string => {
+  const s = Math.max(0, seconds);
+  const whole = Math.floor(s);
+  const tail = tenths ? `,${Math.floor((s - whole) * 10 + 1e-6)}` : '';
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}${tail}`;
+};
 
 let tz = 'Europe/Paris';
 export const setTimezone = (zone: string) => {

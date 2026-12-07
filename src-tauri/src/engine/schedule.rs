@@ -88,10 +88,7 @@ fn load(label: &str, contents: &str) -> Result<()> {
     let domain = format!("gui/{}", uid()?);
     let _ = Command::new("launchctl").args(["bootout", &format!("{domain}/{label}")]).output();
     fs::write(&path, contents)?;
-    let out = Command::new("launchctl")
-        .args(["bootstrap", &domain, &path.to_string_lossy()])
-        .output()
-        .context("launchctl bootstrap")?;
+    let out = Command::new("launchctl").args(["bootstrap", &domain, &path.to_string_lossy()]).output().context("launchctl bootstrap")?;
     if !out.status.success() {
         bail!("launchctl : {}", String::from_utf8_lossy(&out.stderr).trim());
     }
@@ -114,7 +111,9 @@ pub fn install(ws: &Workspace, exe: &Path, time: &str) -> Result<()> {
 /// Installe le passage à l'heure s'il manque à côté d'un passage quotidien déjà installé
 /// (installations faites avant qu'il existe).
 pub fn ensure_due(ws: &Workspace) -> Result<()> {
-    let Some(program) = installed_program() else { return Ok(()) };
+    let Some(program) = installed_program() else {
+        return Ok(());
+    };
     if due_installed() {
         return Ok(());
     }

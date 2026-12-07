@@ -1,0 +1,59 @@
+/* « Créer un contenu » : la conversation à gauche, les formats et les idées de la stratégie à droite ;
+   les fiches de Claude dans la conversation ; l'éditeur d'un post texte. */
+
+/* ---------- la page de création */
+.cr-cols { grid-template-columns: minmax(340px, 1fr) minmax(360px, 520px); }
+.cr-side { min-height: 0; overflow-y: auto; background: var(--bg-sunken); }
+.cr-side-body { padding: 18px 20px 24px; display: grid; gap: 22px; align-content: start; }
+.cr-group { display: grid; gap: 10px; }
+.cr-group h2 { font-size: 14px; font-weight: 600; display: inline-flex; gap: 8px; align-items: baseline; }
+.cr-group > .muted { font-size: 12.5px; margin-top: -4px; }
+.cr-formats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cr-format {
+  display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 12px; text-align: left;
+  font-weight: 400; background: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--fg);
+}
+.cr-format:hover:not(:disabled) { border-color: var(--project, var(--accent)); }
+.cr-format.advised { border-color: color-mix(in srgb, var(--project, var(--accent)) 45%, var(--border-subtle)); }
+.cr-format > .muted { grid-column: 1 / -1; font-size: 12px; }
+.cr-format-icon {
+  display: grid; place-items: center; width: 34px; height: 34px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--project, var(--accent)) 18%, var(--bg-raised)); color: var(--fg);
+}
+.cr-format-body { display: grid; gap: 4px; min-width: 0; }
+.cr-format-body strong { font-weight: 600; display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cr-format-body .muted { font-size: 12px; line-height: 1.45; }
+.cr-advice { display: inline-flex; gap: 5px; align-items: center; font-size: 11.5px; font-weight: 550; color: var(--fg-muted); }
+.cr-ideas { display: grid; gap: 6px; }
+.cr-idea {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 8px 10px;
+  border-radius: var(--r-md); background: var(--bg-surface); border: 1px solid var(--border-subtle);
+}
+.cr-idea-kind { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: var(--bg-raised); color: var(--fg-muted); }
+.cr-idea-body { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 1.4; }
+.cr-idea-body .muted { font-size: 11.5px; }
+
+/* ---------- une fiche de Claude dans la conversation */
+.cr-fiche {
+  display: grid; gap: 6px; justify-items: start; margin: 8px 0; padding: 10px 12px; border-radius: var(--r-md);
+  background: var(--bg-surface); border: 1px solid color-mix(in srgb, var(--project, var(--accent)) 40%, var(--border-subtle));
+}
+.cr-fiche-head { display: inline-flex; gap: 6px; align-items: center; font-size: 11.5px; font-weight: 600; color: var(--fg-subtle); }
+.cr-fiche-title { font-size: 13.5px; font-weight: 600; line-height: 1.35; }
+.cr-fiche p { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--fg-muted); }
+
+/* ---------- un post texte dans les créations */
+.cr-text-thumb { align-items: flex-start; flex-direction: column; gap: 4px; background: var(--bg-raised); color: var(--fg-faint); }
+.cr-text-thumb b { color: var(--fg-muted); text-shadow: none; font-weight: 550; -webkit-line-clamp: 5; }
+
+/* ---------- l'éditeur d'un post texte */
+.tp-stage { overflow-y: auto; align-items: center; }
+.tp-preview { width: 100%; max-width: 560px; display: grid; gap: 12px; justify-items: center; padding: 10px 0 20px; }
+.tp-preview .hint { text-align: center; max-width: 420px; }
+.tp-preview .post-checks { width: 100%; max-width: 520px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-surface); }
+.tp-work .side-body textarea { width: 100%; font: 13.5px/1.55 var(--font-sans); resize: vertical; }
+
+/* ---------- les stickers d'une story, à poser dans Instagram (À valider, à publier) */
+.story-stickers { list-style: none; margin: 2px 0 6px; padding: 0; display: grid; gap: 4px; font-size: 12.5px; line-height: 1.45; color: var(--fg-muted); }
+.story-stickers li { display: flex; gap: 6px; align-items: baseline; }
+.story-stickers svg { flex: none; color: var(--project, var(--accent)); transform: translateY(2px); }

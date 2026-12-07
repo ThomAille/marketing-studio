@@ -76,6 +76,9 @@ pub struct Positioning {
     pub value_props: Vec<ValueProp>,
     pub persona: Persona,
     pub do_not_say: Vec<String>,
+    /// Ce qui change dans une autre langue du projet (mêmes champs : cible, preuves, doNotSay…).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub locales: std::collections::BTreeMap<String, Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -87,6 +90,9 @@ pub struct Pillar {
     pub share: f64,
     pub description: String,
     pub promotional: bool,
+    /// Les modèles de vidéo du pilier (voir engine::templates), choisis avec social-content.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub formats: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -121,6 +127,25 @@ pub struct Frequency {
     pub best: String,
 }
 
+/// Combien de contenus de chaque format, par semaine, sur un réseau (`formatMix`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FormatMix {
+    pub platform: String,
+    #[serde(deserialize_with = "num")]
+    pub video: f64,
+    #[serde(deserialize_with = "num")]
+    pub carrousel: f64,
+    #[serde(deserialize_with = "num")]
+    pub image: f64,
+    #[serde(deserialize_with = "num")]
+    pub texte: f64,
+    /// Stories Instagram par semaine.
+    #[serde(deserialize_with = "num")]
+    pub story: f64,
+    pub why: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct KeyDate {
@@ -139,6 +164,7 @@ pub struct Content {
     pub mix: Mix,
     pub theme_days: Vec<ThemeDay>,
     pub frequency: Vec<Frequency>,
+    pub format_mix: Vec<FormatMix>,
     pub video_slots: Vec<Slot>,
     pub key_dates: Vec<KeyDate>,
 }
@@ -350,15 +376,16 @@ fn update(ws: &Workspace, game_id: &str, section: &str, f: impl FnOnce(&mut Valu
 
 fn text_or_null(v: &str) -> Value {
     let v = v.trim();
-    if v.is_empty() { Value::Null } else { Value::String(v.to_string()) }
+    if v.is_empty() {
+        Value::Null
+    } else {
+        Value::String(v.to_string())
+    }
 }
 
 pub fn set_task(ws: &Workspace, game_id: &str, phase: usize, task: &str, done: bool) -> Result<()> {
     update(ws, game_id, "launch", |v| {
-        let tasks = v
-            .pointer_mut(&format!("/phases/{phase}/tasks"))
-            .and_then(Value::as_array_mut)
-            .ok_or_else(|| anyhow!("Phase introuvable"))?;
+        let tasks = v.pointer_mut(&format!("/phases/{phase}/tasks")).and_then(Value::as_array_mut).ok_or_else(|| anyhow!("Phase introuvable"))?;
         let t = tasks.iter_mut().find(|t| t["id"].as_str() == Some(task)).ok_or_else(|| anyhow!("Tâche introuvable"))?;
         t["done"] = Value::Bool(done);
         Ok(())
@@ -402,6 +429,29 @@ pub fn set_status(ws: &Workspace, game_id: &str, section: &str, id: &str, status
     })
 }
 
+/// La stratégie vue dans une langue : `positioning.locales.<lang>` remplace les champs qu'il donne
+/// (fusionnés un niveau plus bas pour `target` et `persona`).
+pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
+    let mut out = s.clone();
+    let Some(p) = &s.positioning else { return out };
+    let Some(over) = lang.and_then(|l| p.locales.get(l)).and_then(Value::as_object) else {
+        return out;
+    };
+    let Ok(mut v) = serde_json::to_value(p) else {
+        return out;
+    };
+    for (k, x) in over.iter().filter(|(k, _)| k.as_str() != "locales") {
+        match (v.get_mut(k).and_then(Value::as_object_mut), x.as_object()) {
+            (Some(base), Some(patch)) => base.extend(patch.clone()),
+            _ => v[k] = x.clone(),
+        }
+    }
+    if let Ok(merged) = serde_json::from_value(v) {
+        out.positioning = Some(merged);
+    }
+    out
+}
+
 /// Résumé de la stratégie pour l'écriture automatique des posts.
 pub fn brief(s: &Strategy) -> String {
     let mut out = Vec::new();
@@ -441,15 +491,31 @@ mod tests {
 
     #[test]
     fn lenient_numbers_and_values() {
-        let c: Content = serde_json::from_str(
-            r#"{"pillars":[{"id":"a","name":"A","share":"30 %"},{"id":"b","name":"B","share":70}],"mix":{"value":80,"promo":"20"}}"#,
-        )
-        .unwrap();
+        let c: Content =
+            serde_json::from_str(r#"{"pillars":[{"id":"a","name":"A","share":"30 %"},{"id":"b","name":"B","share":70}],"mix":{"value":80,"promo":"20"}}"#)
+                .unwrap();
         assert_eq!(c.pillars[0].share, 30.0);
         assert_eq!(c.mix.promo, 20.0);
         let m: Metric = serde_json::from_str(r#"{"name":"J7","target":"30 %","current":12}"#).unwrap();
         assert_eq!(m.current.as_deref(), Some("12"));
         let g: Growth = serde_json::from_str("{}").unwrap();
         assert!(g.funnel.is_empty());
+    }
+
+    #[test]
+    fn positioning_changes_per_language() {
+        let p: Positioning = serde_json::from_str(
+            r#"{"statement":"Pour les fans","target":{"who":"Francophones","situation":"Le soir"},"doNotSay":["a"],
+                "locales":{"en":{"target":{"who":"English speakers"},"doNotSay":["Who Killed the King?"]}}}"#,
+        )
+        .unwrap();
+        let s = Strategy { positioning: Some(p), ..Default::default() };
+        let en = for_lang(&s, Some("en")).positioning.unwrap();
+        assert_eq!(en.target.who, "English speakers");
+        assert_eq!(en.target.situation, "Le soir");
+        assert_eq!(en.do_not_say, vec!["Who Killed the King?".to_string()]);
+        assert_eq!(en.statement, "Pour les fans");
+        assert_eq!(for_lang(&s, None).positioning.unwrap().target.who, "Francophones");
+        assert!(brief(&for_lang(&s, Some("en"))).contains("Who Killed the King?"));
     }
 }

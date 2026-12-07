@@ -1,5 +1,5 @@
 /* Assistant : le fil comme dans nakiros-app (messages à droite, ce que fait Claude le long d'une ligne de couleur) */
-#view-assistant { flex-direction: column; height: 100%; }
+#view-assistant { flex-direction: column; height: calc(100% - var(--topbar-h)); }
 .assistant-inner { flex: 1; min-height: 0; width: 100%; max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; padding: 22px 28px 14px; gap: 10px; }
 .chat-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex: none; }
 .chat-head h1 { font-size: 20px; font-weight: 650; margin-top: 4px; }
@@ -129,3 +129,25 @@ textarea.req-input { resize: none; }
 .gen-grid figure { margin: 0; width: 180px; display: grid; gap: 4px; }
 .gen-grid img { width: 180px; height: 180px; object-fit: cover; border-radius: var(--r-md); border: 1px solid var(--border-subtle); background: var(--bg-sunken); }
 .gen-grid figcaption { font: 11px var(--font-mono); color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Un tour de Claude replié : sa réponse reste visible, ce qu'il a fait passe dans « N étapes » */
+.ai-steps { display: grid; gap: 6px; }
+.ai-steps > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; justify-self: start; max-width: 100%; font: 12px var(--font-mono); color: var(--fg-subtle); padding: 2px 8px 2px 4px; border-radius: var(--r-sm); }
+.ai-steps > summary::-webkit-details-marker { display: none; }
+.ai-steps > summary:hover { background: var(--bg-raised); color: var(--fg-muted); }
+.ai-steps > summary svg { flex: none; transition: transform 0.15s; }
+.ai-steps[open] > summary svg { transform: rotate(90deg); }
+.ai-steps > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps-body { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 6px 10px; border-left: 1px dashed var(--border-subtle); margin-left: 9px; }
+.steps-body .md { color: var(--fg-muted); font-size: 13px; }
+
+/* Fichiers joints : à la zone de saisie (retirables) et dans le message envoyé */
+.file-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#chat-files:empty { display: none; }
+.file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; font: 12px var(--font-mono); color: var(--fg-muted); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--r-sm); padding: 2px 4px 2px 3px; }
+.file-chip img { width: 28px; height: 28px; object-fit: cover; border-radius: var(--r-xs); flex: none; }
+.file-chip > svg { margin-left: 4px; flex: none; }
+.file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.file-chip button { padding: 2px; height: auto; color: var(--fg-subtle); flex: none; }
+.msg.human .file-chip { background: var(--bg-surface); }
+.composer.dropping { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

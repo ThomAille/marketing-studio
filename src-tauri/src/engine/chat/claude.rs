@@ -29,13 +29,22 @@ pub struct Setup<'a> {
 pub fn claude_args(s: &Setup) -> Vec<String> {
     let mut allowed: Vec<String> = ["Skill", "WebSearch", "WebFetch", "Read", "Glob", "Grep", "TodoWrite"].map(String::from).to_vec();
     allowed.extend(s.readable.iter().map(|d| format!("Read(/{}/**)", d.display())));
-    if s.mode == Mode::EditAuto {
+    if matches!(s.mode, Mode::EditAuto | Mode::Auto) {
         allowed.extend(["Edit(./config/games/**)", "Write(./config/games/**)", "Edit(./config/studio.json)"].map(String::from));
     }
     let disallowed = if s.mode.writes() { SECRETS.to_string() } else { format!("{WRITING},{SECRETS}") };
     let mut args: Vec<String> = [
-        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-        "--permission-prompt-tool", "stdio", "--tools", TOOLS,
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--permission-prompt-tool",
+        "stdio",
+        "--tools",
+        TOOLS,
     ]
     .map(String::from)
     .to_vec();
@@ -59,8 +68,7 @@ pub fn user_message(text: &str) -> String {
 }
 
 pub fn control_response(request_id: &str, decision: Value) -> String {
-    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": decision } })
-        .to_string()
+    json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": decision } }).to_string()
 }
 
 pub fn allow(input: &Value) -> Value {

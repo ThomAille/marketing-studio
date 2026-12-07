@@ -5,7 +5,7 @@ import { icon, type IconName } from './icons';
 
 /** Le chat de l'assistant, comme les discussions de nakiros-app : ce qui s'affiche. */
 
-export type Mode = 'read' | 'plan' | 'manual' | 'editAuto';
+export type Mode = 'read' | 'plan' | 'manual' | 'editAuto' | 'auto';
 export type Question = {
   question: string;
   header: string;
@@ -13,7 +13,7 @@ export type Question = {
   multiSelect: boolean;
 };
 export type Item =
-  | { kind: 'text'; author: 'human' | 'claude'; text: string; at: string; skill?: string | null }
+  | { kind: 'text'; author: 'human' | 'claude'; text: string; at: string; skill?: string | null; files?: string[] }
   | { kind: 'tool'; action: string; target: string }
   | { kind: 'permission'; tool: string; target: string; allowed: boolean; note?: string | null; always?: string | null }
   | { kind: 'questions'; questions: Question[] }
@@ -31,6 +31,8 @@ export type PermissionRequest = {
   warning: string | null;
   suggestion: string | null;
   edit: boolean;
+  /** « Passer en Auto » la laisserait passer. */
+  auto: boolean;
 };
 export type QuestionRequest = { kind: 'question'; requestId: string; questions: Question[] };
 export type Request = PermissionRequest | QuestionRequest;
@@ -44,6 +46,12 @@ export const MODES: { id: Mode; label: string; icon: IconName; about: string }[]
     label: 'Édition auto',
     icon: 'filePen',
     about: 'Il modifie la configuration des projets (config/games) sans demander. Il demande pour les commandes et les autres fichiers.',
+  },
+  {
+    id: 'auto',
+    label: 'Auto',
+    icon: 'zap',
+    about: 'Il avance sans rien demander. Il demande seulement pour le fichier des secrets, les commandes risquées (suppression, git push, sudo…) et le code de l’app.',
   },
 ];
 export const modeOf = (id: Mode) => MODES.find((m) => m.id === id) ?? MODES[3];
@@ -59,12 +67,41 @@ const TOOLS: Record<string, { icon: IconName; verb: string }> = {
   other: { icon: 'wrench', verb: 'a utilisé' },
 };
 
-export const md = (text: string) => DOMPurify.sanitize(marked.parse(text, { async: false, breaks: true }) as string);
+/** Blocs de code à part : ```contenu (une fiche de « Créer un contenu ») devient la carte que donne ce rendu (null : bloc laissé tel quel). */
+export const fences: { contenu?: (body: string) => string | null } = {};
+
+export const md = (text: string) => {
+  const cards: string[] = [];
+  const src = fences.contenu
+    ? text.replace(/```contenu[^\n]*\n([\s\S]*?)```/g, (all, body: string) => {
+        const card = fences.contenu!(body);
+        if (card === null) return all;
+        cards.push(card);
+        return `\n\nFICHE${cards.length - 1}FICHE\n\n`;
+      })
+    : text;
+  let html = DOMPurify.sanitize(marked.parse(src, { async: false, breaks: true }) as string);
+  // Les cartes sont écrites par l'app (textes échappés) : elles se posent après le nettoyage.
+  cards.forEach((card, i) => (html = html.replace(`<p>FICHE${i}FICHE</p>`, card)));
+  return html;
+};
 
 const line = (iconName: IconName, cls: string, verb: string, target: string) =>
   `<div class="tool-line ${cls}">${icon(iconName, 12)}<span class="verb">${esc(verb)}</span><span class="target" title="${esc(target)}">${esc(target)}</span></div>`;
 
 const skillTag = (skill?: string | null) => (skill ? `<span class="skill-tag">${icon('slash', 11)}${esc(skill)}</span>` : '');
+
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+
+/** Un fichier joint : vignette pour une image, icône sinon ; `removable` dans la zone de saisie. */
+export function fileChip(path: string, removable: boolean) {
+  const name = path.split('/').pop() ?? path;
+  const thumb = IMAGE.test(name) ? `<img src="${fileUrl(path) ?? ''}" alt="" />` : icon('file', 13);
+  const remove = removable ? `<button type="button" class="ghost" data-file-remove="${esc(path)}" aria-label="Retirer ${esc(name)}">${icon('x', 12)}</button>` : '';
+  return `<span class="file-chip" title="${esc(name)}">${thumb}<span class="file-name">${esc(name)}</span>${remove}</span>`;
+}
+
+const fileChips = (files?: string[]) => (files?.length ? `<div class="file-chips">${files.map((f) => fileChip(f, false)).join('')}</div>` : '');
 
 /** État des cartes (ce que l'utilisateur est en train d'écrire ou de choisir). */
 export type CardState = {
@@ -89,7 +126,7 @@ function itemView(item: Item, plan: PlanView | null): string {
   switch (item.kind) {
     case 'text':
       return item.author === 'human'
-        ? `<div class="msg human"><div class="bubble">${skillTag(item.skill)}${esc(item.text).replace(/\n/g, '<br>')}</div></div>`
+        ? `<div class="msg human"><div class="bubble">${skillTag(item.skill)}${fileChips(item.files)}${item.text ? `<span>${esc(item.text).replace(/\n/g, '<br>')}</span>` : ''}</div></div>`
         : `<div class="md">${md(item.text)}</div>`;
     case 'tool': {
       const t = TOOLS[item.action] ?? TOOLS.other;
@@ -134,37 +171,84 @@ function planCard(plan: string, view: PlanView) {
          <button type="button" class="primary small" data-plan="send">Envoyer</button></div>`
       : `<div class="req-actions"><button type="button" class="ghost small" data-plan="revise">Modifier le plan</button>
          <button type="button" class="small" data-plan-approve="manual">Approuver, en Manuel</button>
-         <button type="button" class="primary small" data-plan-approve="editAuto">Approuver, en Édition auto</button></div>`;
+         <button type="button" class="small" data-plan-approve="editAuto">Approuver, en Édition auto</button>
+         <button type="button" class="primary small" data-plan-approve="auto">Approuver, en Auto</button></div>`;
   return `<div class="card req plan"><p class="req-label">${icon('listChecks', 13)} Le plan de Claude</p><div class="md">${md(plan)}</div>${actions}</div>`;
 }
 
-/** Le fil : messages de l'utilisateur à droite, ce que fait Claude le long d'une ligne de couleur. */
-export function itemsView(items: Item[], opts: { planOpen: boolean; revising: string | null; hideLastQuestions: boolean }) {
+/** Ce que résume le volet replié d'un tour, par sorte d'étape (singulier, pluriel). */
+const STEP_NAMES: Record<string, [string, string]> = {
+  read: ['lecture', 'lectures'],
+  search: ['recherche', 'recherches'],
+  command: ['commande', 'commandes'],
+  web: ['page web', 'pages web'],
+  edit: ['modification', 'modifications'],
+  skill: ['méthode', 'méthodes'],
+  task: ['délégation', 'délégations'],
+  other: ['outil', 'outils'],
+  permission: ['autorisation', 'autorisations'],
+  text: ['message', 'messages'],
+};
+
+const plural = (n: number, [one, many]: [string, string]) => `${n} ${n > 1 ? many : one}`;
+
+function stepsSummary(steps: Item[], live: boolean) {
+  const counts = new Map<string, number>();
+  for (const s of steps) {
+    const key = s.kind === 'tool' ? (STEP_NAMES[s.action] ? s.action : 'other') : s.kind;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const parts = Object.keys(STEP_NAMES)
+    .filter((k) => counts.has(k))
+    .map((k) => plural(counts.get(k)!, STEP_NAMES[k]));
+  // Une seule sorte d'étape : son nombre suffit (« 4 lectures ») ; sinon le total, puis le détail.
+  const total = parts.length === 1 ? parts : [plural(steps.length, ['étape', 'étapes']), ...parts];
+  return [...total, ...(live ? ['en cours'] : [])].join(' · ');
+}
+
+/** Reste visible dans un tour replié : la dernière réponse de Claude, ses questions, plans et images. */
+const kept = (item: Item) => item.kind === 'questions' || item.kind === 'plan' || item.kind === 'images';
+
+type Opts = { planOpen: boolean; revising: string | null; hideLastQuestions: boolean; openSteps: Set<number>; live: boolean };
+
+/** Un tour de Claude : son texte, et ce qu'il a fait pour y arriver dans un volet « N étapes ». */
+function turnView(group: { item: Item; i: number }[], items: Item[], opts: Opts) {
   const lastPlan = items.map((i) => i.kind).lastIndexOf('plan');
   // Le plan attend l'utilisateur tant qu'il n'a rien dit depuis (Claude peut ajouter une phrase).
   const lastHuman = items.reduce((at, i, n) => ((i.kind === 'text' && i.author === 'human') || i.kind === 'answers' ? n : at), -1);
+  const view = ({ item, i }: { item: Item; i: number }) =>
+    itemView(item, item.kind === 'plan' ? { open: opts.planOpen && i === lastPlan && lastPlan > lastHuman, revising: opts.revising } : null);
+  const answer = group.map((g) => g.item.kind).lastIndexOf('text');
+  const shown = group.filter((g, n) => n === answer || kept(g.item));
+  const steps = group.filter((g, n) => n !== answer && !kept(g.item));
+  const first = group[0].i;
+  const live = opts.live && group[group.length - 1].i >= items.length - 1;
+  const folded = steps.length
+    ? `<details class="ai-steps" data-steps="${first}" ${opts.openSteps.has(first) ? 'open' : ''}>
+        <summary>${icon('right', 12)}<span>${esc(stepsSummary(steps.map((g) => g.item), live))}</span></summary>
+        <div class="steps-body">${steps.map(view).join('')}</div>
+      </details>`
+    : '';
+  const author = answer >= 0 ? '<p class="author">Claude</p>' : '';
+  return `<div class="turn">${author}${folded}${shown.map(view).join('')}</div>`;
+}
+
+/** Le fil : messages de l'utilisateur à droite, ce que fait Claude le long d'une ligne de couleur. */
+export function itemsView(items: Item[], opts: Opts) {
   const lastQuestions = items.map((i) => i.kind).lastIndexOf('questions');
   const out: string[] = [];
-  let group: string[] = [];
-  let labelled = false;
+  let group: { item: Item; i: number }[] = [];
   const close = () => {
-    if (group.length) out.push(`<div class="turn">${group.join('')}</div>`);
+    if (group.length) out.push(turnView(group, items, opts));
     group = [];
-    labelled = false;
   };
   items.forEach((item, i) => {
     if (item.kind === 'questions' && opts.hideLastQuestions && i === lastQuestions) return;
-    const plan = item.kind === 'plan' ? { open: opts.planOpen && i === lastPlan && lastPlan > lastHuman, revising: opts.revising } : null;
-    const html = itemView(item, plan);
     if (claudeSide(item)) {
-      if (!labelled && item.kind === 'text') {
-        group.push('<p class="author">Claude</p>');
-        labelled = true;
-      }
-      group.push(html);
+      group.push({ item, i });
     } else {
       close();
-      out.push(html);
+      out.push(itemView(item, null));
     }
   });
   close();
@@ -194,6 +278,7 @@ function permissionCard(r: PermissionRequest, s: CardState) {
     <div class="req-actions">
       <button type="button" class="ghost small" data-req-act="deny">Refuser</button>
       ${r.edit ? '<button type="button" class="ghost small" data-req-act="switch">Passer en Édition auto</button>' : ''}
+      ${r.auto ? '<button type="button" class="ghost small" data-req-act="switch-auto" title="Autorise, et la suite de la conversation avance sans demander">Passer en Auto</button>' : ''}
       ${r.suggestion ? '<button type="button" class="small" data-req-act="ask-always">Toujours…</button>' : ''}
       <button type="button" class="primary small" data-req-act="allow">Autoriser</button>
     </div>

@@ -1,4 +1,4 @@
-//! Connexions directes (YouTube, TikTok, Instagram, X) de chaque compte : le nom affiché est dans
+//! Connexions directes (YouTube, TikTok, Instagram, LinkedIn, X) de chaque compte : le nom affiché est dans
 //! data/connections.json, le jeton durable dans .env. X n'a pas de jeton : Claude publie dans
 //! Chrome, sur la session X déjà ouverte.
 
@@ -8,12 +8,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 
-use super::config;
-use super::workspace::Workspace;
 use super::bins;
+use super::config;
 use super::instagram;
+use super::workspace::Workspace;
 
-pub const DIRECT_NETWORKS: &[&str] = &["youtube", "tiktok", "instagram", "x"];
+pub const DIRECT_NETWORKS: &[&str] = &["youtube", "tiktok", "instagram", "linkedin", "x"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -26,9 +26,26 @@ pub struct Connection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
     pub at: DateTime<Utc>,
-    /// Instagram : dernier renouvellement du jeton (valable 60 jours).
+    /// Instagram : fin de validité du jeton, fixée par la configuration de l'app Meta (absente = jamais).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refreshed: Option<DateTime<Utc>>,
+    pub expires: Option<DateTime<Utc>>,
+    /// Autorisations accordées à la connexion (YouTube, Instagram), pour savoir s'il faut la refaire.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scopes: Vec<String>,
+}
+
+/// Autorisation qui permet de lire les commentaires et d'y répondre, par réseau.
+pub fn comments_scope(network: &str) -> Option<&'static str> {
+    match network {
+        "youtube" => Some(super::youtube::COMMENTS_SCOPE),
+        "instagram" => Some(super::instagram::COMMENTS_SCOPE),
+        _ => None,
+    }
+}
+
+/// La connexion date d'avant les réponses aux commentaires : il faut la refaire.
+pub fn needs_reconnect(network: &str, conn: &Connection) -> bool {
+    comments_scope(network).is_some_and(|s| !conn.scopes.iter().any(|x| x == s))
 }
 
 /// réseau → compte → connexion
@@ -40,6 +57,7 @@ pub fn app_vars(network: &str) -> Option<(&'static str, &'static str)> {
         "youtube" => Some(("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET")),
         "tiktok" => Some(("TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET")),
         "instagram" => Some(("INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET")),
+        "linkedin" => Some(("LINKEDIN_CLIENT_ID", "LINKEDIN_CLIENT_SECRET")),
         _ => None,
     }
 }
@@ -90,7 +108,7 @@ pub fn save(ws: &Workspace, network: &str, account: &str, token: &str, conn: Con
 /// X : le compte à vérifier dans Chrome avant de publier.
 pub fn save_x(ws: &Workspace, account: &str, handle: &str) -> Result<Connection> {
     let handle = handle.trim().trim_start_matches('@').to_string();
-    let conn = Connection { name: format!("@{handle}"), id: None, handle: Some(handle), at: Utc::now(), refreshed: None };
+    let conn = Connection { name: format!("@{handle}"), id: None, handle: Some(handle), at: Utc::now(), expires: None, scopes: vec![] };
     insert(ws, "x", account, conn.clone())?;
     Ok(conn)
 }
@@ -123,17 +141,30 @@ pub struct AppSetup {
     /// Instagram : adresse de retour https (page du site de l'utilisateur).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub redirect: Option<String>,
+    /// Instagram : Configuration ID de la connexion de l'app Meta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub config: Option<String>,
 }
 
 fn id_hint(id: &str) -> String {
     let start: String = id.chars().take(8).collect();
-    if id.chars().count() > 8 { format!("{start}…") } else { start }
+    if id.chars().count() > 8 {
+        format!("{start}…")
+    } else {
+        start
+    }
 }
 
 fn app_setup(ws: &Workspace, network: &str) -> Option<AppSetup> {
     let (id, secret) = app_vars(network)?;
-    let redirect = if network == "instagram" { instagram::redirect(ws) } else { None };
-    Some(AppSetup { id: config::secret(ws, id).map(|v| id_hint(&v)), secret: config::secret(ws, secret).is_some(), redirect })
+    let ig = network == "instagram";
+    let redirect = match network {
+        "instagram" => instagram::redirect(ws),
+        "linkedin" => super::linkedin::redirect(ws),
+        _ => None,
+    };
+    let config = if ig { instagram::config_id(ws) } else { None };
+    Some(AppSetup { id: config::secret(ws, id).map(|v| id_hint(&v)), secret: config::secret(ws, secret).is_some(), redirect, config })
 }
 
 /// Ce que l'interface affiche : apps configurées et comptes connectés.
@@ -143,6 +174,7 @@ pub struct DirectStatus {
     pub youtube_app: bool,
     pub tiktok_app: bool,
     pub instagram_app: bool,
+    pub linkedin_app: bool,
     /// réseau → ce qui est déjà enregistré (l'un des deux peut manquer).
     pub apps: BTreeMap<String, AppSetup>,
     /// cloudflared installé : Instagram télécharge la vidéo par ce tunnel.
@@ -160,8 +192,9 @@ pub fn status(ws: &Workspace) -> DirectStatus {
     DirectStatus {
         youtube_app: app_credentials(ws, "youtube").is_some(),
         tiktok_app: app_credentials(ws, "tiktok").is_some(),
-        instagram_app: app_credentials(ws, "instagram").is_some() && instagram::redirect(ws).is_some(),
-        apps: ["youtube", "tiktok", "instagram"].iter().filter_map(|n| Some((n.to_string(), app_setup(ws, n)?))).collect(),
+        instagram_app: instagram::app_ready(ws),
+        linkedin_app: super::linkedin::app_ready(ws),
+        apps: ["youtube", "tiktok", "instagram", "linkedin"].iter().filter_map(|n| Some((n.to_string(), app_setup(ws, n)?))).collect(),
         cloudflared: bins::cloudflared().is_some(),
         connections,
     }
@@ -184,15 +217,19 @@ mod tests {
         let ws = Workspace { root: root.clone() };
         config::save_secret(&ws, "INSTAGRAM_APP_ID", "1234567890123456").unwrap();
         let s = status(&ws);
-        assert_eq!(s.apps["instagram"], AppSetup { id: Some("12345678…".into()), secret: false, redirect: None });
+        assert_eq!(s.apps["instagram"], AppSetup { id: Some("12345678…".into()), secret: false, redirect: None, config: None });
         assert!(!s.instagram_app);
         config::save_secret(&ws, "INSTAGRAM_APP_SECRET", "abc").unwrap();
         // Sans adresse de retour sur le site de l'utilisateur, la connexion n'est pas possible.
         assert!(!status(&ws).instagram_app);
         config::save_secret(&ws, instagram::REDIRECT_VAR, "https://exemple.fr/connexion/").unwrap();
+        // Ni sans la configuration de connexion de l'app Meta.
+        assert!(!status(&ws).instagram_app);
+        config::save_secret(&ws, instagram::CONFIG_VAR, "2399557930861610").unwrap();
         let s = status(&ws);
         assert!(s.instagram_app);
         assert_eq!(s.apps["instagram"].redirect.as_deref(), Some("https://exemple.fr/connexion/"));
+        assert_eq!(s.apps["instagram"].config.as_deref(), Some("2399557930861610"));
         let _ = std::fs::remove_dir_all(root);
     }
 }

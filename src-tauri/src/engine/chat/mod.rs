@@ -5,6 +5,7 @@
 //! ou l'id d'un projet), reprise d'un message à l'autre (`--resume`).
 
 mod claude;
+pub mod files;
 mod prompt;
 pub mod rights;
 mod turn;
@@ -19,8 +20,8 @@ use std::sync::Mutex;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::Notify;
 
-use super::config;
 use super::workspace::Workspace;
+use super::{atelier, carousel, config, creation};
 pub use rights::Mode;
 pub use turn::send;
 
@@ -63,9 +64,15 @@ pub enum Item {
         /// La méthode OpenClaudia lancée avec ce message.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skill: Option<String>,
+        /// Fichiers joints par l'utilisateur (copies dans data/chat/files).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
     },
     /// Ce que Claude a fait : lu, cherché, modifié, lancé…
-    Tool { action: String, target: String },
+    Tool {
+        action: String,
+        target: String,
+    },
     /// La réponse de l'utilisateur à une demande d'autorisation.
     Permission {
         tool: String,
@@ -76,12 +83,20 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         always: Option<String>,
     },
-    Questions { questions: Vec<Question> },
-    Answers { answers: Vec<QuestionAnswer> },
+    Questions {
+        questions: Vec<Question>,
+    },
+    Answers {
+        answers: Vec<QuestionAnswer>,
+    },
     /// Le plan proposé en mode Plan ; ouvert tant que rien n'a été dit depuis.
-    Plan { plan: String },
+    Plan {
+        plan: String,
+    },
     /// Images arrivées dans un dossier `generated/` pendant le tour (Codex).
-    Images { files: Vec<String> },
+    Images {
+        files: Vec<String>,
+    },
     Notice {
         text: String,
         #[serde(default)]
@@ -99,8 +114,12 @@ impl Item {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ChatEvent {
-    Delta { text: String },
-    Item { item: Item },
+    Delta {
+        text: String,
+    },
+    Item {
+        item: Item,
+    },
     /// Claude demande à utiliser un outil : l'utilisateur autorise ou refuse.
     Permission {
         request_id: String,
@@ -115,12 +134,23 @@ pub enum ChatEvent {
         suggestion: Option<String>,
         /// Une modification de fichier, que « Passer en Édition auto » laisserait passer.
         edit: bool,
+        /// Une demande que « Passer en Auto » laisserait passer.
+        auto: bool,
     },
-    Question { request_id: String, questions: Vec<Question> },
+    Question {
+        request_id: String,
+        questions: Vec<Question>,
+    },
     /// Le mode a changé pendant le tour (« Passer en Édition auto »).
-    Mode { mode: Mode },
-    Done { edited: bool },
-    Error { message: String },
+    Mode {
+        mode: Mode,
+    },
+    Done {
+        edited: bool,
+    },
+    Error {
+        message: String,
+    },
 }
 
 /// La réponse de l'utilisateur à une demande.
@@ -137,7 +167,10 @@ pub enum ChatAnswer {
         #[serde(default)]
         switch_mode: Option<Mode>,
     },
-    Question { request_id: String, answers: Option<Vec<String>> },
+    Question {
+        request_id: String,
+        answers: Option<Vec<String>>,
+    },
 }
 
 impl ChatAnswer {
@@ -176,11 +209,52 @@ pub struct ChatStore {
     messages: Vec<LegacyMessage>,
 }
 
-fn store_path(ws: &Workspace, context: &str) -> PathBuf {
-    ws.data().join("chat").join(format!("{context}.json"))
+/// Fichier de la conversation : data/chat/<contexte>.json, data/chat/atelier/<projet>/<id>.json
+/// pour une vidéo de l'atelier, data/chat/posts/<projet>/<id>.json pour un carrousel ou un post,
+/// data/chat/creer/<projet>.json pour la conversation de création.
+pub fn store_file(ws: &Workspace, context: &str) -> PathBuf {
+    if let Some(project) = creation::split_context(context) {
+        return ws.data().join("chat").join("creer").join(format!("{project}.json"));
+    }
+    if let Some((project, id)) = carousel::split_context(context) {
+        return ws.data().join("chat").join("posts").join(project).join(format!("{id}.json"));
+    }
+    match atelier::split_context(context) {
+        Some((project, id)) => ws.data().join("chat").join("atelier").join(project).join(format!("{id}.json")),
+        None => ws.data().join("chat").join(format!("{context}.json")),
+    }
+}
+
+/// Le projet d'un contexte : « studio », un projet, ou le projet d'une vidéo ou d'un carrousel de l'atelier.
+pub fn project_of(context: &str) -> &str {
+    if let Some(project) = creation::split_context(context) {
+        return project;
+    }
+    if let Some((project, _)) = carousel::split_context(context) {
+        return project;
+    }
+    atelier::split_context(context).map_or(context, |(project, _)| project)
 }
 
 pub fn check_context(ws: &Workspace, context: &str) -> Result<()> {
+    if let Some(project) = creation::split_context(context) {
+        if config::load_studio(ws)?.games.iter().any(|g| g == project) {
+            return Ok(());
+        }
+        bail!("Projet inconnu : {project}");
+    }
+    if let Some((project, id)) = carousel::split_context(context) {
+        if config::load_studio(ws)?.games.iter().any(|g| g == project) && carousel::exists(ws, project, id) {
+            return Ok(());
+        }
+        bail!("Carrousel inconnu : {context}");
+    }
+    if let Some((project, id)) = atelier::split_context(context) {
+        if config::load_studio(ws)?.games.iter().any(|g| g == project) && atelier::exists(ws, project, id) {
+            return Ok(());
+        }
+        bail!("Vidéo inconnue : {context}");
+    }
     if context == "studio" || config::load_studio(ws)?.games.iter().any(|g| g == context) {
         Ok(())
     } else {
@@ -192,10 +266,10 @@ fn convert(old: Vec<LegacyMessage>) -> Vec<Item> {
     let mut items = Vec::new();
     for m in old {
         match m.role.as_str() {
-            "user" => items.push(Item::Text { author: Author::Human, text: m.text, at: m.at, skill: None }),
+            "user" => items.push(Item::Text { author: Author::Human, text: m.text, at: m.at, skill: None, files: vec![] }),
             "assistant" => {
                 items.extend(m.tools.into_iter().map(|t| Item::Tool { action: "other".into(), target: t }));
-                items.push(Item::Text { author: Author::Claude, text: m.text, at: m.at, skill: None });
+                items.push(Item::Text { author: Author::Claude, text: m.text, at: m.at, skill: None, files: vec![] });
             }
             _ => items.push(Item::notice(m.text, false)),
         }
@@ -204,10 +278,7 @@ fn convert(old: Vec<LegacyMessage>) -> Vec<Item> {
 }
 
 pub fn load_store(ws: &Workspace, context: &str) -> ChatStore {
-    let mut store: ChatStore = fs::read_to_string(store_path(ws, context))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
+    let mut store: ChatStore = fs::read_to_string(store_file(ws, context)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if store.items.is_empty() && !store.messages.is_empty() {
         store.items = convert(std::mem::take(&mut store.messages));
     }
@@ -215,8 +286,10 @@ pub fn load_store(ws: &Workspace, context: &str) -> ChatStore {
 }
 
 fn save_store(ws: &Workspace, context: &str, store: &ChatStore) -> Result<()> {
-    fs::create_dir_all(ws.data().join("chat"))?;
-    let path = store_path(ws, context);
+    let path = store_file(ws, context);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_string_pretty(store)?)?;
     fs::rename(tmp, path)?;
@@ -228,6 +301,18 @@ fn update_store(ws: &Workspace, context: &str, f: impl FnOnce(&mut ChatStore)) -
     f(&mut store);
     save_store(ws, context, &store)?;
     Ok(store)
+}
+
+/// La conversation `from` devient celle de `to` (un contenu tout juste créé), qui la reprend avec ses
+/// propres consignes ; `from` repart de zéro. Rien ne bouge si `from` est vide ou `to` déjà commencée.
+pub fn adopt(ws: &Workspace, from: &str, to: &str) -> Result<bool> {
+    let store = load_store(ws, from);
+    if store.items.is_empty() || store_file(ws, to).exists() {
+        return Ok(false);
+    }
+    save_store(ws, to, &store)?;
+    reset(ws, from)?;
+    Ok(true)
 }
 
 /// Nouvelle conversation : l'historique repart de zéro, les choix (mode, modèle) restent.
@@ -324,24 +409,23 @@ impl Live {
     }
 
     fn remove_pending(&self, id: &str) {
-        self.lock().pending.retain(|e| !matches!(e,
-            ChatEvent::Permission { request_id, .. } | ChatEvent::Question { request_id, .. } if request_id == id));
+        self.lock().pending.retain(|e| {
+            !matches!(e,
+            ChatEvent::Permission { request_id, .. } | ChatEvent::Question { request_id, .. } if request_id == id)
+        });
     }
 
     /// Transmet la réponse de l'utilisateur au tour en cours.
     pub fn answer(&self, answer: ChatAnswer) -> Result<()> {
         let inner = self.lock();
-        let known = inner.pending.iter().any(|e| matches!(e,
-            ChatEvent::Permission { request_id, .. } | ChatEvent::Question { request_id, .. } if request_id == answer.request_id()));
+        let known = inner.pending.iter().any(|e| {
+            matches!(e,
+            ChatEvent::Permission { request_id, .. } | ChatEvent::Question { request_id, .. } if request_id == answer.request_id())
+        });
         if !known {
             bail!("Cette demande n'attend plus de réponse");
         }
-        inner
-            .answers
-            .as_ref()
-            .ok_or_else(|| anyhow!("Aucune réponse en cours"))?
-            .send(answer)
-            .map_err(|_| anyhow!("La réponse est terminée"))
+        inner.answers.as_ref().ok_or_else(|| anyhow!("Aucune réponse en cours"))?.send(answer).map_err(|_| anyhow!("La réponse est terminée"))
     }
 
     pub fn status(&self) -> LiveStatus {
@@ -371,10 +455,8 @@ mod tests {
 
     #[test]
     fn answers_are_read_as_the_app_sends_them() {
-        let a: ChatAnswer = serde_json::from_str(
-            r#"{"kind":"permission","requestId":"r1","allowed":true,"note":null,"always":"npm *","switchMode":"editAuto"}"#,
-        )
-        .unwrap();
+        let a: ChatAnswer =
+            serde_json::from_str(r#"{"kind":"permission","requestId":"r1","allowed":true,"note":null,"always":"npm *","switchMode":"editAuto"}"#).unwrap();
         assert!(matches!(a, ChatAnswer::Permission { switch_mode: Some(Mode::EditAuto), .. }));
         let event = serde_json::to_value(ChatEvent::Question { request_id: "q".into(), questions: vec![] }).unwrap();
         assert_eq!(event["requestId"], "q");

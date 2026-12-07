@@ -31,12 +31,7 @@ pub fn node() -> Option<PathBuf> {
         .filter(|p| p.is_file())
         .collect();
     nvm.sort();
-    nvm.pop().or_else(|| {
-        first_existing([
-            PathBuf::from("/opt/homebrew/bin/node"),
-            PathBuf::from("/usr/local/bin/node"),
-        ])
-    })
+    nvm.pop().or_else(|| first_existing([PathBuf::from("/opt/homebrew/bin/node"), PathBuf::from("/usr/local/bin/node")]))
 }
 
 pub fn claude() -> Option<PathBuf> {
@@ -65,8 +60,7 @@ pub fn codex() -> Option<PathBuf> {
 
 /// Tunnel Cloudflare (`brew install cloudflared`) : adresse publique d'une vidéo, pour Instagram.
 pub fn cloudflared() -> Option<PathBuf> {
-    in_path("cloudflared")
-        .or_else(|| first_existing([PathBuf::from("/opt/homebrew/bin/cloudflared"), PathBuf::from("/usr/local/bin/cloudflared")]))
+    in_path("cloudflared").or_else(|| first_existing([PathBuf::from("/opt/homebrew/bin/cloudflared"), PathBuf::from("/usr/local/bin/cloudflared")]))
 }
 
 /// ffmpeg et ffprobe : ceux de Homebrew, sinon ceux livrés avec Remotion dans le dossier de l'app.
@@ -79,6 +73,18 @@ pub fn ffmpeg_tool(name: &str, root: &std::path::Path) -> Option<PathBuf> {
             root.join("node_modules/@remotion/compositor-darwin-x64").join(name),
         ])
     })
+}
+
+/// Navigateur sans fenêtre pour imprimer en PDF : celui livré avec Remotion, sinon un navigateur installé.
+pub fn headless_browser(root: &std::path::Path) -> Option<PathBuf> {
+    first_existing([
+        root.join("node_modules/.remotion/chrome-headless-shell/mac-arm64/chrome-headless-shell-mac-arm64/chrome-headless-shell"),
+        root.join("node_modules/.remotion/chrome-headless-shell/mac-x64/chrome-headless-shell-mac-x64/chrome-headless-shell"),
+        PathBuf::from("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+        PathBuf::from("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"),
+        PathBuf::from("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        PathBuf::from("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+    ])
 }
 
 /// PATH à transmettre aux sous-processus (node, claude, codex) et au job launchd.
@@ -94,7 +100,5 @@ pub fn tool_path() -> String {
     }
     let mut seen = std::collections::HashSet::new();
     dirs.retain(|d| seen.insert(d.clone()));
-    std::env::join_paths(dirs)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    std::env::join_paths(dirs).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
 }

@@ -1,0 +1,345 @@
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
+import { api } from './api';
+import { attachChat, detachChat, suspendAtelier } from './atelier';
+import { $, paint, painted } from './atelierState';
+import { carouselApi, type CarouselDetail, type Design, type SlideDesign } from './carouselApi';
+import { blockSize, fitFrame, renderStage } from './carouselCanvas';
+import { C, creatingIn, forgetCarousel, openCarouselOf, type SideTab } from './carouselState';
+import { barView, sideView, stripView, toolsView, workView } from './carouselView';
+import { setChatContext } from './chat';
+import { chat } from './chatState';
+import { draftList } from './drafts';
+import { shortDay } from './format';
+import { makesVideos } from './kinds';
+import { netName } from './posts';
+import { refsOf } from './slideRefs';
+import { app, currentProject, toast } from './state';
+import { MAX_SCREENS, isStory } from './storyView';
+
+/**
+ * L'Atelier d'un carrousel : Claude le monte dans la conversation, l'aperçu montre les diapositives
+ * telles qu'elles partiront, et tout se retouche à la main (textes, mises en page, blocs, images).
+ * Chaque retouche est enregistrée (versions dans data/carousels) ; ⌘Z annule.
+ */
+
+export const hooks = { refresh: async () => {}, rerender: () => {} };
+export const fail = (e: unknown) => toast(String(e), 'error');
+
+/** Un carrousel est ouvert dans l'Atelier du projet affiché. */
+export const carouselShown = () => {
+  const p = currentProject();
+  if (!p || app.route.view !== 'project' || app.route.page !== 'atelier' || creatingIn(p.id)) return false;
+  const id = openCarouselOf(p.id);
+  // Un post texte ouvert a son propre éditeur (textPost.ts).
+  return !!id && draftList().find((d) => d.gameId === p.id && d.id === id)?.format !== 'text';
+};
+
+// ---------------------------------------------------------------- chargement
+
+export async function load() {
+  if (!C.project || !C.open) return;
+  const id = C.open;
+  try {
+    const d = await carouselApi.detail(C.project, id);
+    if (C.open !== id) return;
+    take(d, true);
+  } catch (e) {
+    fail(e);
+    close();
+    return;
+  }
+  renderCarousel();
+  void ensureChat();
+}
+
+/** Nouvelle version venue du moteur ; `outside` : Claude, Codex ou un retour en arrière (l'historique d'annulation repart de là). */
+export function take(d: CarouselDetail, outside: boolean) {
+  C.detail = d;
+  C.slide = Math.min(C.slide, Math.max(0, d.design.slides.length - 1));
+  if (outside) {
+    C.undo = [];
+    C.redo = [];
+    lastKey = '';
+  }
+}
+
+let reloadTimer = 0;
+export const reloadSoon = () => {
+  window.clearTimeout(reloadTimer);
+  reloadTimer = window.setTimeout(() => void load(), 400);
+};
+
+let refreshTimer = 0;
+/** La liste des brouillons (Planning, À valider) suit, sans se recharger à chaque retouche. */
+const refreshSoon = () => {
+  window.clearTimeout(refreshTimer);
+  refreshTimer = window.setTimeout(() => void hooks.refresh(), 1500);
+};
+
+function reset(project: string, id: string | null) {
+  Object.assign(C, {
+    project, open: id, detail: null, slide: 0, block: null, editing: null, tab: 'slide' as SideTab, commenting: false, pin: null,
+    undo: [], redo: [], confirmRemove: false, filter: '',
+  });
+  lastKey = '';
+}
+
+export function close() {
+  if (C.project) forgetCarousel(C.project);
+  unmount();
+  C.open = null;
+  C.detail = null;
+  hooks.rerender();
+}
+
+// ---------------------------------------------------------------- retouches
+
+let lastKey = '';
+let edits = 0;
+let saveTimer = 0;
+let pendingLabel: string | null = null;
+
+const snapshotOf = (d: CarouselDetail) => JSON.stringify({ design: d.design, caption: d.caption });
+
+/** Garde l'état d'avant pour ⌘Z ; une saisie continue dans un même champ ne fait qu'un pas. */
+export function snapshot(key = '') {
+  const d = C.detail;
+  if (!d || (key && key === lastKey)) return;
+  lastKey = key;
+  C.undo.push(snapshotOf(d));
+  if (C.undo.length > 100) C.undo.shift();
+  C.redo = [];
+}
+
+/** Une retouche de la maquette : appliquée tout de suite, enregistrée aussitôt (ou après `delay` ms). */
+export function change(fn: (d: Design) => void, o: { key?: string; label?: string; delay?: number } = {}) {
+  const d = C.detail;
+  if (!d) return;
+  snapshot(o.key);
+  fn(d.design);
+  save(o.delay ?? 0, o.label ?? null);
+  renderCarousel();
+}
+
+/** Retouche de la diapositive affichée. */
+export function changeSlide(fn: (s: SlideDesign) => void, label?: string, key?: string) {
+  change((design) => {
+    const s = design.slides[C.slide];
+    if (s) fn(s);
+  }, { label, key, delay: key ? 500 : 0 });
+}
+
+export function save(delay: number, label: string | null) {
+  edits += 1;
+  if (label) pendingLabel = label;
+  window.clearTimeout(saveTimer);
+  if (delay) saveTimer = window.setTimeout(() => void persist(), delay);
+  else void persist();
+}
+
+async function persist() {
+  const d = C.detail;
+  if (!d) return;
+  const mark = edits;
+  const label = pendingLabel;
+  pendingLabel = null;
+  try {
+    const fresh = await carouselApi.save(d.gameId, d.id, d.design, d.caption, label);
+    // Une retouche plus récente part derrière : celle-ci ne repeint rien.
+    if (mark !== edits || C.detail?.id !== fresh.id) return;
+    const caption = C.detail.caption;
+    take(fresh, false);
+    C.detail!.caption = caption;
+    renderCarousel();
+    refreshSoon();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export function undoRedo(back: boolean) {
+  const d = C.detail;
+  const from = back ? C.undo : C.redo;
+  const to = back ? C.redo : C.undo;
+  if (!d || !from.length) return;
+  to.push(snapshotOf(d));
+  const s = JSON.parse(from.pop()!) as { design: Design; caption: string };
+  d.design = s.design;
+  d.caption = s.caption;
+  lastKey = '';
+  C.block = null;
+  C.slide = Math.min(C.slide, Math.max(0, d.design.slides.length - 1));
+  save(0, back ? 'annulation' : null);
+  painted.delete($('#cs-side')!);
+  renderCarousel();
+}
+
+/** Nouvelle diapositive (ou nouvel écran de story) après celle affichée ; la première est une couverture. */
+export function addSlide() {
+  const d = C.detail;
+  const image = d?.format === 'image';
+  if (image && d!.design.slides.length) return;
+  if (d && isStory(d) && d.design.slides.length >= MAX_SCREENS) return toast(`Une story garde ${MAX_SCREENS} écrans au plus`, 'error');
+  change((design) => {
+    const first = !design.slides.length;
+    const s: SlideDesign = image
+      ? { layout: 'photo' }
+      : first
+        ? { layout: 'couverture', title: d?.title.replace(/^(Carrousel|Story|Image) · /, '') || 'Ton accroche ici' }
+        : { layout: 'texte', title: 'Titre', text: d && isStory(d) ? 'Une phrase.' : 'Deux phrases au plus.' };
+    const at = first ? 0 : C.slide + 1;
+    design.slides.splice(at, 0, s);
+    C.slide = at;
+  }, { label: d && isStory(d) ? 'écran ajouté' : 'diapositive ajoutée' });
+  C.block = null;
+}
+
+export function moveSlide(from: number, to: number) {
+  const n = C.detail?.design.slides.length ?? 0;
+  if (from === to || to < 0 || to >= n) return;
+  change((design) => design.slides.splice(to, 0, ...design.slides.splice(from, 1)), { label: 'diapositives réordonnées' });
+  C.slide = to;
+}
+
+// ---------------------------------------------------------------- chat
+
+export async function ensureChat() {
+  const d = C.detail;
+  if (!d) return;
+  if (chat.context !== d.context) await setChatContext(d.context);
+  paint(
+    $('#atelier-chat-note'),
+    chat.context === d.context ? '' : '<p class="chat-elsewhere">Claude répond dans une autre conversation : celle de ce carrousel s’ouvrira à la fin de sa réponse.</p>',
+  );
+}
+
+// ---------------------------------------------------------------- rendu
+
+const resizer = new ResizeObserver(() => fitFrame());
+
+function unmount() {
+  if (!C.mounted) return;
+  C.mounted = '';
+  C.editing = null;
+  resizer.disconnect();
+  detachChat();
+  document.body.classList.remove('atelier-open');
+}
+
+/** Un champ du panneau en cours de saisie : le panneau ne se redessine pas sous les doigts. */
+const typingIn = (el: HTMLElement | null) => {
+  const a = document.activeElement as HTMLElement | null;
+  return !!el && !!a && el.contains(a) && a.matches('input:not([type=range]):not([type=checkbox]), textarea');
+};
+
+/** Page de l'Atelier quand un carrousel y est ouvert (appelée à chaque rendu de l'app). */
+export function renderCarousel(stale = false) {
+  const root = $('#view-atelier');
+  const p = currentProject();
+  if (!root || !p) return;
+  const id = openCarouselOf(p.id);
+  if (!id) return;
+  if (C.project !== p.id || C.open !== id) {
+    unmount();
+    reset(p.id, id);
+    void load();
+  }
+  const key = `${p.id}/${id}`;
+  if (C.mounted !== key) {
+    suspendAtelier();
+    painted.delete(root);
+    root.innerHTML = workView(p);
+    C.mounted = key;
+    document.body.classList.add('atelier-open');
+    attachChat();
+    resizer.disconnect();
+    resizer.observe($('#cs-box')!);
+  }
+  const d = C.detail;
+  if (!d) {
+    paint($('#cs-bar'), '<span class="muted">Chargement…</span>');
+    return;
+  }
+  if (stale) painted.delete($('#cs-frame')!);
+  paint($('#cs-bar'), barView(p, d));
+  paint($('#cs-tools'), toolsView(d));
+  renderStage(d);
+  paint($('#cs-strip'), stripView(d));
+  const side = $('#cs-side');
+  if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), makesVideos(p.formats)));
+}
+
+/** Changement de page : le chat retourne à l'assistant. */
+export function carouselRouteChanged() {
+  if (carouselShown()) return;
+  unmount();
+}
+
+// ---------------------------------------------------------------- actions
+
+export async function exportAs(kind: 'pdf' | 'png') {
+  const d = C.detail;
+  if (!d || C.exporting) return;
+  C.exporting = kind;
+  renderCarousel();
+  try {
+    const path = kind === 'pdf' ? await carouselApi.pdf(d.gameId, d.id) : await carouselApi.images(d.gameId, d.id);
+    void revealItemInDir(path);
+    toast(`${kind === 'pdf' ? 'PDF prêt' : 'Images prêtes'} : ${path.replace(/^\/Users\/[^/]+/, '~')}`);
+  } catch (e) {
+    fail(e);
+  } finally {
+    C.exporting = null;
+    renderCarousel();
+  }
+}
+
+export async function status(to: 'ready' | 'draft') {
+  const d = C.detail;
+  if (!d) return;
+  try {
+    await api.draftStatus(d.gameId, d.id, to, to === 'ready' ? d.slot : null, null);
+    const at = d.localDate ? ` ${shortDay(d.localDate)} à ${d.localTime ?? ''}` : '';
+    if (to === 'ready') toast(d.auto ? `Validé : part tout seul sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`);
+    await hooks.refresh();
+    await load();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+export async function settings(field: 'title' | 'channel' | 'slot', value: string) {
+  const d = C.detail;
+  if (!d) return;
+  try {
+    await carouselApi.settings(d.gameId, d.id, { [field]: value });
+    await hooks.refresh();
+    const fresh = await carouselApi.detail(d.gameId, d.id);
+    if (C.open === fresh.id) take(fresh, false);
+    renderCarousel();
+  } catch (e) {
+    fail(e);
+    renderCarousel(true);
+  }
+}
+
+export async function draw(form: HTMLFormElement) {
+  const d = C.detail;
+  const key = form.dataset.csDraw!;
+  const index = Number(key.split('|')[2]);
+  const wish = (form.elements.namedItem('wish') as HTMLTextAreaElement).value.trim();
+  if (!d || C.drawing.has(key)) return;
+  if (!wish) return toast('Décris d’abord ce que l’image doit montrer', 'error');
+  C.drawing.add(key);
+  renderCarousel();
+  toast(`Codex dessine l’image de la diapositive ${index + 1} : de 30 secondes à 3 minutes.`);
+  try {
+    await carouselApi.draw(d.gameId, d.id, index, wish, refsOf(key));
+    toast(`Image placée dans la diapositive ${index + 1}`);
+  } catch (e) {
+    fail(e);
+  } finally {
+    C.drawing.delete(key);
+    if (C.open === d.id) await load();
+  }
+}

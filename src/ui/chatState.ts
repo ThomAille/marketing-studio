@@ -27,16 +27,21 @@ export const chat = {
   /** La méthode lancée avec le prochain message. */
   skill: null as string | null,
   requests: [] as Request[],
-  queue: [] as { text: string; skill: string | null }[],
+  queue: [] as { text: string; skill: string | null; files: string[] }[],
+  /** Fichiers joints au prochain message (copies déjà rangées dans data/chat/files). */
+  files: [] as string[],
   agreements: [] as Agreement[],
 };
 export const cards = new Map<string, CardState>();
-/** Le texte de « Modifier le plan », quand il est ouvert, et le menu ouvert de la zone de saisie. */
-export const ui = { revising: null as string | null, menu: null as Menu };
+/** Le texte de « Modifier le plan », quand il est ouvert, le menu ouvert de la zone de saisie et les
+ *  volets d'étapes dépliés (par position du premier élément du tour). */
+export const ui = { revising: null as string | null, menu: null as Menu, openSteps: new Set<number>() };
 export const hooks = {
   projects: (() => []) as () => Project[],
   changed: (() => {}) as () => void,
   edited: (() => {}) as () => void,
+  /** Accueil d'une conversation vide propre à une autre partie de l'app (l'atelier), sinon null. */
+  emptyView: ((_context: string) => null) as (context: string) => string | null,
 };
 
 export const cardOf = (r: Request): CardState => {

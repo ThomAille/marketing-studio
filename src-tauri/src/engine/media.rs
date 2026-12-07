@@ -1,14 +1,21 @@
-//! Médiathèque : Claude ouvre les nouveaux visuels d'un jeu, les classe, les décrit
+//! Médiathèque : Claude ouvre les nouveaux visuels d'un projet, les classe, les décrit
 //! et propose des cadrages pour la vidéo verticale. Le résultat va dans media.json.
+
+mod clips;
+mod import;
+pub use clips::{remove_moment, set_moment};
+pub mod video;
+pub use import::{import, Imported, Skipped};
 
 use anyhow::{anyhow, Result};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use super::assets;
-use super::config::{self, Game, ImageDef, Rect, Studio, Zone};
+use super::config::{self, Game, ImageDef, MediaFile, Rect, Studio, VideoDef, Zone};
 use super::generate::{json_array, run_claude};
 use super::journal::Logger;
 use super::workspace::Workspace;
@@ -17,37 +24,52 @@ const MIN_SIDE: u32 = 700;
 const BATCH: usize = 6;
 const MAX_PER_SCAN: usize = 36;
 const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
-pub const KINDS: &[&str] = &["capture", "maquette", "illustration", "asset", "marketing"];
+pub const KINDS: &[&str] = &["capture", "photo", "illustration", "maquette", "asset", "marketing"];
+/// Les genres de visuels qui peuvent passer en vidéo, si Claude et les règles du projet le permettent.
+const SHOWN: &[&str] = &["capture", "photo", "illustration"];
+
+/// Une analyse à la fois : chacune réécrit media.json.
+fn scan_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
 
 pub struct Candidate {
-    /// Relatif à assets.source, comme `ImageDef::file`.
+    /// Relatif à assets.source, comme `ImageDef::file` (ou `@generated/…`, `@medias/…`).
     pub file: String,
     pub abs: PathBuf,
     pub width: u32,
     pub height: u32,
+    /// Clip vidéo : ses mesures et son affiche (data/assets/_clips).
+    pub clip: Option<(video::Probe, PathBuf)>,
+}
+
+fn is_image(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
             if depth > 0 {
                 walk(&path, depth - 1, out);
             }
-        } else if path
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        {
+        } else if is_image(&path) || video::is_video(&path) {
             out.push(path);
         }
     }
 }
 
-/// Visuels des dossiers `media` du jeu pas encore décrits, assez grands pour une vidéo.
+/// Visuels et clips pas encore décrits, assez grands pour une vidéo : dossiers `media` du projet,
+/// images générées et fichiers ajoutés depuis l'app.
 pub fn candidates(ws: &Workspace, game: &Game) -> Vec<Candidate> {
-    let known: HashSet<&str> = game.images.values().map(|d| d.file.as_str()).collect();
+    // Les captures des autres langues du projet (`-{lang}`) sont déjà décrites, elles aussi.
+    let others: Vec<Game> = game.locales.keys().filter_map(|l| config::load_locale(ws, &game.id, l).ok()).collect();
+    let known: HashSet<&str> = game.images.values().chain(others.iter().flat_map(|g| g.images.values())).map(|d| d.file.as_str()).collect();
     // (fichier absolu, nom tel que game.json le garde)
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     if let Ok(source) = ws.root.join(&game.assets.source).canonicalize() {
@@ -67,6 +89,13 @@ pub fn candidates(ws: &Workspace, game: &Game) -> Vec<Candidate> {
         let name = abs.file_name()?.to_string_lossy().into_owned();
         Some((abs, format!("{}{name}", config::GENERATED)))
     }));
+    // Fichiers ajoutés depuis l'app.
+    let mut imported = Vec::new();
+    walk(&config::imports_dir(ws, &game.id), 0, &mut imported);
+    files.extend(imported.into_iter().filter_map(|abs| {
+        let name = abs.file_name()?.to_string_lossy().into_owned();
+        Some((abs, format!("{}{name}", config::IMPORTED)))
+    }));
     files.sort();
     files.dedup();
     files
@@ -75,8 +104,13 @@ pub fn candidates(ws: &Workspace, game: &Game) -> Vec<Candidate> {
             if known.contains(file.as_str()) {
                 return None;
             }
+            if video::is_video(&abs) {
+                let (probe, poster) = video::pending(ws, &abs)?;
+                let fits = probe.width.min(probe.height) >= MIN_SIDE && probe.duration <= video::MAX_SECONDS;
+                return fits.then(|| Candidate { file, abs, width: probe.width, height: probe.height, clip: Some((probe, poster)) });
+            }
             let (width, height) = image::image_dimensions(&abs).ok()?;
-            (width.min(height) >= MIN_SIDE).then_some(Candidate { file, abs, width, height })
+            (width.min(height) >= MIN_SIDE).then_some(Candidate { file, abs, width, height, clip: None })
         })
         .collect()
 }
@@ -93,6 +127,9 @@ struct Scanned {
     zones: serde_json::Value,
     #[serde(default)]
     spoilers: Vec<Rect>,
+    /// Clips : les passages proposés (voir clips::parse_moments).
+    #[serde(default)]
+    moments: serde_json::Value,
 }
 
 fn parse_zones(value: serde_json::Value) -> Vec<(String, Zone)> {
@@ -103,11 +140,13 @@ fn parse_zones(value: serde_json::Value) -> Vec<(String, Zone)> {
             .iter()
             .enumerate()
             .filter_map(|(i, v)| {
-                let name = ["name", "id", "label"]
-                    .iter()
-                    .find_map(|k| v.get(*k).and_then(|n| n.as_str()))
-                    .map(String::from)
-                    .unwrap_or_else(|| if i == 0 { "ensemble".into() } else { format!("zone-{}", i + 1) });
+                let name = ["name", "id", "label"].iter().find_map(|k| v.get(*k).and_then(|n| n.as_str())).map(String::from).unwrap_or_else(|| {
+                    if i == 0 {
+                        "ensemble".into()
+                    } else {
+                        format!("zone-{}", i + 1)
+                    }
+                });
                 Some((name, parse(v)?))
             })
             .collect(),
@@ -136,6 +175,16 @@ fn slug(s: &str) -> String {
     out.trim_matches('-').chars().take(48).collect()
 }
 
+/// L'image du lot dont Claude parle : chemin exact, ou sans le `@` du début, ou même nom de fichier s'il est unique.
+fn find_in<'a>(batch: &[&'a Candidate], file: &str) -> Option<&'a Candidate> {
+    let bare = |f: &str| f.trim().trim_start_matches('@').to_string();
+    let name = |f: &str| f.rsplit('/').next().unwrap_or(f).to_string();
+    batch.iter().find(|c| bare(&c.file) == bare(file)).copied().or_else(|| {
+        let same: Vec<&Candidate> = batch.iter().filter(|c| name(&c.file) == name(file)).copied().collect();
+        (same.len() == 1).then(|| same[0])
+    })
+}
+
 fn clean_zone(mut z: Zone, landscape: bool) -> Zone {
     z.x = z.x.clamp(0.0, 1.0);
     z.y = z.y.clamp(0.0, 1.0);
@@ -149,51 +198,115 @@ fn clean_zone(mut z: Zone, landscape: bool) -> Zone {
     z
 }
 
-fn prompt(game: &Game, batch: &[Candidate]) -> String {
+fn rules_of(game: &Game) -> String {
     let rules = game.rules.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n");
-    let files = batch
-        .iter()
-        .map(|c| format!("- {} ({}×{}) → {}", c.file, c.width, c.height, c.abs.display()))
-        .collect::<Vec<_>>()
-        .join("\n");
+    if rules.is_empty() {
+        "- aucune".to_string()
+    } else {
+        rules
+    }
+}
+
+fn prompt(game: &Game, batch: &[&Candidate]) -> String {
+    let files = batch.iter().map(|c| format!("- {} ({}×{}) → {}", c.file, c.width, c.height, c.abs.display())).collect::<Vec<_>>().join("\n");
     format!(
-        "Tu prépares la médiathèque marketing du jeu vidéo « {name} ». Ouvre chacune des images ci-dessous avec l'outil Read \
+        "Tu prépares la médiathèque marketing du projet « {name} » (jeu, app, produit, service ou personne : la fiche \
+config/games/{id}/product.md le décrit si tu as un doute). Ouvre chacune des images ci-dessous avec l'outil Read \
 (chemin absolu après la flèche), regarde-la vraiment, puis décris-la.
 
-Règles de publication du jeu :
+Règles de publication du projet :
 {rules}
 
 Images :
 {files}
 
 Pour chaque image, un objet JSON :
-- `file` : le chemin relatif exact donné avant les dimensions ;
-- `id` : identifiant court en minuscules et tirets, en français, unique (ex. « bureau-carte-galaxie ») ;
-- `kind` : `capture` (vraie capture d'écran de l'interface du jeu), `maquette` (proposition de design, écran pas encore dans le jeu), \
-`illustration` (art conceptuel, image générée, personnage isolé hors interface), `asset` (sprite, icône, planche d'éléments) \
-ou `marketing` (visuel composé pour un post : carrousel, affiche, titre ajouté) ;
-- `usable` : true seulement si l'image peut apparaître dans une vidéo selon les règles du jeu (en général : capture → true, \
-le reste → false) ;
-- `description` : 1 à 3 phrases factuelles sur ce qu'on voit, en reprenant entre « » les textes lisibles à l'écran ;
+- `file` : le chemin exact donné avant les dimensions, recopié tel quel (avec le `@` initial s'il y en a un) ;
+- `id` : identifiant court en minuscules et tirets, en français, unique (ex. « bureau-carte-galaxie », « atelier-mains-argile ») ;
+- `kind` : `capture` (capture d'écran d'une interface : jeu, app, site, logiciel), `photo` (photographie réelle : personne, \
+lieu, objet, produit, coulisses), `illustration` (dessin, art conceptuel, image générée), `maquette` (proposition de design, \
+écran pas encore réel), `asset` (logo, icône, sprite, planche d'éléments) ou `marketing` (visuel déjà composé pour un post : \
+affiche, carrousel, texte incrusté) ;
+- `usable` : true si l'image peut apparaître telle quelle en plein écran dans une vidéo, d'après les règles ci-dessus. \
+Sans règle contraire : capture et photo → true ; illustration → true si c'est un visuel fini sans texte incrusté ; \
+maquette, asset et marketing → false. Une image floue, illisible ou trop chargée → false ;
+- `description` : 1 à 3 phrases factuelles sur ce qu'on voit, en reprenant entre « » les textes lisibles ;
 - `zones` : 1 à 3 cadrages nommés (`ensemble`, puis le nom de l'élément montré) pour une vidéo verticale 1080×1920, chacun \
 `{{\"x\": …, \"y\": …, \"zoom\": …, \"fit\": \"cover\" ou \"contain\"}}` :
   · `contain` montre l'image entière au milieu de l'écran sur un fond flouté ; zoom 1 = image entière, 1,5 à 2,2 = gros plan \
-autour de (x, y). Obligatoire pour une image horizontale ou carrée (capture d'ordinateur).
-  · `cover` remplit tout l'écran vertical en recadrant ; réservé aux images verticales (téléphone, portrait).
+autour de (x, y). Pour une image horizontale ou carrée dont tout compte (capture d'ordinateur, texte à lire).
+  · `cover` remplit tout l'écran vertical en recadrant autour de (x, y) ; pour une image verticale, ou une photo horizontale \
+dont le sujet tient dans une bande verticale (visage, objet).
   · x, y : centre de l'élément important, en fraction de l'image (0 = gauche/haut, 1 = droite/bas).
-- `spoilers` : [] (sauf si une partie de l'image donne la réponse d'une énigme : rectangles {{x, y, w, h}} en fraction).
+- `spoilers` : [] (sauf si une partie de l'image donne la réponse d'une énigme ou une info à cacher : rectangles \
+{{x, y, w, h}} en fraction).
 
 Réponds UNIQUEMENT par le tableau JSON des {n} objets, sans texte autour.",
         name = game.name,
-        rules = if rules.is_empty() { "- aucune".to_string() } else { rules },
+        id = game.id,
+        rules = rules_of(game),
         n = batch.len(),
     )
 }
 
-/// Analyse jusqu'à `MAX_PER_SCAN` nouveaux visuels. Renvoie le nombre ajouté et le nombre restant.
-pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, log: &mut Logger) -> Result<(usize, usize)> {
+async fn ask(studio: &Studio, prompt: &str, dirs: &[String], log: &mut Logger) -> Option<Vec<Scanned>> {
+    let answer = match run_claude(studio, prompt, "Read", dirs).await {
+        Ok(a) => a,
+        Err(e) => {
+            log.error(format!("Médiathèque : {e:#}"));
+            return None;
+        }
+    };
+    json_array(&answer).map_err(|e| log.error(format!("Médiathèque : {e:#}"))).ok()
+}
+
+/// Range dans media.json un visuel ou un clip décrit par Claude.
+fn record(media: &mut MediaFile, ids: &mut HashSet<String>, batch: &[&Candidate], item: Scanned, log: &mut Logger) -> bool {
+    let Some(c) = find_in(batch, &item.file) else {
+        log.error(format!("Médiathèque : fichier inattendu « {} »", item.file));
+        return false;
+    };
+    let mut id = slug(&item.id);
+    if id.is_empty() {
+        id = slug(Path::new(&c.file).file_stem().and_then(|s| s.to_str()).unwrap_or("visuel"));
+    }
+    let base = id.clone();
+    let mut n = 2;
+    while ids.contains(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    let kind = if KINDS.contains(&item.kind.as_str()) { item.kind.clone() } else { "illustration".into() };
+    let landscape = c.width as f64 / c.height as f64 > 0.8;
+    let shown = SHOWN.contains(&kind.as_str());
+    let zones: BTreeMap<String, Zone> =
+        parse_zones(item.zones).into_iter().take(3).map(|(name, z)| (slug(&name), clean_zone(z, landscape))).filter(|(name, _)| !name.is_empty()).collect();
+    let usable = item.usable && shown && !zones.is_empty();
+    let video = c.clip.as_ref().map(|(p, _)| VideoDef {
+        duration: (p.duration * 10.0).round() / 10.0,
+        audio: p.audio,
+        moments: clips::parse_moments(item.moments, p.duration),
+    });
+    ids.insert(id.clone());
+    let def = ImageDef {
+        file: c.file.clone(),
+        description: item.description.trim().to_string(),
+        zones,
+        spoilers: item.spoilers,
+        kind: Some(kind),
+        usable: Some(usable),
+        video,
+    };
+    media.images.insert(id, def);
+    true
+}
+
+/// Analyse jusqu'à `MAX_PER_SCAN` nouveaux visuels et clips (ceux de `only` s'il est donné).
+/// Renvoie le nombre ajouté et le nombre restant.
+pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&[String]>, log: &mut Logger) -> Result<(usize, usize)> {
+    let _one_at_a_time = scan_lock().lock().await;
     let game = config::load_game(ws, game_id)?;
-    let all = candidates(ws, &game);
+    let all: Vec<Candidate> = candidates(ws, &game).into_iter().filter(|c| only.is_none_or(|files| files.contains(&c.file))).collect();
     if all.is_empty() {
         log.info(format!("{} : aucun nouveau visuel à analyser", game.name));
         return Ok((0, 0));
@@ -204,64 +317,43 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, log: &mut Logg
     let mut media = config::load_media(ws, game_id);
     let mut ids: HashSet<String> = game.images.keys().cloned().collect();
     let mut added = 0;
-    for batch in todo.chunks(BATCH) {
-        let mut dirs: Vec<String> = batch
-            .iter()
-            .filter_map(|c| c.abs.parent().map(|d| format!("Read(/{}/**)", d.display())))
-            .collect();
+    let (clip_list, stills): (Vec<&Candidate>, Vec<&Candidate>) = todo.iter().partition(|c| c.clip.is_some());
+    for batch in stills.chunks(BATCH) {
+        let mut dirs: Vec<String> = batch.iter().filter_map(|c| c.abs.parent().map(|d| format!("Read(/{}/**)", d.display()))).collect();
         dirs.sort();
         dirs.dedup();
-        let answer = match run_claude(studio, &prompt(&game, batch), "Read", &dirs).await {
-            Ok(a) => a,
-            Err(e) => {
-                log.error(format!("Médiathèque : {e:#}"));
-                continue;
-            }
-        };
-        let scanned: Vec<Scanned> = match json_array(&answer) {
-            Ok(s) => s,
-            Err(e) => {
-                log.error(format!("Médiathèque : {e:#}"));
-                continue;
-            }
+        let Some(scanned) = ask(studio, &prompt(&game, batch), &dirs, log).await else {
+            continue;
         };
         for item in scanned {
-            let Some(c) = batch.iter().find(|c| c.file == item.file) else {
-                log.error(format!("Médiathèque : fichier inattendu « {} »", item.file));
-                continue;
-            };
-            let mut id = slug(&item.id);
-            if id.is_empty() {
-                id = slug(Path::new(&c.file).file_stem().and_then(|s| s.to_str()).unwrap_or("visuel"));
+            added += usize::from(record(&mut media, &mut ids, batch, item, log));
+        }
+        config::save_media(ws, game_id, &media)?;
+        log.info(format!("{} : {added} visuel(s) décrits", game.name));
+    }
+    // Les clips : Claude regarde des images prises tout au long de chacun.
+    for (n, batch) in clip_list.chunks(clips::BATCH).enumerate() {
+        let dir = ws.tmp().join(format!("analyse-clips-{}-{n}", std::process::id()));
+        let mut sampled = Vec::new();
+        for (i, c) in batch.iter().enumerate() {
+            let Some((probe, _)) = c.clip.as_ref() else { continue };
+            match video::sample(ws, &c.abs, probe.duration, &dir.join(format!("clip-{}", i + 1))) {
+                Ok(frames) => sampled.push(clips::Sampled { clip: c, probe, frames }),
+                Err(e) => log.error(format!("Médiathèque : {} : {e:#}", c.file)),
             }
-            let base = id.clone();
-            let mut n = 2;
-            while ids.contains(&id) {
-                id = format!("{base}-{n}");
-                n += 1;
-            }
-            let kind = if KINDS.contains(&item.kind.as_str()) { item.kind.clone() } else { "illustration".into() };
-            let landscape = c.width as f64 / c.height as f64 > 0.8;
-            let zones: BTreeMap<String, Zone> = parse_zones(item.zones)
-                .into_iter()
-                .take(3)
-                .map(|(name, z)| (slug(&name), clean_zone(z, landscape)))
-                .filter(|(name, _)| !name.is_empty())
-                .collect();
-            let usable = item.usable && kind == "capture" && !zones.is_empty();
-            ids.insert(id.clone());
-            media.images.insert(
-                id,
-                ImageDef {
-                    file: c.file.clone(),
-                    description: item.description.trim().to_string(),
-                    zones,
-                    spoilers: item.spoilers,
-                    kind: Some(kind),
-                    usable: Some(usable),
-                },
-            );
-            added += 1;
+        }
+        let answer = if sampled.is_empty() {
+            None
+        } else {
+            ask(studio, &clips::prompt(&game, &rules_of(&game), &sampled), &[format!("Read(/{}/**)", dir.display())], log).await
+        };
+        let _ = fs::remove_dir_all(&dir);
+        let Some(scanned) = answer else {
+            continue;
+        };
+        let shown: Vec<&Candidate> = sampled.iter().map(|s| s.clip).collect();
+        for item in scanned {
+            added += usize::from(record(&mut media, &mut ids, &shown, item, log));
         }
         config::save_media(ws, game_id, &media)?;
         log.info(format!("{} : {added} visuel(s) décrits", game.name));
@@ -270,6 +362,18 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, log: &mut Logg
     let game = config::load_game(ws, game_id)?;
     assets::sync_game(ws, &game).map_err(|e| anyhow!("Conversion des visuels : {e:#}"))?;
     Ok((added, remaining_after))
+}
+
+/// Un clip en une ligne pour Claude : durée, son et passages (`moment`).
+pub fn clip_summary(v: &VideoDef) -> String {
+    let secs = |x: f64| format!("{x:.1}").replace('.', ",");
+    let moments = v.ordered().iter().map(|(name, m)| format!("`{name}` {}–{} s : {}", secs(m.start), secs(m.end), m.description)).collect::<Vec<_>>();
+    format!(
+        "clip vidéo de {} s{} — passages : {}",
+        secs(v.duration),
+        if v.audio { ", avec son" } else { ", sans son" },
+        if moments.is_empty() { "aucun (choisir `start`)".to_string() } else { moments.join(" ; ") }
+    )
 }
 
 /// Inclure ou exclure un visuel des vidéos.
@@ -296,6 +400,17 @@ mod tests {
         let zones = parse_zones(list);
         assert_eq!(zones[0].0, "carte");
         assert_eq!(zones[1].0, "zone-2");
+    }
+
+    #[test]
+    fn finds_the_file_claude_means() {
+        let c = |file: &str| Candidate { file: file.into(), abs: PathBuf::from(file), width: 1000, height: 1000, clip: None };
+        let owned = vec![c("@medias/photo.jpg"), c("captures/ecran.png"), c("@generated/a.png"), c("autres/a.png")];
+        let batch: Vec<&Candidate> = owned.iter().collect();
+        assert_eq!(find_in(&batch, "medias/photo.jpg").map(|c| c.file.as_str()), Some("@medias/photo.jpg"));
+        assert_eq!(find_in(&batch, "ecran.png").map(|c| c.file.as_str()), Some("captures/ecran.png"));
+        assert_eq!(find_in(&batch, "generated/a.png").map(|c| c.file.as_str()), Some("@generated/a.png"));
+        assert!(find_in(&batch, "a.png").is_none());
     }
 
     #[test]

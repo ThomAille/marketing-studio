@@ -16,7 +16,14 @@ export type SceneInput = {
   text: string | null;
   position: 'top' | 'bottom';
   frames: number;
+  /** Clip vidéo : `src` est la vidéo, jouée à partir de `start` secondes ; `poster` sert au fond flouté. */
+  video?: { start: number; muted: boolean; poster: string | null };
+  /** Voix off : la phrase de la scène (fichier WAV) et sa durée en images ; elle commence après VOICE_LEAD images. */
+  voice?: { src: string; frames: number };
 };
+
+/** Silence avant la phrase de la voix off, dans sa scène (src-tauri/src/engine/voice : LEAD_FRAMES). */
+export const VOICE_LEAD = 4;
 
 export type Brand = {
   ink: string;
@@ -27,6 +34,8 @@ export type Brand = {
   titleFont: string;
   /** light : carte claire (par défaut) ; dark : carte sombre, texte clair. */
   cardStyle?: 'light' | 'dark';
+  /** Fond sombre (voile de l'accroche, fond des images et de l'écran de fin) ; absent : le violet nuit d'origine. */
+  shade?: string;
 };
 
 export type EndCardInput = {
@@ -37,7 +46,11 @@ export type EndCardInput = {
   frames: number;
 };
 
+/** Modèle de montage (src-tauri/src/engine/templates.rs) ; absent : le classique. */
+export type Template = 'classique' | 'liste' | 'tuto' | 'defi' | 'recit' | 'avant-apres';
+
 export type VideoProps = {
+  template?: Template;
   hook: string;
   scenes: SceneInput[];
   endCard: EndCardInput;

@@ -18,9 +18,7 @@ pub struct Logger {
 
 impl Logger {
     pub fn new(ws: &Workspace) -> Self {
-        let file = fs::create_dir_all(ws.logs()).ok().and_then(|_| {
-            OpenOptions::new().create(true).append(true).open(ws.logs().join("daily.log")).ok()
-        });
+        let file = fs::create_dir_all(ws.logs()).ok().and_then(|_| OpenOptions::new().create(true).append(true).open(ws.logs().join("daily.log")).ok());
         Self { started_at: Utc::now(), lines: Vec::new(), errors: Vec::new(), file, sink: None }
     }
 
@@ -47,6 +45,13 @@ impl Logger {
         self.lines.push(msg);
     }
 
+    /// Un problème qui n'empêche rien (la vidéo part quand même), signalé dans le journal.
+    pub fn warn(&mut self, msg: impl Into<String>) {
+        let msg = msg.into();
+        self.write("!", &msg);
+        self.lines.push(format!("Attention : {msg}"));
+    }
+
     pub fn error(&mut self, msg: impl Into<String>) {
         let msg = msg.into();
         self.write("✗", &msg);
@@ -63,11 +68,6 @@ impl Logger {
     }
 
     pub fn finish(self) -> RunSummary {
-        RunSummary {
-            started_at: self.started_at,
-            finished_at: Utc::now(),
-            lines: self.lines,
-            errors: self.errors,
-        }
+        RunSummary { started_at: self.started_at, finished_at: Utc::now(), lines: self.lines, errors: self.errors }
     }
 }

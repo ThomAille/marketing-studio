@@ -25,7 +25,8 @@ pub enum PlanStatus {
 
 #[derive(Debug, Clone)]
 pub struct PlannedItem {
-    pub game_id: String,
+    /// Unité (jeu, langue) : `jeu` ou `jeu@lang`.
+    pub unit: String,
     pub post_id: String,
     pub slot: DateTime<Utc>,
     pub status: PlanStatus,
@@ -34,26 +35,24 @@ pub struct PlannedItem {
 #[derive(Debug, Default)]
 pub struct Plan {
     pub items: Vec<PlannedItem>,
-    /// Créneaux sans post disponible (réserve vide ou contraintes impossibles).
+    /// Créneaux sans post disponible (réserve vide ou contraintes impossibles), par unité.
     pub empty_slots: Vec<(String, DateTime<Utc>)>,
 }
 
 /// Les posts déjà envoyés gardent leur créneau ; les autres remplissent les créneaux libres
-/// dans l'ordre de la réserve, en respectant `days` et `after`.
-pub fn build_plan(
-    tz: Tz,
-    games: &[(Game, Vec<Post>)],
-    state: &State,
-    now: DateTime<Utc>,
-    until: DateTime<Utc>,
-) -> Result<Plan> {
+/// dans l'ordre de la réserve, en respectant `days` et `after`. Chaque langue d'un projet
+/// (unité) a ses créneaux, sa file et ses clés d'état.
+pub fn build_plan(tz: Tz, games: &[(Game, Vec<Post>)], state: &State, now: DateTime<Utc>, until: DateTime<Utc>) -> Result<Plan> {
     let mut plan = Plan::default();
     for (game, posts) in games {
+        let unit = game.unit();
         let mut placed: HashMap<&str, DateTime<Utc>> = HashMap::new();
         let mut taken: HashSet<DateTime<Utc>> = HashSet::new();
         let mut used: HashSet<&str> = HashSet::new();
         for post in posts {
-            let Some(ps) = state.posts.get(&key(&game.id, &post.id)) else { continue };
+            let Some(ps) = state.posts.get(&key(&unit, &post.id)) else {
+                continue;
+            };
             let status = match ps.status {
                 None => continue,
                 Some(Status::Skipped) => {
@@ -68,14 +67,11 @@ pub fn build_plan(
             used.insert(&post.id);
             placed.insert(&post.id, slot);
             taken.insert(slot);
-            plan.items.push(PlannedItem {
-                game_id: game.id.clone(),
-                post_id: post.id.clone(),
-                slot,
-                status,
-            });
+            plan.items.push(PlannedItem { unit: unit.clone(), post_id: post.id.clone(), slot, status });
         }
-        if !game.active {
+        // Les créneaux ne se remplissent que de vidéos : un projet sans vidéo (posts texte,
+        // carrousels) n'en réclame pas, ses posts vivent dans ses brouillons.
+        if !game.active || !game.makes_videos() {
             continue;
         }
         let mut queue: Vec<&Post> = posts.iter().filter(|p| !used.contains(p.id.as_str())).collect();
@@ -87,25 +83,16 @@ pub fn build_plan(
             let weekday = local_weekday(tz, slot);
             let pick = queue.iter().position(|p| {
                 let day_ok = p.days.as_ref().is_none_or(|d| d.contains(&weekday));
-                let after_ok = p.after.as_deref().is_none_or(|dep| {
-                    placed
-                        .get(dep)
-                        .is_some_and(|t| *t <= slot - Duration::hours(AFTER_GAP_HOURS))
-                });
+                let after_ok = p.after.as_deref().is_none_or(|dep| placed.get(dep).is_some_and(|t| *t <= slot - Duration::hours(AFTER_GAP_HOURS)));
                 day_ok && after_ok
             });
             match pick {
                 Some(i) => {
                     let post = queue.remove(i);
                     placed.insert(&post.id, slot);
-                    plan.items.push(PlannedItem {
-                        game_id: game.id.clone(),
-                        post_id: post.id.clone(),
-                        slot,
-                        status: PlanStatus::Planned,
-                    });
+                    plan.items.push(PlannedItem { unit: unit.clone(), post_id: post.id.clone(), slot, status: PlanStatus::Planned });
                 }
-                None => plan.empty_slots.push((game.id.clone(), slot)),
+                None => plan.empty_slots.push((unit.clone(), slot)),
             }
         }
     }
@@ -138,7 +125,13 @@ pub(crate) mod tests {
             audience: String::new(),
             tone: String::new(),
             stores: None,
-            sites: vec![Site { id: "app-store".into(), label: "App Store".into(), url: "https://apps.apple.com/app/id1".into(), kind: "store-ios".into(), user: None }],
+            sites: vec![Site {
+                id: "app-store".into(),
+                label: "App Store".into(),
+                url: "https://apps.apple.com/app/id1".into(),
+                kind: "store-ios".into(),
+                user: None,
+            }],
             platforms: None,
             subreddits: vec![],
             socials: vec![],
@@ -153,6 +146,7 @@ pub(crate) mod tests {
                 font: "f.ttf".into(),
                 title_font: "t.ttf".into(),
                 card_style: None,
+                shade: None,
             },
             assets: Assets { source: ".".into(), fonts: BTreeMap::new() },
             images: BTreeMap::new(),
@@ -160,7 +154,17 @@ pub(crate) mod tests {
             media: vec![],
             pillar_guide: None,
             rules: vec![],
+            auto_replies: false,
+            kind: None,
+            voice: None,
+            formats: vec![],
+            validation: None,
+            objective: None,
+            related: vec![],
             pillar_ids: vec![],
+            locales: BTreeMap::new(),
+            locale: None,
+            main_language: "fr".into(),
         }
     }
 
@@ -170,14 +174,17 @@ pub(crate) mod tests {
             pillar: "gameplay".into(),
             days: None,
             after: None,
+            template: None,
+            voice: None,
             hook: "Accroche".into(),
-            scenes: vec![Scene { image: "jeu".into(), zone: None, text: None, position: None, seconds: None, reveal: None }],
+            scenes: vec![Scene { image: "jeu".into(), zone: None, text: None, position: None, seconds: None, reveal: None, ..Default::default() }],
             caption: "Légende".into(),
             question: None,
             hashtags: vec![],
             youtube_title: "Titre".into(),
             source: None,
             created_at: None,
+            translations: BTreeMap::new(),
         }
     }
 
@@ -200,6 +207,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_project_without_video_asks_for_none() {
+        let tz = parse_tz("Europe/Paris").unwrap();
+        let mut text = game();
+        text.formats = vec!["text".into(), "carousel".into()];
+        let plan = build_plan(tz, &[(text, vec![post("a")])], &State::default(), now(), now() + Duration::days(4)).unwrap();
+        assert!(plan.items.is_empty());
+        assert!(plan.empty_slots.is_empty());
+        // Sans formats (projets d'avant), c'est un projet vidéo.
+        let mut video = game();
+        video.formats = vec!["video".into(), "text".into()];
+        assert!(video.makes_videos() && game().makes_videos());
+    }
+    #[test]
     fn respects_weekday_and_dependency() {
         let tz = parse_tz("Europe/Paris").unwrap();
         let mut sunday = post("dimanche");
@@ -216,15 +236,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn each_language_has_its_own_queue_and_state_keys() {
+        let tz = parse_tz("Europe/Paris").unwrap();
+        let mut en = game();
+        en.locale = Some("en".into());
+        en.language = "en".into();
+        en.slots = vec![Slot { days: vec![7], time: "17:00".into() }];
+        let games = vec![(game(), vec![post("a"), post("b")]), (en, vec![post("a"), post("b")])];
+        let mut state = State::default();
+        // « a » est déjà publié en français : il reste à publier en anglais.
+        let past = Utc.with_ymd_and_hms(2026, 11, 27, 17, 30, 0).unwrap();
+        state.posts.insert(key("jeu", "a"), PostState { status: Some(Status::Published), slot: Some(past), ..Default::default() });
+        let plan = build_plan(tz, &games, &state, now(), now() + Duration::days(2)).unwrap();
+        let got: Vec<(&str, &str, PlanStatus)> = plan.items.iter().map(|i| (i.unit.as_str(), i.post_id.as_str(), i.status)).collect();
+        assert_eq!(got, vec![("jeu", "a", PlanStatus::Published), ("jeu", "b", PlanStatus::Planned), ("jeu@en", "a", PlanStatus::Planned),]);
+        assert!(plan.empty_slots.iter().all(|(u, _)| u == "jeu"));
+    }
+
+    #[test]
     fn keeps_sent_posts_and_drops_skipped() {
         let tz = parse_tz("Europe/Paris").unwrap();
         let games = vec![(game(), vec![post("a"), post("b"), post("c")])];
         let mut state = State::default();
         let first_slot = Utc.with_ymd_and_hms(2026, 11, 28, 17, 30, 0).unwrap();
-        state.posts.insert(
-            key("jeu", "b"),
-            PostState { status: Some(Status::Scheduled), slot: Some(first_slot), ..Default::default() },
-        );
+        state.posts.insert(key("jeu", "b"), PostState { status: Some(Status::Scheduled), slot: Some(first_slot), ..Default::default() });
         state.posts.insert(key("jeu", "a"), PostState { status: Some(Status::Skipped), ..Default::default() });
         let plan = build_plan(tz, &games, &state, now(), now() + Duration::days(2)).unwrap();
         assert_eq!(ids(&plan), vec!["b", "c"]);

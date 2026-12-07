@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use super::config::Game;
+use super::config::{Game, ImageDef};
+use super::media::video;
 use super::workspace::Workspace;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -14,20 +15,23 @@ pub struct AssetEntry {
     pub path: String,
     pub width: u32,
     pub height: u32,
+    /// Clip vidéo : son affiche (relative à data/assets) et sa durée.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poster: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
 }
 
 /// id d'image → fichier converti
 pub type Manifest = BTreeMap<String, AssetEntry>;
 
-fn manifest_path(ws: &Workspace, game_id: &str) -> PathBuf {
-    ws.assets().join(game_id).join("manifest.json")
+/// `unit` : `jeu` ou `jeu@lang` (chaque langue a ses captures).
+fn manifest_path(ws: &Workspace, unit: &str) -> PathBuf {
+    ws.assets().join(unit).join("manifest.json")
 }
 
-pub fn read_manifest(ws: &Workspace, game_id: &str) -> Manifest {
-    fs::read_to_string(manifest_path(ws, game_id))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default()
+pub fn read_manifest(ws: &Workspace, unit: &str) -> Manifest {
+    fs::read_to_string(manifest_path(ws, unit)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -38,22 +42,19 @@ fn up_to_date(src: &Path, dest: &Path) -> bool {
     matches!((modified(src), modified(dest)), (Some(s), Some(d)) if d >= s)
 }
 
-/// Copie les polices et convertit les images du jeu (PNG opaque → JPEG) dans data/assets/<jeu>/.
+/// Copie les polices et convertit les images du jeu (PNG opaque → JPEG) dans data/assets/<unité>/.
 /// Incrémental : un fichier n'est retraité que si sa source a changé.
 pub fn sync_game(ws: &Workspace, game: &Game) -> Result<Manifest> {
     let source_root = ws.root.join(&game.assets.source);
     if !source_root.is_dir() {
         bail!("{} : dossier source des assets introuvable ({})", game.id, source_root.display());
     }
-    let game_dir = ws.assets().join(&game.id);
+    let unit = game.unit();
+    let game_dir = ws.assets().join(&unit);
     fs::create_dir_all(game_dir.join("img"))?;
 
     for (published, src_rel) in &game.assets.fonts {
-        // « @studio/… » : police fournie par l'app (config/defaults/), pour les projets sans police.
-        let src = match src_rel.strip_prefix("@studio/") {
-            Some(rest) => ws.config().join("defaults").join(rest),
-            None => source_root.join(src_rel),
-        };
+        let src = super::config::font_path(ws, game, src_rel);
         let dest = game_dir.join(published);
         if !up_to_date(&src, &dest) {
             if let Some(parent) = dest.parent() {
@@ -63,13 +64,18 @@ pub fn sync_game(ws: &Workspace, game: &Game) -> Result<Manifest> {
         }
     }
 
-    let previous = read_manifest(ws, &game.id);
+    let previous = read_manifest(ws, &unit);
     let mut manifest = Manifest::new();
     let mut missing = Vec::new();
     for (id, def) in &game.images {
         let src = super::config::image_path(ws, game, &def.file);
         if !src.is_file() {
             missing.push(def.file.clone());
+            continue;
+        }
+        if def.video.is_some() || video::is_video(&src) {
+            let entry = sync_clip(ws, &src, def, previous.get(id)).with_context(|| format!("Clip {}", src.display()))?;
+            manifest.insert(id.clone(), entry);
             continue;
         }
         if let Some(entry) = previous.get(id) {
@@ -82,26 +88,52 @@ pub fn sync_game(ws: &Workspace, game: &Game) -> Result<Manifest> {
         let (width, height) = (img.width(), img.height());
         let opaque = !img.color().has_alpha() || img.to_rgba8().pixels().all(|p| p.0[3] == 255);
         let (rel, dest) = if opaque {
-            let rel = format!("{}/img/{id}.jpg", game.id);
+            let rel = format!("{unit}/img/{id}.jpg");
             let dest = ws.assets().join(&rel);
             let file = fs::File::create(&dest)?;
             let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(file, 90);
             encoder.encode_image(&img.to_rgb8())?;
             (rel, dest)
         } else {
-            let rel = format!("{}/img/{id}.png", game.id);
+            let rel = format!("{unit}/img/{id}.png");
             let dest = ws.assets().join(&rel);
             img.save(&dest)?;
             (rel, dest)
         };
         debug_assert!(dest.exists());
-        manifest.insert(id.clone(), AssetEntry { path: rel, width, height });
+        manifest.insert(id.clone(), AssetEntry { path: rel, width, height, poster: None, duration: None });
     }
     if !missing.is_empty() {
         bail!("{} : images introuvables dans {} : {}", game.id, source_root.display(), missing.join(", "));
     }
-    fs::write(manifest_path(ws, &game.id), serde_json::to_string_pretty(&manifest)?)?;
+    fs::write(manifest_path(ws, &unit), serde_json::to_string_pretty(&manifest)?)?;
     Ok(manifest)
+}
+
+/// Un clip : sa copie prête pour le montage et son affiche, dans data/assets/_clips (partagé par les langues).
+fn sync_clip(ws: &Workspace, src: &Path, def: &ImageDef, previous: Option<&AssetEntry>) -> Result<AssetEntry> {
+    let key = video::source_key(src).context("fichier illisible")?;
+    let rel = format!("{}/{key}.mp4", video::CLIPS_DIR);
+    let dest = ws.assets().join(&rel);
+    let fresh = dest.is_file();
+    if !fresh {
+        video::proxy(ws, src, &dest)?;
+    }
+    let (width, height, duration) = match previous {
+        Some(e) if fresh && e.path == rel && e.duration.is_some() => (e.width, e.height, e.duration.unwrap_or_default()),
+        _ => {
+            let p = video::probe(ws, &dest)?;
+            (p.width, p.height, p.duration)
+        }
+    };
+    // L'affiche : le premier passage choisi, sinon un peu après le début.
+    let at = def.video.as_ref().and_then(|v| v.ordered().first().map(|(_, m)| m.start + 0.3)).unwrap_or((duration / 3.0).min(1.5));
+    let at = at.min(duration - 0.1).max(0.0);
+    let poster = format!("{}/{key}-{}.jpg", video::CLIPS_DIR, (at * 10.0).round() as i64);
+    if !ws.assets().join(&poster).is_file() {
+        video::still(ws, &dest, at, 1080, &ws.assets().join(&poster))?;
+    }
+    Ok(AssetEntry { path: rel, width, height, poster: Some(poster), duration: Some(duration) })
 }
 
 pub const MUSIC_EXTENSIONS: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg"];
@@ -113,11 +145,7 @@ pub fn music_files(ws: &Workspace) -> Vec<PathBuf> {
         .flatten()
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| MUSIC_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
-        })
+        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| MUSIC_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())))
         .collect();
     files.sort();
     files

@@ -19,6 +19,16 @@ fn main() {
     if let Some(pos) = args.iter().position(|arg| arg == "--generate") {
         std::process::exit(tool_marketing_lib::run_generate_cli(&args[pos + 1..]));
     }
+    if let Some(pos) = args.iter().position(|arg| arg == "--prepare-language") {
+        std::process::exit(tool_marketing_lib::run_prepare_language_cli(&args[pos + 1..]));
+    }
+    if let Some(pos) = args.iter().position(|arg| arg == "--translate") {
+        std::process::exit(tool_marketing_lib::run_translate_cli(&args[pos + 1..]));
+    }
+    // `--tiktok-music <compte> [pays]` : titres tendance du catalogue musical TikTok (lecture seule).
+    if let Some(pos) = args.iter().position(|arg| arg == "--tiktok-music") {
+        std::process::exit(tool_marketing_lib::run_tiktok_music_cli(&args[pos + 1..]));
+    }
     // `--render <jeu>/<post> [...]` : aperçu vidéo sans interface.
     if let Some(pos) = args.iter().position(|arg| arg == "--render") {
         std::process::exit(tool_marketing_lib::run_render_cli(&args[pos + 1..]));

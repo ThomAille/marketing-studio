@@ -1,6 +1,7 @@
 //! Envoi d'un post sur ses réseaux et suivi. Un réseau connecté dans l'app part en direct :
 //! YouTube programmé chez YouTube, TikTok en brouillon le jour J, Instagram et X publiés par
-//! l'app à l'heure prévue (due.rs). Les autres passent par Upload-Post.
+//! l'app à l'heure prévue (due.rs). Les autres passent par Upload-Post, sauf Instagram qu'aucun
+//! des deux ne couvre : il est à publier à la main (unlinked.rs).
 
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Duration, Utc};
@@ -16,7 +17,7 @@ use super::state::{self, key, Direct, DirectState, PostState, Status};
 use super::time::local_date;
 use super::uploadpost::{self, VideoRequest};
 use super::workspace::Workspace;
-use super::{instagram, tiktok, youtube};
+use super::{instagram, tiktok, unlinked, youtube};
 
 pub(super) fn label(p: &str) -> &str {
     match p {
@@ -24,6 +25,7 @@ pub(super) fn label(p: &str) -> &str {
         "instagram" => "Instagram",
         "youtube" => "YouTube",
         "x" => "X",
+        "linkedin" => "LinkedIn",
         other => other,
     }
 }
@@ -87,15 +89,21 @@ impl<'a> Publishers<'a> {
         self.instagram[account].as_ref().map_err(Clone::clone)
     }
 
+    /// Upload-Post publie-t-il ce réseau avec ce profil ? `None` s'il ne répond pas.
+    pub(super) async fn upload_covers(&mut self, profile: Option<&str>, network: &str) -> Option<bool> {
+        let Some(profile) = profile.filter(|_| self.upload.is_some()) else {
+            return Some(false);
+        };
+        self.upload_connected(profile).await.ok().map(|on| on.iter().any(|p| p == network))
+    }
+
     /// Réseaux connectés dans un profil Upload-Post.
     async fn upload_connected(&mut self, profile: &str) -> Result<Vec<String>, String> {
-        let Some(client) = &self.upload else { return Err("pas de clé Upload-Post".into()) };
+        let Some(client) = &self.upload else {
+            return Err("pas de clé Upload-Post".into());
+        };
         if !self.upload_accounts.contains_key(profile) {
-            let r = client
-                .accounts(profile)
-                .await
-                .map(|a| a.into_iter().filter(|a| a.connected).map(|a| a.platform).collect())
-                .map_err(|e| format!("{e:#}"));
+            let r = client.accounts(profile).await.map(|a| a.into_iter().filter(|a| a.connected).map(|a| a.platform).collect()).map_err(|e| format!("{e:#}"));
             self.upload_accounts.insert(profile.to_string(), r);
         }
         self.upload_accounts[profile].clone()
@@ -115,7 +123,8 @@ pub async fn schedule(
     log: &mut Logger,
 ) -> Result<()> {
     let ws = pubs.ws;
-    let k = key(&game.id, &post.id);
+    let unit = game.unit();
+    let k = key(&unit, &post.id);
     let account = config::account_for(studio, game, post);
     let caps = captions::build(game, post);
     let mut direct = BTreeMap::new();
@@ -126,7 +135,8 @@ pub async fn schedule(
         .posts
         .get(&k)
         .filter(|e| e.slot == Some(slot))
-        .and_then(|e| e.direct.get("youtube").filter(|d| d.state == DirectState::Scheduled && d.account == account).cloned());
+        .and_then(|e| e.direct.get("youtube").filter(|d| matches!(d.state, DirectState::Scheduled | DirectState::Draft) && d.account == account).cloned());
+    let draft = |p: &str| super::manual::is_draft(studio, p);
     for p in config::auto_platforms(studio, game) {
         match p.as_str() {
             "youtube" if previous.is_some() => {
@@ -139,6 +149,7 @@ pub async fn schedule(
                     description: &caps.youtube_description,
                     publish_at: slot,
                     language: &game.language,
+                    draft: draft("youtube"),
                 };
                 let sent = match pubs.youtube(&account).await {
                     Ok(c) => c.upload(&up).await.map_err(|e| format!("{e:#}")),
@@ -146,7 +157,8 @@ pub async fn schedule(
                 };
                 match sent {
                     Ok(id) => {
-                        let d = Direct::new(DirectState::Scheduled, &account, Some(id));
+                        let st = if draft("youtube") { DirectState::Draft } else { DirectState::Scheduled };
+                        let d = Direct::new(st, &account, Some(id)).manual(draft("youtube"));
                         // Enregistré tout de suite : un passage interrompu ne renverra pas la vidéo.
                         state::update_post(ws, &k, |e| {
                             e.direct.insert("youtube".into(), d.clone());
@@ -158,10 +170,16 @@ pub async fn schedule(
                 }
             }
             "tiktok" | "instagram" | "x" if connections::get(ws, &p, &account).is_some() => {
-                direct.insert(p, Direct::new(DirectState::Waiting, &account, None));
+                let manual = draft(&p);
+                direct.insert(p, Direct::new(DirectState::Waiting, &account, None).manual(manual));
             }
             _ => via_upload.push(p),
         }
+    }
+    // Instagram sans connexion directe ni Upload-Post qui le couvre : à publier à la main.
+    if via_upload.iter().any(|p| p == unlinked::NETWORK) && unlinked::needed(pubs, studio, game, post).await == Some(true) {
+        via_upload.retain(|p| p != unlinked::NETWORK);
+        direct.insert(unlinked::NETWORK.to_string(), unlinked::entry(&account));
     }
 
     let mut job = None;
@@ -186,7 +204,7 @@ pub async fn schedule(
                             captions: caps.clone(),
                             scheduled: slot,
                             external_id: k.clone(),
-                            idempotency_key: format!("{}-{}-{}", game.id, post.id, slot.timestamp()),
+                            idempotency_key: format!("{unit}-{}-{}", post.id, slot.timestamp()),
                             facebook_page_id: game.facebook_page_id.clone(),
                         };
                         let client = pubs.upload.as_ref().ok_or_else(|| anyhow!("client Upload-Post absent"))?;
@@ -222,14 +240,19 @@ pub async fn schedule(
         e.last_error = error.clone();
     })?;
     let mut routes = Vec::new();
-    if direct.contains_key("youtube") {
-        routes.push("YouTube en direct".to_string());
+    match direct.get("youtube") {
+        Some(d) if d.manual => routes.push("YouTube en brouillon privé, à publier depuis YouTube Studio".to_string()),
+        Some(_) => routes.push("YouTube en direct".to_string()),
+        None => {}
     }
     if direct.contains_key("tiktok") {
         routes.push("TikTok en brouillon le jour même".to_string());
     }
-    if direct.contains_key("instagram") {
-        routes.push("Instagram en direct à l'heure prévue".to_string());
+    match direct.get("instagram") {
+        Some(d) if d.unlinked => routes.push(unlinked::ROUTE.to_string()),
+        Some(d) if d.manual => routes.push("Instagram en brouillon (vidéo dans Photos le jour même)".to_string()),
+        Some(_) => routes.push("Instagram en direct à l'heure prévue".to_string()),
+        None => {}
     }
     if direct.contains_key("x") {
         routes.push("X par Claude dans Chrome à l'heure prévue".to_string());
@@ -247,6 +270,7 @@ pub async fn schedule(
 /// Le jour d'un post, envoie son brouillon dans la boîte de réception TikTok du compte : au
 /// passage quotidien de ce jour, sinon (passage manqué) dès trois heures avant l'heure prévue.
 /// Hors passage quotidien, un brouillon refusé attend le passage suivant (5 brouillons par jour au plus).
+/// La notification des brouillons du jour part à l'heure choisie (manual.rs).
 pub async fn send_tiktok_drafts(pubs: &mut Publishers<'_>, tz: Tz, daily: bool, log: &mut Logger) -> Result<()> {
     let ws = pubs.ws;
     let snapshot = state::load(ws)?;
@@ -256,7 +280,9 @@ pub async fn send_tiktok_drafts(pubs: &mut Publishers<'_>, tz: Tz, daily: bool, 
         if entry.status != Some(Status::Scheduled) {
             continue;
         }
-        let Some(d) = entry.direct.get("tiktok").filter(|d| d.state == DirectState::Waiting) else { continue };
+        let Some(d) = entry.direct.get("tiktok").filter(|d| d.state == DirectState::Waiting) else {
+            continue;
+        };
         let Some(slot) = entry.slot else { continue };
         if local_date(tz, slot) > today || (!daily && (d.message.is_some() || now < slot - Duration::hours(3))) {
             continue;
@@ -274,10 +300,9 @@ pub async fn send_tiktok_drafts(pubs: &mut Publishers<'_>, tz: Tz, daily: bool, 
         };
         let late = slot < now - Duration::days(2);
         match &sent {
-            Ok(_) => log.info(format!(
-                "TikTok : brouillon de {k} envoyé dans ta boîte de réception TikTok — publie-le depuis l'app (prévu le {})",
-                local(tz, slot)
-            )),
+            Ok(_) => {
+                log.info(format!("TikTok : brouillon de {k} envoyé dans ta boîte de réception TikTok — publie-le depuis l'app (prévu le {})", local(tz, slot)))
+            }
             Err(e) => log.error(format!("TikTok, {k} : {e}")),
         }
         state::update_post(ws, k, |e| {
@@ -308,11 +333,10 @@ pub async fn cancel(ws: &Workspace, entry: &PostState) -> Result<()> {
         let api_key = config::api_key(ws).ok_or_else(|| anyhow!("Clé API absente : impossible d'annuler la programmation"))?;
         uploadpost::Client::new(api_key)?.cancel(job).await?;
     }
-    if let Some(d) = entry.direct.get("youtube").filter(|d| d.state == DirectState::Scheduled) {
+    if let Some(d) = entry.direct.get("youtube").filter(|d| matches!(d.state, DirectState::Scheduled | DirectState::Draft)) {
         if let Some(id) = &d.id {
             youtube::Client::for_account(ws, &d.account).await?.delete(id).await?;
         }
     }
     Ok(())
 }
-

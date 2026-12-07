@@ -31,6 +31,7 @@ export function toolsBar(mode: Mode, model: string | null, effort: string | null
   const m = modeOf(mode);
   const chevron = icon('chevronDown', 12);
   return `
+    <button type="button" class="tool-btn" data-attach title="Joindre des fichiers (ou dépose-les sur l’assistant)" aria-label="Joindre des fichiers">${icon('paperclip', 13)}</button>
     <button type="button" class="tool-btn" data-menu="mode" title="${esc(m.about)}">${icon(m.icon, 13)} ${esc(m.label)} ${chevron}</button>
     <button type="button" class="tool-btn" data-menu="model" title="Le modèle de Claude et sa réflexion">${icon('brain', 13)} ${esc(modelLabel(model))}${effort ? ` · ${esc(effortLabel(effort) ?? '')}` : ''} ${chevron}</button>
     <button type="button" class="tool-btn" data-menu="skill" title="Lancer une méthode OpenClaudia (ou tape / au début du message)">${icon('slash', 13)} Méthode</button>`;
@@ -55,7 +56,7 @@ export function menuView(menu: NonNullable<Menu>, s: State) {
           ${icon(m.icon, 14)}<span><span class="menu-label">${esc(m.label)}</span><span class="menu-about">${esc(m.about)}</span></span>
           ${m.id === s.mode ? icon('check', 13) : ''}</button>`,
       ).join('')}
-      <p class="menu-note">Le mode vaut pour cette conversation. Ce qui touche au fichier des secrets (.env) se demande toujours.</p>`;
+      <p class="menu-note">Le mode vaut pour cette conversation. Ce qui touche au fichier des secrets (.env) et les commandes risquées se demandent toujours.</p>`;
   }
   if (menu.kind === 'model') {
     return `<p class="menu-title">Le modèle de Claude et sa réflexion</p>

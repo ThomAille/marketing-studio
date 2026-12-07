@@ -1,0 +1,123 @@
+import { Player, type PlayerRef } from '@remotion/player';
+import { convertFileSrc } from '@tauri-apps/api/core';
+import React, { createRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ShortVideo } from '../video/ShortVideo';
+import type { VideoProps } from '../video/types';
+import type { Preview } from './atelierApi';
+
+/**
+ * Le lecteur de l'Atelier : la composition Remotion jouée directement dans l'app, sans rendu mp4.
+ * Le reste de l'interface est en TypeScript sans React : ce module monte React pour le seul lecteur.
+ */
+
+const assetUrl = (pv: Preview, rel: string | null) => (rel ? convertFileSrc(`${pv.assetsDir}/${rel}`) : null);
+
+/** Les props de la composition, avec des adresses que la fenêtre de l'app sait lire. */
+export function playerProps(pv: Preview): VideoProps {
+  const p = structuredClone(pv.props);
+  p.scenes = p.scenes.map((s) => ({
+    ...s,
+    src: assetUrl(pv, s.src)!,
+    ...(s.video ? { video: { ...s.video, poster: assetUrl(pv, s.video.poster) } } : {}),
+    ...(s.voice ? { voice: { ...s.voice, src: assetUrl(pv, s.voice.src)! } } : {}),
+  }));
+  p.endCard = { ...p.endCard, icon: assetUrl(pv, p.endCard.icon), backdrop: assetUrl(pv, p.endCard.backdrop) };
+  p.brand = { ...p.brand, font: assetUrl(pv, p.brand.font)!, titleFont: assetUrl(pv, p.brand.titleFont)! };
+  p.music = assetUrl(pv, p.music);
+  return p;
+}
+
+export type PlayerHandle = {
+  update(props: VideoProps, frames: number): void;
+  seek(frame: number): void;
+  toggle(): void;
+  pause(): void;
+  playing(): boolean;
+  frame(): number;
+  destroy(): void;
+};
+
+type Listeners = { frame: (f: number) => void; state: (playing: boolean) => void; error: (message: string) => void };
+
+const Failed: React.FC<{ error: Error }> = ({ error }) => (
+  <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, color: '#f6d5d5', background: '#1b0f14', font: '13px system-ui', textAlign: 'center' }}>
+    Aperçu impossible : {error.message}
+  </div>
+);
+
+export function mountPlayer(el: HTMLElement, props: VideoProps, frames: number, fps: number, on: Listeners): PlayerHandle {
+  const root = createRoot(el);
+  const ref = createRef<PlayerRef>();
+  let current = { props, frames: Math.max(1, frames) };
+  let attached: PlayerRef | null = null;
+  let lastFrame = 0;
+
+  const attach = () => {
+    const p = ref.current;
+    if (!p || p === attached) return;
+    attached = p;
+    p.addEventListener('frameupdate', (e) => {
+      lastFrame = e.detail.frame;
+      on.frame(lastFrame);
+    });
+    p.addEventListener('seeked', (e) => {
+      lastFrame = e.detail.frame;
+      on.frame(lastFrame);
+    });
+    p.addEventListener('play', () => on.state(true));
+    p.addEventListener('pause', () => on.state(false));
+    p.addEventListener('ended', () => on.state(false));
+    p.addEventListener('error', (e) => on.error(e.detail.error.message));
+  };
+
+  const draw = () => {
+    root.render(
+      <Player
+        ref={ref}
+        component={ShortVideo}
+        inputProps={current.props}
+        durationInFrames={current.frames}
+        fps={fps}
+        compositionWidth={1080}
+        compositionHeight={1920}
+        style={{ width: '100%', height: '100%' }}
+        controls={false}
+        clickToPlay={false}
+        doubleClickToFullscreen={false}
+        spaceKeyToPlayOrPause={false}
+        errorFallback={({ error }: { error: Error }) => <Failed error={error} />}
+        acknowledgeRemotionLicense
+      />,
+    );
+    // Le lecteur n'existe qu'après le rendu de React.
+    requestAnimationFrame(() => requestAnimationFrame(attach));
+  };
+  draw();
+
+  return {
+    update(props, frames) {
+      const keep = Math.min(lastFrame, Math.max(0, frames - 1));
+      current = { props, frames: Math.max(1, frames) };
+      draw();
+      requestAnimationFrame(() => requestAnimationFrame(() => ref.current?.seekTo(keep)));
+    },
+    seek(frame) {
+      ref.current?.seekTo(Math.max(0, Math.min(current.frames - 1, Math.round(frame))));
+    },
+    toggle() {
+      const p = ref.current;
+      if (!p) return;
+      if (!p.isPlaying() && lastFrame >= current.frames - 1) p.seekTo(0);
+      p.toggle();
+    },
+    pause() {
+      ref.current?.pause();
+    },
+    playing: () => ref.current?.isPlaying() ?? false,
+    frame: () => lastFrame,
+    destroy() {
+      root.unmount();
+    },
+  };
+}

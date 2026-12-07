@@ -7,8 +7,11 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::config::{self, Site, Social, AUTO_PLATFORMS, MANUAL_PLATFORMS};
+use super::config::{self, Site, Social, AUTO_PLATFORMS, FORMATS, KINDS, MANUAL_PLATFORMS};
 use super::workspace::Workspace;
+
+mod studio;
+pub use studio::{load_studio_form, save_studio_form, StudioForm};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,7 +24,7 @@ pub struct ProjectForm {
     pub color: String,
     pub language: String,
     pub active: bool,
-    /// Dossier du jeu (dépôt), absolu.
+    /// Dossier du code (dépôt), absolu ; vide pour un projet sans code (marque perso, activité…).
     pub source: String,
     pub own_account: bool,
     pub profile: Option<String>,
@@ -41,17 +44,42 @@ pub struct ProjectForm {
     pub cta_links: String,
     pub end_title: String,
     pub end_lines: Vec<String>,
-    pub end_icon: Option<String>,
-    pub end_backdrop: Option<String>,
     pub subreddits: Vec<String>,
     pub socials: Vec<Social>,
-    /// Lecture seule : présence des secrets, images disponibles pour l'écran de fin.
+    /// Lecture seule : présence des secrets.
     #[serde(default)]
     pub discord_webhook_set: bool,
     #[serde(default)]
     pub site_passwords_set: Vec<String>,
+    /// Réponses automatiques aux commentaires simples.
     #[serde(default)]
-    pub images: Vec<String>,
+    pub auto_replies: bool,
+    /// Ce qu'est le projet (`config::KINDS`).
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    /// Formats publiés (`config::FORMATS`).
+    #[serde(default = "default_formats")]
+    pub formats: Vec<String>,
+    /// « auto » : l'app publie seule ; « me » : chaque post attend ton accord.
+    #[serde(default = "default_validation")]
+    pub validation: String,
+    #[serde(default)]
+    pub objective: String,
+    /// Autres projets que Claude lit pour écrire celui-ci.
+    #[serde(default)]
+    pub related: Vec<String>,
+}
+
+fn default_kind() -> String {
+    "jeu".into()
+}
+
+fn default_formats() -> Vec<String> {
+    vec!["video".into()]
+}
+
+fn default_validation() -> String {
+    "auto".into()
 }
 
 pub fn slug(s: &str) -> String {
@@ -135,13 +163,16 @@ pub fn blank_form() -> ProjectForm {
         cta_links: String::new(),
         end_title: String::new(),
         end_lines: Vec::new(),
-        end_icon: None,
-        end_backdrop: None,
         subreddits: Vec::new(),
         socials: Vec::new(),
         discord_webhook_set: false,
         site_passwords_set: Vec::new(),
-        images: Vec::new(),
+        auto_replies: false,
+        kind: default_kind(),
+        formats: default_formats(),
+        validation: default_validation(),
+        objective: String::new(),
+        related: Vec::new(),
     }
 }
 
@@ -149,7 +180,7 @@ pub fn load_form(ws: &Workspace, id: &str) -> Result<ProjectForm> {
     let studio = config::load_studio(ws)?;
     let game = config::load_game(ws, id)?;
     let raw = read_value(&ws.game_dir(id).join("game.json"))?;
-    let source = absolute(ws, &game.assets.source);
+    let source = if game.assets.source.trim().is_empty() { String::new() } else { absolute(ws, &game.assets.source).to_string_lossy().into_owned() };
     let slot = game.slots.first();
     Ok(ProjectForm {
         id: game.id.clone(),
@@ -159,7 +190,7 @@ pub fn load_form(ws: &Workspace, id: &str) -> Result<ProjectForm> {
         color: game.color.clone().unwrap_or_else(|| game.brand.gold.clone()),
         language: game.language.clone(),
         active: game.active,
-        source: source.to_string_lossy().into_owned(),
+        source,
         own_account: game.upload_post_profile.is_some(),
         profile: game.upload_post_profile.clone(),
         platforms: game.platforms.clone().unwrap_or_else(|| studio.platforms.clone()),
@@ -178,23 +209,35 @@ pub fn load_form(ws: &Workspace, id: &str) -> Result<ProjectForm> {
         cta_links: game.cta_lines.links.clone(),
         end_title: game.end_card.title.clone(),
         end_lines: game.end_card.lines.clone(),
-        end_icon: game.end_card.icon.clone(),
-        end_backdrop: game.end_card.backdrop.clone(),
         subreddits: str_list(&raw["subreddits"]),
         socials: game.socials.clone(),
         discord_webhook_set: config::secret(ws, &config::discord_secret(id)).is_some(),
-        site_passwords_set: game
-            .sites
-            .iter()
-            .filter(|s| config::secret(ws, &config::site_secret(id, &s.id)).is_some())
-            .map(|s| s.id.clone())
-            .collect(),
-        images: game.images.keys().cloned().collect(),
+        site_passwords_set: game.sites.iter().filter(|s| config::secret(ws, &config::site_secret(id, &s.id)).is_some()).map(|s| s.id.clone()).collect(),
+        auto_replies: game.auto_replies,
+        kind: game.kind().to_string(),
+        formats: if game.formats.is_empty() { default_formats() } else { game.formats.clone() },
+        validation: game.validation.clone().unwrap_or_else(default_validation),
+        objective: game.objective.clone().unwrap_or_default(),
+        related: game.related.clone(),
     })
 }
 
+/// Phrases d'appel par défaut d'une langue : (Instagram, avant les liens).
+/// (Claude les réécrit en ajoutant une langue ; sans traduction connue, l'anglais.)
+pub fn cta_defaults(lang: &str) -> (&'static str, &'static str) {
+    match lang.split('-').next().unwrap_or(lang) {
+        "fr" => ("Lien en bio", "Joue maintenant"),
+        "es" => ("Enlace en la bio", "Juega ahora"),
+        "de" => ("Link in der Bio", "Jetzt spielen"),
+        "it" => ("Link in bio", "Gioca ora"),
+        "pt" => ("Link na bio", "Joga agora"),
+        "nl" => ("Link in bio", "Speel nu"),
+        _ => ("Link in bio", "Play now"),
+    }
+}
+
 fn template(form: &ProjectForm, id: &str) -> Value {
-    let en = form.language == "en";
+    let (bio, play) = cta_defaults(&form.language);
     json!({
         "id": id,
         "name": form.name,
@@ -205,8 +248,8 @@ fn template(form: &ProjectForm, id: &str) -> Value {
         "audience": "",
         "tone": "",
         "ctaLines": {
-            "instagram": if en { "Link in bio" } else { "Lien en bio" },
-            "links": if en { "Play now" } else { "Joue maintenant" },
+            "instagram": bio,
+            "links": play,
         },
         "endCard": { "title": form.name, "lines": [] },
         "hashtags": { "core": [format!("#{}", slug(&form.name).replace('-', ""))], "pool": [] },
@@ -227,8 +270,8 @@ fn check(form: &ProjectForm) -> Result<()> {
     if form.name.trim().is_empty() {
         bail!("Donne un nom au projet");
     }
-    if !(form.language == "fr" || form.language == "en") {
-        bail!("Langue des vidéos : fr ou en");
+    if !super::locale::valid_code(&form.language) {
+        bail!("Langue principale : un code de langue (fr, en, de, pt-BR…)");
     }
     let hex = form.color.strip_prefix('#').unwrap_or("");
     if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -254,8 +297,20 @@ fn check(form: &ProjectForm) -> Result<()> {
             bail!("Lien invalide pour « {} » : il doit commencer par https://", s.label);
         }
     }
-    if !Path::new(&form.source).is_dir() {
-        bail!("Dossier du jeu introuvable : {}", form.source);
+    if !form.source.trim().is_empty() && !Path::new(&form.source).is_dir() {
+        bail!("Dossier introuvable : {}", form.source);
+    }
+    if !KINDS.contains(&form.kind.as_str()) {
+        bail!("Type de projet inconnu : {}", form.kind);
+    }
+    if form.formats.is_empty() {
+        bail!("Choisis au moins un format de post");
+    }
+    if let Some(f) = form.formats.iter().find(|f| !FORMATS.contains(&f.as_str())) {
+        bail!("Format inconnu : {f}");
+    }
+    if !["auto", "me"].contains(&form.validation.as_str()) {
+        bail!("Validation : « auto » ou « me »");
     }
     Ok(())
 }
@@ -278,7 +333,13 @@ pub fn save(ws: &Workspace, form: &ProjectForm) -> Result<String> {
     } else {
         read_value(&path)?
     };
-    let source = Path::new(&form.source).canonicalize().unwrap_or_else(|_| PathBuf::from(&form.source));
+    // Sans dossier de code, les dossiers choisis sont gardés en absolu (relatifs au dossier de travail sinon).
+    let has_source = !form.source.trim().is_empty();
+    let source = if has_source {
+        Path::new(&form.source).canonicalize().unwrap_or_else(|_| PathBuf::from(&form.source))
+    } else {
+        ws.root.canonicalize().unwrap_or_else(|_| ws.root.clone())
+    };
     let clean = |v: &[String]| v.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
     let mut sites = Vec::new();
     for s in &form.sites {
@@ -293,59 +354,58 @@ pub fn save(ws: &Workspace, form: &ProjectForm) -> Result<String> {
         }
         sites.push(site);
     }
-    let tags = clean(&form.hashtags)
-        .into_iter()
-        .map(|t| if t.starts_with('#') { t } else { format!("#{t}") })
-        .map(|t| t.replace(['-', ' '], ""))
-        .collect::<Vec<_>>();
+    let tags =
+        clean(&form.hashtags).into_iter().map(|t| if t.starts_with('#') { t } else { format!("#{t}") }).map(|t| t.replace(['-', ' '], "")).collect::<Vec<_>>();
     let (core, pool) = tags.split_at(tags.len().min(3));
 
-    g["name"] = json!(form.name.trim());
+    // Ce qui change d'une langue à l'autre se règle dans la page Langues (languages.rs) :
+    // ici, seulement à la création du projet.
+    if form.is_new {
+        g["name"] = json!(form.name.trim());
+        g["language"] = json!(form.language);
+        g["active"] = json!(form.active);
+        g["uploadPostProfile"] = if form.own_account { json!(form.profile.as_deref().map(str::trim)) } else { Value::Null };
+        g["platforms"] = json!(form.platforms);
+        g["slots"] = json!([{ "days": form.days, "time": form.time.trim() }]);
+        g["sites"] = json!(sites);
+        g["rules"] = json!(clean(&form.rules));
+        g["hashtags"]["core"] = json!(core);
+        g["hashtags"]["pool"] = json!(pool);
+        g["ctaLines"]["instagram"] = json!(form.cta_instagram.trim());
+        g["ctaLines"]["links"] = json!(form.cta_links.trim());
+        g["endCard"]["title"] = json!(if form.end_title.trim().is_empty() { form.name.trim() } else { form.end_title.trim() });
+        g["endCard"]["lines"] = json!(clean(&form.end_lines));
+        g["socials"] = json!(form
+            .socials
+            .iter()
+            .filter(|s| !s.profile.trim().is_empty())
+            .map(|s| Social { platform: s.platform.clone(), profile: s.profile.trim().to_string() })
+            .collect::<Vec<_>>());
+    } else {
+        // Réseaux : les automatiques viennent de la page Langues, Discord et Reddit d'ici.
+        let mut platforms: Vec<Value> =
+            g["platforms"].as_array().into_iter().flatten().filter(|p| p.as_str().is_some_and(|p| AUTO_PLATFORMS.contains(&p))).cloned().collect();
+        platforms.extend(form.platforms.iter().filter(|p| MANUAL_PLATFORMS.contains(&p.as_str())).map(|p| json!(p)));
+        g["platforms"] = json!(platforms);
+        g["autoReplies"] = json!(form.auto_replies);
+    }
     g["status"] = json!(form.status);
     g["color"] = json!(form.color);
-    g["language"] = json!(form.language);
-    g["active"] = json!(form.active);
-    g["uploadPostProfile"] = if form.own_account { json!(form.profile.as_deref().map(str::trim)) } else { Value::Null };
-    g["platforms"] = json!(form.platforms);
-    let mut slots = g["slots"].as_array().cloned().unwrap_or_default();
-    let slot = json!({ "days": form.days, "time": form.time.trim() });
-    if slots.is_empty() {
-        slots.push(slot);
-    } else {
-        slots[0] = slot;
-    }
-    g["slots"] = json!(slots);
-    g["sites"] = json!(sites);
     g.as_object_mut().map(|o| o.remove("stores"));
-    g["assets"]["source"] = json!(relative_to(&ws.root, &source.to_string_lossy()));
-    g["media"] = json!(clean(&form.media_folders)
-        .iter()
-        .map(|p| json!({ "path": relative_to(&source, p) }))
-        .collect::<Vec<_>>());
+    g["assets"]["source"] = json!(if has_source { relative_to(&ws.root, &source.to_string_lossy()) } else { String::new() });
+    g["media"] = json!(clean(&form.media_folders).iter().map(|p| json!({ "path": relative_to(&source, p) })).collect::<Vec<_>>());
     g["chatContext"] = json!(clean(&form.chat_context).iter().map(|p| relative_to(&source, p)).collect::<Vec<_>>());
     g["pitch"] = json!(form.pitch.trim());
     g["audience"] = json!(form.audience.trim());
     g["tone"] = json!(form.tone.trim());
     g["features"] = json!(clean(&form.features));
-    g["rules"] = json!(clean(&form.rules));
-    g["hashtags"]["core"] = json!(core);
-    g["hashtags"]["pool"] = json!(pool);
-    g["ctaLines"]["instagram"] = json!(form.cta_instagram.trim());
-    g["ctaLines"]["links"] = json!(form.cta_links.trim());
-    g["endCard"]["title"] = json!(if form.end_title.trim().is_empty() { form.name.trim() } else { form.end_title.trim() });
-    g["endCard"]["lines"] = json!(clean(&form.end_lines));
-    g["endCard"]["icon"] = json!(form.end_icon.as_deref().filter(|s| !s.is_empty()));
-    g["endCard"]["backdrop"] = json!(form.end_backdrop.as_deref().filter(|s| !s.is_empty()));
-    g["socials"] = json!(form
-        .socials
-        .iter()
-        .filter(|s| !s.profile.trim().is_empty())
-        .map(|s| Social { platform: s.platform.clone(), profile: s.profile.trim().to_string() })
-        .collect::<Vec<_>>());
-    g["subreddits"] = json!(clean(&form.subreddits)
-        .into_iter()
-        .map(|s| s.trim_start_matches("r/").to_string())
-        .collect::<Vec<_>>());
+    g["subreddits"] = json!(clean(&form.subreddits).into_iter().map(|s| s.trim_start_matches("r/").to_string()).collect::<Vec<_>>());
+    g["kind"] = json!(form.kind);
+    g["formats"] = json!(form.formats);
+    g["validation"] = json!(form.validation);
+    g["objective"] = if form.objective.trim().is_empty() { Value::Null } else { json!(form.objective.trim()) };
+    let known = str_list(&studio["games"]);
+    g["related"] = json!(form.related.iter().filter(|r| **r != id && known.contains(r)).collect::<Vec<_>>());
 
     fs::create_dir_all(&dir)?;
     let before = fs::read_to_string(&path).ok();
@@ -388,52 +448,6 @@ pub fn save_product(ws: &Workspace, id: &str, markdown: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StudioForm {
-    pub studio: String,
-    pub timezone: String,
-    pub daily_run_time: String,
-    pub schedule_ahead_days: i64,
-    pub platforms: Vec<String>,
-    pub generation_skills: Vec<String>,
-    pub studio_profile: Option<String>,
-    pub studio_pillars: Vec<String>,
-}
-
-pub fn load_studio_form(ws: &Workspace) -> Result<StudioForm> {
-    let s = config::load_studio(ws)?;
-    Ok(StudioForm {
-        studio: s.studio,
-        timezone: s.timezone,
-        daily_run_time: s.daily_run_time,
-        schedule_ahead_days: s.schedule_ahead_days,
-        platforms: s.platforms,
-        generation_skills: s.generation_skills,
-        studio_profile: s.studio_profile,
-        studio_pillars: s.studio_pillars,
-    })
-}
-
-pub fn save_studio_form(ws: &Workspace, form: &StudioForm) -> Result<()> {
-    super::time::parse_tz(&form.timezone)?;
-    config::time_ok(&form.daily_run_time)?;
-    if !(1..=14).contains(&form.schedule_ahead_days) {
-        bail!("Programmation à l'avance : de 1 à 14 jours");
-    }
-    let path = ws.config().join("studio.json");
-    let mut s = read_value(&path)?;
-    s["studio"] = json!(form.studio.trim());
-    s["timezone"] = json!(form.timezone.trim());
-    s["dailyRunTime"] = json!(form.daily_run_time.trim());
-    s["scheduleAheadDays"] = json!(form.schedule_ahead_days);
-    s["platforms"] = json!(form.platforms);
-    s["generationSkills"] = json!(form.generation_skills);
-    s["studioProfile"] = json!(form.studio_profile.as_deref().map(str::trim).filter(|p| !p.is_empty()));
-    s["studioPillars"] = json!(form.studio_pillars);
-    write_value(&path, &s)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,6 +464,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn any_language_code_is_accepted_with_its_calls() {
+        let dir = std::env::temp_dir().join(format!("tm-editor-es-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut form = blank_form();
+        form.name = "Mi juego".into();
+        form.source = dir.to_string_lossy().into_owned();
+        form.language = "es".into();
+        check(&form).unwrap();
+        let g = template(&form, "mi-juego");
+        assert_eq!(g["ctaLines"]["instagram"], "Enlace en la bio");
+        assert_eq!(g["ctaLines"]["links"], "Juega ahora");
+        form.language = "de".into();
+        check(&form).unwrap();
+        form.language = "de_DE".into();
+        assert!(check(&form).is_err(), "code de langue mal formé");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// Ouvrir puis enregistrer le formulaire d'un vrai projet ne perd ni ne change rien d'important.
     #[test]
     fn form_round_trip_keeps_the_project() {
@@ -459,12 +492,7 @@ mod tests {
         copy_dir(&real.config(), &tmp.join("config"));
         let ws = Workspace::at(&tmp).unwrap();
         // Les projets de l'utilisateur ne sont pas dans le dépôt : sur un clone, rien à vérifier.
-        let ids: Vec<String> = config::load_studio(&real)
-            .unwrap()
-            .games
-            .into_iter()
-            .filter(|id| real.game_dir(id).join("game.json").exists())
-            .collect();
+        let ids: Vec<String> = config::load_studio(&real).unwrap().games.into_iter().filter(|id| real.game_dir(id).join("game.json").exists()).collect();
         for id in &ids {
             // La copie est ailleurs : les chemins relatifs vers les jeux deviennent absolus.
             let path = ws.game_dir(id).join("game.json");
@@ -487,7 +515,40 @@ mod tests {
             assert_eq!(before.slots.len(), after.slots.len());
             assert_eq!(before.hashtags.core, after.hashtags.core);
             assert!(ws.root.join(&after.assets.source).is_dir(), "{id} : dossier du jeu");
+            assert_eq!(before.kind(), after.kind(), "{id} : type");
+            assert_eq!(before.makes_videos(), after.makes_videos(), "{id} : vidéos");
+            assert_eq!(before.validated_by_hand(), after.validated_by_hand(), "{id} : validation");
         }
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_project_without_code_or_video() {
+        let real = Workspace::locate().unwrap();
+        let tmp = std::env::temp_dir().join(format!("tm-editor-perso-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("config/games")).unwrap();
+        fs::copy(real.config().join("studio.json"), tmp.join("config/studio.json")).unwrap();
+        let ws = Workspace::at(&tmp).unwrap();
+        let mut form = blank_form();
+        form.name = "Ma marque perso".into();
+        form.kind = "perso".into();
+        form.formats = vec!["text".into(), "carousel".into()];
+        form.validation = "me".into();
+        form.platforms = vec!["linkedin".into()];
+        form.related = vec!["inconnu".into()];
+        let id = save(&ws, &form).unwrap();
+        let game = config::load_game(&ws, &id).unwrap();
+        assert_eq!(game.kind(), "perso");
+        assert!(!game.makes_videos());
+        assert!(game.validated_by_hand());
+        assert_eq!(game.assets.source, "");
+        assert!(game.related.is_empty(), "un projet inconnu n'est pas gardé");
+        let back = load_form(&ws, &id).unwrap();
+        assert_eq!(back.source, "");
+        assert_eq!(back.formats, form.formats);
+        form.formats.clear();
+        assert!(check(&form).is_err());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

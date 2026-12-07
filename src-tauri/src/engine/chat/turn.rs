@@ -14,13 +14,15 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc;
 
-use super::claude::{allow, claude_args, control_response, deny, detail, questions_of, short, target, user_message, Setup, PLAN_ANSWER, PLAN_TOOL, QUESTION_TOOL};
 use super::super::config::{self, Studio};
 use super::super::pipeline::load_ctx;
 use super::super::workspace::Workspace;
-use super::super::{bins, skills, strategy};
+use super::super::{atelier, bins, carousel, skills, strategy};
+use super::claude::{
+    allow, claude_args, control_response, deny, detail, questions_of, short, target, user_message, Setup, PLAN_ANSWER, PLAN_TOOL, QUESTION_TOOL,
+};
 use super::rights::{self, Decision, Mode};
-use super::{check_context, prompt, set_mode, update_store, Author, ChatAnswer, ChatEvent, Item, Live, Question, QuestionAnswer};
+use super::{check_context, project_of, prompt, set_mode, update_store, Author, ChatAnswer, ChatEvent, Item, Live, Question, QuestionAnswer};
 
 /// Copie des fichiers que l'assistant modifie le plus souvent, pour annuler ce qui casse la configuration.
 fn snapshot(ws: &Workspace, studio: &Studio) -> BTreeMap<PathBuf, String> {
@@ -102,7 +104,9 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
     }
 
     async fn request(&mut self, v: &Value) {
-        let Some(id) = v["request_id"].as_str().map(String::from) else { return };
+        let Some(id) = v["request_id"].as_str().map(String::from) else {
+            return;
+        };
         let request = &v["request"];
         let tool = request["tool_name"].as_str().unwrap_or_default().to_string();
         let input = request["input"].clone();
@@ -141,6 +145,8 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
         let (_, target) = target(&tool, &input, &self.ws.root);
         let description = request["description"].as_str().or_else(|| input["description"].as_str()).map(String::from);
         let edit = rights::is_file_tool(&tool) && self.mode == Mode::Manual && rights::edits_config(&input, &self.ws.root);
+        let auto = self.mode != Mode::Auto
+            && rights::decide(Mode::Auto, &tool, &input, &self.ws.root, &rights::patterns(self.ws)) == Decision::Allow;
         let event = ChatEvent::Permission {
             request_id: id.clone(),
             tool: tool.clone(),
@@ -150,6 +156,7 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
             warning,
             suggestion,
             edit,
+            auto,
         };
         self.live.add_pending(event.clone());
         (self.emit)(event);
@@ -159,7 +166,9 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
     async fn answer(&mut self, answer: ChatAnswer) {
         match answer {
             ChatAnswer::Permission { request_id, allowed, note, always, switch_mode } => {
-                let Some(Pending::Permission { tool, target, input }) = self.pending.remove(&request_id) else { return };
+                let Some(Pending::Permission { tool, target, input }) = self.pending.remove(&request_id) else {
+                    return;
+                };
                 self.live.remove_pending(&request_id);
                 let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
                 let mut kept = None;
@@ -188,7 +197,9 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
                 self.push(Item::Permission { tool, target, allowed, note, always: kept });
             }
             ChatAnswer::Question { request_id, answers } => {
-                let Some(Pending::Question { questions, mut input }) = self.pending.remove(&request_id) else { return };
+                let Some(Pending::Question { questions, mut input }) = self.pending.remove(&request_id) else {
+                    return;
+                };
                 self.live.remove_pending(&request_id);
                 let pairs: Vec<QuestionAnswer> = questions
                     .iter()
@@ -197,10 +208,8 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
                     .collect();
                 let decision = match &answers {
                     Some(_) => {
-                        let named: serde_json::Map<String, Value> = pairs
-                            .iter()
-                            .map(|p| (p.question.clone(), Value::String(p.answer.clone().unwrap_or_default())))
-                            .collect();
+                        let named: serde_json::Map<String, Value> =
+                            pairs.iter().map(|p| (p.question.clone(), Value::String(p.answer.clone().unwrap_or_default()))).collect();
                         input["answers"] = Value::Object(named);
                         allow(&input)
                     }
@@ -221,10 +230,11 @@ pub async fn send(
     context: &str,
     skill: Option<&str>,
     text: &str,
+    files: &[String],
     interactive: bool,
     emit: impl Fn(ChatEvent) + Send + Sync,
 ) -> Result<()> {
-    let result = run(ws, live, context, skill, text, interactive, &emit).await;
+    let result = run(ws, live, context, skill, text, files, interactive, &emit).await;
     live.finish();
     result
 }
@@ -235,17 +245,20 @@ async fn run(
     context: &str,
     skill: Option<&str>,
     text: &str,
+    files: &[String],
     interactive: bool,
     emit: &(impl Fn(ChatEvent) + Send + Sync),
 ) -> Result<()> {
     check_context(ws, context)?;
+    let files = super::files::attach(ws, context, files)?;
     let skill = skill.filter(|s| skills::is_known(s));
     let studio = config::load_studio(ws)?;
-    let human = Item::Text { author: Author::Human, text: text.to_string(), at: Utc::now(), skill: skill.map(String::from) };
+    let human = Item::Text { author: Author::Human, text: text.to_string(), at: Utc::now(), skill: skill.map(String::from), files: files.clone() };
     let store = update_store(ws, context, |s| s.items.push(human))?;
     let mode = store.mode.unwrap_or_default();
     let before = snapshot(ws, &studio);
-    for id in studio.games.iter().filter(|g| context == "studio" || *g == context) {
+    let project = project_of(context);
+    for id in studio.games.iter().filter(|g| project == "studio" || *g == project) {
         let _ = fs::create_dir_all(config::generated_dir(ws, id));
     }
     let readable = prompt::readable_dirs(ws, &studio, context);
@@ -283,10 +296,10 @@ async fn run(
     });
     let (tx, mut rx) = mpsc::unbounded_channel();
     live.begin(context, tx);
-    let games: Vec<String> = studio.games.iter().filter(|g| context == "studio" || *g == context).cloned().collect();
+    let games: Vec<String> = studio.games.iter().filter(|g| project == "studio" || *g == project).cloned().collect();
     let seen = generated_files(ws, &games);
     let mut turn = Turn { ws, live, context, emit, stdin: child.stdin.take(), mode, interactive, pending: HashMap::new(), games, seen };
-    turn.write(user_message(text)).await;
+    turn.write(user_message(&format!("{text}{}", super::files::mention(&files)).trim_start())).await;
 
     let mut lines = BufReader::new(stdout).lines();
     let mut session = store.session_id.clone();
@@ -314,7 +327,7 @@ async fn run(
                                     let t = block["text"].as_str().unwrap_or_default().trim();
                                     if !t.is_empty() {
                                         said = true;
-                                        turn.push(Item::Text { author: Author::Claude, text: t.to_string(), at: Utc::now(), skill: None });
+                                        turn.push(Item::Text { author: Author::Claude, text: t.to_string(), at: Utc::now(), skill: None, files: vec![] });
                                     }
                                 }
                                 Some("tool_use") => {
@@ -359,7 +372,7 @@ async fn run(
         turn.push(Item::notice("Interrompu.", false));
     } else if is_error || !said {
         match result_text.filter(|t| !t.trim().is_empty()) {
-            Some(t) if !is_error => turn.push(Item::Text { author: Author::Claude, text: t, at: Utc::now(), skill: None }),
+            Some(t) if !is_error => turn.push(Item::Text { author: Author::Claude, text: t, at: Utc::now(), skill: None, files: vec![] }),
             Some(t) => turn.push(Item::notice(t, true)),
             None => {
                 let code = status.map(|s| s.to_string()).unwrap_or_default();
@@ -379,6 +392,14 @@ async fn run(
             edited = false;
             turn.push(Item::notice(format!("Modification annulée : la configuration ne se chargeait plus ({e:#})."), true));
         }
+    }
+    // Vidéo de l'atelier : la nouvelle version est gardée, ou la précédente remise.
+    if let Some(problem) = atelier::after_turn(ws, context) {
+        turn.push(Item::notice(problem, true));
+    }
+    // Carrousel : la maquette écrite est remise au propre et gardée, ou la précédente remise.
+    if let Some(problem) = carousel::after_turn(ws, context) {
+        turn.push(Item::notice(problem, true));
     }
     update_store(ws, context, |s| s.session_id = session)?;
     emit(ChatEvent::Done { edited });

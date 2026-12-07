@@ -65,28 +65,17 @@ fn message_of(v: &Value) -> String {
 }
 
 fn platform_result(v: &Value) -> PlatformResult {
-    let url = ["url", "post_url", "platform_post_url", "permalink", "link"]
-        .iter()
-        .find_map(|k| v.get(*k).and_then(|u| u.as_str()))
-        .map(String::from);
+    let url = ["url", "post_url", "platform_post_url", "permalink", "link"].iter().find_map(|k| v.get(*k).and_then(|u| u.as_str())).map(String::from);
     PlatformResult {
-        success: v.get("success").and_then(|s| s.as_bool()).unwrap_or(false)
-            || v.get("status").and_then(|s| s.as_str()) == Some("completed"),
+        success: v.get("success").and_then(|s| s.as_bool()).unwrap_or(false) || v.get("status").and_then(|s| s.as_str()) == Some("completed"),
         url,
-        message: v
-            .get("message")
-            .or_else(|| v.get("error"))
-            .and_then(|m| m.as_str())
-            .map(String::from),
+        message: v.get("message").or_else(|| v.get("error")).and_then(|m| m.as_str()).map(String::from),
     }
 }
 
 impl Client {
     pub fn new(key: String) -> Result<Self> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(900))
-            .user_agent("tool-marketing/0.1")
-            .build()?;
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(900)).user_agent("tool-marketing/0.1").build()?;
         Ok(Self { http, key })
     }
 
@@ -109,13 +98,7 @@ impl Client {
 
     /// Comptes du profil Upload-Post (un profil = un jeu ou le studio).
     pub async fn accounts(&self, profile: &str) -> Result<Vec<Account>> {
-        let resp = self
-            .http
-            .get(format!("{BASE}/uploadposts/users"))
-            .header("Authorization", self.auth())
-            .send()
-            .await
-            .context("Connexion à Upload-Post")?;
+        let resp = self.http.get(format!("{BASE}/uploadposts/users")).header("Authorization", self.auth()).send().await.context("Connexion à Upload-Post")?;
         let v = Self::parse(resp).await?;
         let profiles = v["profiles"].as_array().cloned().unwrap_or_default();
         let found = profiles.iter().find(|p| p["username"].as_str() == Some(profile));
@@ -130,16 +113,8 @@ impl Client {
         if let Some(map) = p["social_accounts"].as_object() {
             for (platform, val) in map {
                 let reauth = val.get("reauth_required").and_then(|r| r.as_bool()).unwrap_or(false);
-                let handle = ["handle", "username", "display_name"]
-                    .iter()
-                    .find_map(|k| val.get(*k).and_then(|h| h.as_str()))
-                    .map(String::from);
-                out.push(Account {
-                    platform: platform.clone(),
-                    connected: val.is_object() && !reauth,
-                    reauth_required: reauth,
-                    handle,
-                });
+                let handle = ["handle", "username", "display_name"].iter().find_map(|k| val.get(*k).and_then(|h| h.as_str())).map(String::from);
+                out.push(Account { platform: platform.clone(), connected: val.is_object() && !reauth, reauth_required: reauth, handle });
             }
         }
         Ok(out)
@@ -147,9 +122,7 @@ impl Client {
 
     /// Envoie la vidéo et la programme. Renvoie l'identifiant de la tâche (job_id).
     pub async fn schedule_video(&self, req: &VideoRequest) -> Result<String> {
-        let bytes = tokio::fs::read(&req.video)
-            .await
-            .with_context(|| format!("Lecture de {}", req.video.display()))?;
+        let bytes = tokio::fs::read(&req.video).await.with_context(|| format!("Lecture de {}", req.video.display()))?;
         let part = Part::bytes(bytes).file_name("video.mp4").mime_str("video/mp4")?;
         let c = &req.captions;
         let mut form = Form::new().text("user", req.profile.clone()).part("video", part);
@@ -178,10 +151,7 @@ impl Client {
             form = form.text("x_title", c.x.clone());
         }
         if has("facebook") {
-            form = form
-                .text("facebook_title", c.facebook_title.clone())
-                .text("facebook_description", c.facebook.clone())
-                .text("facebook_media_type", "REELS");
+            form = form.text("facebook_title", c.facebook_title.clone()).text("facebook_description", c.facebook.clone()).text("facebook_media_type", "REELS");
             if let Some(page) = &req.facebook_page_id {
                 form = form.text("facebook_page_id", page.clone());
             }
@@ -199,30 +169,19 @@ impl Client {
         if v.get("success").and_then(|s| s.as_bool()) == Some(false) {
             bail!("Upload-Post a refusé la programmation : {}", message_of(&v));
         }
-        v.get("job_id")
-            .and_then(|j| j.as_str())
-            .map(String::from)
-            .ok_or_else(|| anyhow!("Réponse d'Upload-Post sans job_id : {}", message_of(&v)))
+        v.get("job_id").and_then(|j| j.as_str()).map(String::from).ok_or_else(|| anyhow!("Réponse d'Upload-Post sans job_id : {}", message_of(&v)))
     }
 
     /// Tous les profils du compte Upload-Post, avec leurs réseaux.
     pub async fn profiles(&self) -> Result<Vec<Profile>> {
-        let resp = self
-            .http
-            .get(format!("{BASE}/uploadposts/users"))
-            .header("Authorization", self.auth())
-            .send()
-            .await
-            .context("Connexion à Upload-Post")?;
+        let resp = self.http.get(format!("{BASE}/uploadposts/users")).header("Authorization", self.auth()).send().await.context("Connexion à Upload-Post")?;
         let v = Self::parse(resp).await?;
         let mut out = Vec::new();
         for p in v["profiles"].as_array().into_iter().flatten() {
-            let Some(username) = p["username"].as_str() else { continue };
-            out.push(Profile {
-                username: username.to_string(),
-                display_name: p["display_name"].as_str().map(String::from),
-                accounts: Self::accounts_of(p),
-            });
+            let Some(username) = p["username"].as_str() else {
+                continue;
+            };
+            out.push(Profile { username: username.to_string(), display_name: p["display_name"].as_str().map(String::from), accounts: Self::accounts_of(p) });
         }
         Ok(out)
     }
@@ -232,10 +191,7 @@ impl Client {
         if let Some(map) = p["social_accounts"].as_object() {
             for (platform, val) in map {
                 let reauth = val.get("reauth_required").and_then(|r| r.as_bool()).unwrap_or(false);
-                let handle = ["handle", "username", "display_name"]
-                    .iter()
-                    .find_map(|k| val.get(*k).and_then(|h| h.as_str()))
-                    .map(String::from);
+                let handle = ["handle", "username", "display_name"].iter().find_map(|k| val.get(*k).and_then(|h| h.as_str())).map(String::from);
                 out.push(Account { platform: platform.clone(), connected: val.is_object() && !reauth, reauth_required: reauth, handle });
             }
         }
@@ -269,18 +225,9 @@ impl Client {
         if !platforms.is_empty() {
             body["platforms"] = serde_json::json!(platforms);
         }
-        let resp = self
-            .http
-            .post(format!("{BASE}/uploadposts/users/generate-jwt"))
-            .header("Authorization", self.auth())
-            .json(&body)
-            .send()
-            .await?;
+        let resp = self.http.post(format!("{BASE}/uploadposts/users/generate-jwt")).header("Authorization", self.auth()).json(&body).send().await?;
         let v = Self::parse(resp).await?;
-        v["access_url"]
-            .as_str()
-            .map(String::from)
-            .ok_or_else(|| anyhow!("Réponse d'Upload-Post sans lien de connexion : {}", message_of(&v)))
+        v["access_url"].as_str().map(String::from).ok_or_else(|| anyhow!("Réponse d'Upload-Post sans lien de connexion : {}", message_of(&v)))
     }
 
     /// Statistiques des réseaux d'un profil (GET /api/analytics/{profil}?platforms=…), telles que renvoyées.
@@ -297,13 +244,7 @@ impl Client {
     }
 
     pub async fn status(&self, job_id: &str) -> Result<JobStatus> {
-        let resp = self
-            .http
-            .get(format!("{BASE}/uploadposts/status"))
-            .query(&[("job_id", job_id)])
-            .header("Authorization", self.auth())
-            .send()
-            .await?;
+        let resp = self.http.get(format!("{BASE}/uploadposts/status")).query(&[("job_id", job_id)]).header("Authorization", self.auth()).send().await?;
         if resp.status().as_u16() == 404 {
             return Ok(JobStatus { status: "not_found".into(), results: Vec::new() });
         }
@@ -329,12 +270,7 @@ impl Client {
     }
 
     pub async fn cancel(&self, job_id: &str) -> Result<()> {
-        let resp = self
-            .http
-            .delete(format!("{BASE}/uploadposts/schedule/{job_id}"))
-            .header("Authorization", self.auth())
-            .send()
-            .await?;
+        let resp = self.http.delete(format!("{BASE}/uploadposts/schedule/{job_id}")).header("Authorization", self.auth()).send().await?;
         if resp.status().as_u16() == 404 {
             return Ok(());
         }

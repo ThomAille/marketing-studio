@@ -10,17 +10,35 @@ import './styles/shell.css';
 import './styles/planning.css';
 import './styles/project.css';
 import './styles/chat.css';
+import './styles/atelier.css';
+import './styles/carousel.css';
+import './styles/create.css';
+import './styles/identity.css';
+import './styles/voice.css';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from './ui/api';
+import { atelierRouteChanged, initAtelier, renderAtelier } from './ui/atelier';
+import { carouselRouteChanged, carouselShown, renderCarousel } from './ui/carousel';
+import { initCarousel } from './ui/carouselEvents';
+import { identityRouteChanged, initIdentity, renderIdentity } from './ui/identity';
 import { focusChat, initChat, prefillChat, setChatContext, setChatSkill } from './ui/chat';
 import { initDirect } from './ui/direct';
-import { initDrafts, loadDrafts, renderDrafts } from './ui/drafts';
+import { draftList, initDrafts, loadDrafts, renderDrafts } from './ui/drafts';
+import { makesVideos } from './ui/kinds';
+import { initPosts } from './ui/posts';
+import { createRouteChanged, createShown, initCreate, renderCreate } from './ui/create';
+import { postHome } from './ui/createView';
+import { initTextPost, renderTextPost, textRouteChanged, textShown } from './ui/textPost';
 import { initEditor } from './ui/editor';
+import { initLanguages, languageDone } from './ui/languages';
+import { initMedia, mediaFinished } from './ui/media';
 import { initPlanning, renderPlanning } from './ui/planning';
 import { askPrompt, renderProjectPage } from './ui/projects';
 import { buildPrompt, buildSkill } from './ui/sections';
 import { initSettings, loadSettings, renderSettings } from './ui/settings';
+import { loadTemplates } from './ui/templates';
+import { initVoice, voiceRouteChanged } from './ui/voice';
 import { renderShell } from './ui/shell';
 import {
   app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage,
@@ -32,7 +50,26 @@ function renderAll() {
   if (v === 'planning') renderPlanning();
   else if (v === 'drafts') renderDrafts();
   else if (v === 'settings') renderSettings();
+  else if (v === 'project' && app.route.page === 'atelier') renderAtelierPage();
+  else if (v === 'project' && app.route.page === 'identity') renderIdentity();
   else if (v === 'project' || v === 'new-project') renderProjectPage();
+}
+
+/** L'Atelier : la page « Créer un contenu », un post texte, un carrousel (ou post image), une vidéo, ou l'accueil. */
+function renderAtelierPage() {
+  // Ce qui n'est plus affiché rend la page (et le chat) avant que le reste ne s'y monte.
+  createRouteChanged();
+  textRouteChanged();
+  carouselRouteChanged();
+  const p = currentProject();
+  if (createShown()) renderCreate();
+  else if (textShown()) renderTextPost();
+  else if (carouselShown()) renderCarousel();
+  else if (p && !makesVideos(p.formats)) {
+    const root = document.querySelector('#view-atelier') as HTMLElement;
+    document.body.classList.remove('atelier-open');
+    root.innerHTML = postHome(p, draftList());
+  } else renderAtelier();
 }
 
 async function refresh(withAccounts = false) {
@@ -49,6 +86,12 @@ async function refresh(withAccounts = false) {
 function onRoute() {
   const r = app.route;
   (document.querySelector('.main') as HTMLElement).scrollTop = 0;
+  atelierRouteChanged();
+  createRouteChanged();
+  textRouteChanged();
+  carouselRouteChanged();
+  identityRouteChanged();
+  voiceRouteChanged();
   if (r.view === 'project') void loadStrategy();
   if (r.view === 'settings') void loadSettings();
   if (r.view === 'assistant') focusChat();
@@ -92,6 +135,11 @@ document.addEventListener('click', async (ev) => {
     goProject(p.id, page.dataset.page as ProjectPage);
     return;
   }
+  const section = t.closest<HTMLElement>('[data-settings-section]');
+  if (section) {
+    go({ view: 'settings', section: section.dataset.settingsSection as 'networks' });
+    return;
+  }
   const scroll = t.closest<HTMLElement>('[data-scroll]');
   if (scroll) {
     document.getElementById(scroll.dataset.scroll!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -100,7 +148,7 @@ document.addEventListener('click', async (ev) => {
   const build = t.closest<HTMLElement>('[data-build]');
   if (build && p && app.strategy) {
     const section = build.dataset.build!;
-    askAssistant(p.id, buildPrompt(section, p, app.strategy, app.stats), buildSkill(section));
+    askAssistant(p.id, buildPrompt(section, p, app.strategy, app.stats), buildSkill(section, p));
     return;
   }
   if (t.closest('[data-build-next]') && p) {
@@ -130,6 +178,21 @@ document.addEventListener('click', async (ev) => {
       toast('Claude regarde les nouveaux visuels : compte une minute par lot de six.');
     } catch (e) {
       app.scanning.delete(gameId);
+      toast(String(e), 'error');
+      rerender();
+    }
+    return;
+  }
+  const translate = t.closest<HTMLElement>('[data-translate]');
+  if (translate) {
+    const [gameId, lang] = translate.dataset.translate!.split('|');
+    app.translating.add(`${gameId}@${lang}`);
+    rerender();
+    try {
+      await api.translate(gameId, lang);
+      toast('Claude adapte les posts : compte quelques minutes.');
+    } catch (e) {
+      app.translating.delete(`${gameId}@${lang}`);
       toast(String(e), 'error');
       rerender();
     }
@@ -190,14 +253,41 @@ document.addEventListener('submit', async (ev) => {
   }
 });
 
-void listen<{ gameId: string; added?: number; remaining?: number; error?: string }>('media-finished', async (ev) => {
+void listen<{ gameId: string; files?: string[] | null; added?: number; remaining?: number; error?: string }>('media-finished', async (ev) => {
   const r = ev.payload;
-  app.scanning.delete(r.gameId);
+  if (!r.files) app.scanning.delete(r.gameId);
+  mediaFinished(r);
   if (r.error) toast(r.error, 'error');
   else toast(`${r.added} visuel(s) décrits${r.remaining ? `, ${r.remaining} restant(s) : relance l’analyse` : ''}`);
   await refresh();
 });
+void listen<{ gameId: string; lang: string; added?: number; error?: string }>('translate-finished', async (ev) => {
+  const r = ev.payload;
+  app.translating.delete(`${r.gameId}@${r.lang}`);
+  if (r.error) toast(r.error, 'error');
+  else toast(r.added ? `${r.added} traduction(s) ajoutée(s)` : 'Rien à traduire');
+  await refresh();
+});
+void listen<{ gameId: string; lang: string; error?: string }>('language-prepared', async (ev) => {
+  const r = ev.payload;
+  languageDone(r.gameId, r.lang);
+  if (r.error) toast(`Textes de la langue : ${r.error} — tu peux les écrire dans la langue, ou demander à l’assistant`, 'error');
+  else toast('Claude a écrit les textes de la nouvelle langue : relis-les dans Réglages du projet');
+  await refresh();
+});
 window.addEventListener('focus', () => void refresh());
+
+/**
+ * Le passage toutes les 15 min (publication, brouillons publiés depuis l'app du réseau) modifie
+ * l'état sans prévenir la fenêtre : le Planning se relit chaque minute et ne se redessine que s'il a changé.
+ */
+const planningKey = () => JSON.stringify({ ...app.overview, now: '' });
+setInterval(async () => {
+  if (document.visibilityState !== 'visible' || app.route.view !== 'planning' || app.running) return;
+  const before = planningKey();
+  await loadCore();
+  if (planningKey() !== before) renderAll();
+}, 60_000);
 
 initPlanning(refresh);
 initDirect(toast, async () => {
@@ -207,10 +297,15 @@ initDirect(toast, async () => {
 initEditor(async (id, isNew) => {
   await refresh(true);
   if (!id) go({ view: 'planning' });
-  else if (isNew) goProject(id, 'socials');
+  else if (isNew) goProject(id, 'overview');
   else rerender();
 }, toast);
-initSettings(() => ({ health: app.health, projects: app.projects }), toast, () => refresh(true));
+initSettings(
+  () => ({ health: app.health, projects: app.projects, section: app.route.view === 'settings' ? (app.route.section ?? 'networks') : 'networks' }),
+  toast,
+  () => refresh(true),
+);
+initLanguages(toast, () => refresh());
 initDrafts(
   () => app.projects,
   toast,
@@ -218,6 +313,26 @@ initDrafts(
   (gameId) => (app.projects.find((x) => x.id === gameId)?.sites ?? []).filter((s) => s.kind === 'blog'),
   () => rerender(),
 );
+initPosts({
+  drafts: draftList,
+  projects: () => app.projects,
+  toast,
+  changed: async () => {
+    await loadDrafts();
+    renderAll();
+  },
+  rerender: renderAll,
+  ask: askAssistant,
+  openAtelier: (id) => goProject(id, 'atelier'),
+});
+void initAtelier(() => refresh());
+void initCarousel(() => refresh(), renderAll);
+void initTextPost(() => refresh(), renderAll);
+initCreate(() => refresh(), renderAll);
+void initMedia(() => refresh());
+initIdentity();
+initVoice();
+void loadTemplates().then(rerender);
 void initChat(
   () => {
     void refresh();

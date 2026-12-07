@@ -13,9 +13,7 @@ use tokio::net::TcpListener;
 /// Jeton aléatoire en hexadécimal (`bytes` octets de /dev/urandom).
 pub fn random_hex(bytes: usize) -> Result<String> {
     let mut buf = vec![0u8; bytes];
-    std::fs::File::open("/dev/urandom")
-        .and_then(|mut f| f.read_exact(&mut buf))
-        .context("Générateur aléatoire")?;
+    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut buf)).context("Générateur aléatoire")?;
     Ok(hex(&buf))
 }
 
@@ -26,6 +24,18 @@ fn hex(bytes: &[u8]) -> String {
 /// SHA-256 en hexadécimal : le « code_challenge » que TikTok demande aux apps de bureau.
 pub fn sha256_hex(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
+}
+
+/// HMAC-SHA256 en hexadécimal : l'« appsecret_proof » qui accompagne les appels à l'API de Meta.
+pub fn hmac_sha256_hex(key: &[u8], message: &[u8]) -> String {
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        block[..32].copy_from_slice(&Sha256::digest(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let inner = Sha256::new().chain_update(block.map(|b| b ^ 0x36)).chain_update(message).finalize();
+    hex(&Sha256::new().chain_update(block.map(|b| b ^ 0x5c)).chain_update(inner).finalize())
 }
 
 /// Les réseaux qui refusent 127.0.0.1 (Meta) reviennent sur une page https que chaque utilisateur
@@ -71,27 +81,21 @@ impl Loopback {
                     continue;
                 }
                 let body = if params.iter().any(|(k, _)| k == "code") { DONE_PAGE } else { FAIL_PAGE };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
+                let response =
+                    format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 let _ = sock.write_all(response.as_bytes()).await;
                 let _ = sock.shutdown().await;
                 return Ok::<_, anyhow::Error>(params);
             }
         };
-        tokio::time::timeout(Duration::from_secs(300), wait)
-            .await
-            .map_err(|_| anyhow!("Connexion abandonnée : pas de retour du navigateur en 5 minutes"))?
+        tokio::time::timeout(Duration::from_secs(300), wait).await.map_err(|_| anyhow!("Connexion abandonnée : pas de retour du navigateur en 5 minutes"))?
     }
 }
 
 /// Paramètres de la ligne « GET /chemin?a=b HTTP/1.1 » d'une requête.
 fn query_of(request: &str) -> Vec<(String, String)> {
     let target = request.split_whitespace().nth(1).unwrap_or("/");
-    Url::parse(&format!("http://127.0.0.1{target}"))
-        .map(|u| u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect())
-        .unwrap_or_default()
+    Url::parse(&format!("http://127.0.0.1{target}")).map(|u| u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect()).unwrap_or_default()
 }
 
 /// Code d'autorisation, après vérification du `state` et des erreurs renvoyées.
@@ -107,10 +111,7 @@ pub fn code_from(params: &[(String, String)], state: &str) -> Result<String> {
 }
 
 pub fn http() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .timeout(Duration::from_secs(900))
-        .user_agent("marketing-studio/0.1")
-        .build()?)
+    Ok(reqwest::Client::builder().timeout(Duration::from_secs(900)).user_agent("marketing-studio/0.1").build()?)
 }
 
 /// Corps JSON d'une réponse, ou erreur lisible (`error_description`, `error.message`…).
@@ -125,12 +126,7 @@ pub async fn json_or_error(resp: reqwest::Response, service: &str) -> Result<Val
 }
 
 pub fn error_message(v: &Value) -> String {
-    let candidates = [
-        v.pointer("/error_description"),
-        v.pointer("/error/message"),
-        v.pointer("/error"),
-        v.pointer("/message"),
-    ];
+    let candidates = [v.pointer("/error_description"), v.pointer("/error/message"), v.pointer("/error"), v.pointer("/message")];
     for c in candidates.into_iter().flatten() {
         if let Some(s) = c.as_str().filter(|s| !s.is_empty()) {
             return s.to_string();
@@ -146,6 +142,12 @@ mod tests {
     #[test]
     fn sha256_hex_matches_known_vector() {
         assert_eq!(sha256_hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
+    /// RFC 4231, cas 2
+    #[test]
+    fn hmac_matches_known_vector() {
+        assert_eq!(hmac_sha256_hex(b"Jefe", b"what do ya want for nothing?"), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
     }
 
     /// Même forme que celle que lit la page du site : /^(\d{2,5})-[0-9a-f]{16,128}$/

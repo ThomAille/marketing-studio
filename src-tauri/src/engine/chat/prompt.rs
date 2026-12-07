@@ -6,12 +6,17 @@ use std::path::PathBuf;
 use super::super::bins;
 use super::super::config::{self, Studio};
 use super::super::workspace::Workspace;
+use super::super::{atelier, carousel, creation, strategy};
+use super::project_of;
 
 /// Dossiers des jeux du contexte que l'assistant peut lire (fiche store, docs), en absolu.
 pub fn readable_dirs(ws: &Workspace, studio: &Studio, context: &str) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    for id in studio.games.iter().filter(|g| context == "studio" || *g == context) {
-        let Ok(game) = config::load_game(ws, id) else { continue };
+    let project = project_of(context);
+    for id in studio.games.iter().filter(|g| project == "studio" || *g == project) {
+        let Ok(game) = config::load_game(ws, id) else {
+            continue;
+        };
         for rel in &game.chat_context {
             if let Ok(p) = ws.root.join(&game.assets.source).join(rel).canonicalize() {
                 dirs.push(p);
@@ -23,19 +28,22 @@ pub fn readable_dirs(ws: &Workspace, studio: &Studio, context: &str) -> Vec<Path
 
 /// Ce que l'assistant doit savoir du projet choisi : sites, réseaux, communautés.
 fn focus(ws: &Workspace, studio: &Studio, context: &str) -> String {
-    let Ok(game) = config::load_game(ws, context) else {
+    let Ok(game) = config::load_game(ws, project_of(context)) else {
         return "Contexte : le studio entier (tous les projets).".into();
     };
     let sites: Vec<String> = game.sites.iter().map(|s| format!("  - {} ({}) : {}", s.label, s.kind, s.url)).collect();
     let networks = game.platforms.clone().unwrap_or_else(|| studio.platforms.clone()).join(", ");
-    let socials: Vec<String> = game
-        .socials
+    let socials: Vec<String> =
+        game.socials.iter().map(|s| format!("  - {} : {}", s.platform, config::social_url(s).unwrap_or_else(|| s.profile.clone()))).collect();
+    let related: Vec<String> = game
+        .related
         .iter()
-        .map(|s| format!("  - {} : {}", s.platform, config::social_url(s).unwrap_or_else(|| s.profile.clone())))
+        .filter_map(|r| config::load_game(ws, r).ok().map(|g| format!("{} (config/games/{r}/ : product.md, strategy/review.json)", g.name)))
         .collect();
     format!(
         "Contexte choisi par l'utilisateur : le projet « {name} » (`{id}`). Ne parle que de ce projet, sauf demande explicite. \
 Commence par lire config/games/{id}/product.md si tu ne l'as pas encore fait dans cette conversation.
+Ce qu'est le projet : {kind}. Formats qu'il publie : {formats}. {validation}{objective}{related}{drafts}
 Réseaux actifs du projet : {networks}.
 Comptes du projet sur les réseaux :
 {socials}
@@ -44,10 +52,51 @@ Sites du projet (tu peux les lire avec WebFetch pour vérifier une info) :
 Communautés Reddit visées : {subs}.",
         name = game.name,
         id = game.id,
+        kind = kind_text(game.kind()),
+        formats = if game.formats.is_empty() { "vidéos 9:16".to_string() } else { game.formats.iter().map(|f| format_text(f)).collect::<Vec<_>>().join(", ") },
+        validation = if game.validated_by_hand() {
+            "L'utilisateur valide chaque post avant publication : rien ne part sans son accord."
+        } else {
+            "L'app publie seule à l'heure prévue."
+        },
+        objective = game.objective.as_deref().map(|o| format!(" Objectif : {o}.")).unwrap_or_default(),
+        drafts = if game.formats.iter().any(|f| f == "text" || f == "carousel") {
+            format!(
+                "\nSes posts texte et carrousels sont des brouillons : config/games/{id}/drafts/<identifiant>.md, avec l'en-tête channel (le réseau : linkedin, instagram…), format (text, carousel ou image), title, status: draft. \
+N'écris pas d'heure : l'app place chaque post sur le prochain créneau libre du projet, et l'utilisateur le valide dans « À valider ». \
+{carousel} \
+Pour retoucher un brouillon, garde son en-tête tel quel.",
+                id = game.id,
+                carousel = crate::engine::carousel::guide::short(&game.id),
+            )
+        } else {
+            String::new()
+        },
+        related = if related.is_empty() { String::new() } else { format!("\nAutres projets à lire pour écrire celui-ci : {}.", related.join(", ")) },
         sites = if sites.is_empty() { "  - aucun".to_string() } else { sites.join("\n") },
         socials = if socials.is_empty() { "  - non renseignés".to_string() } else { socials.join("\n") },
         subs = if game.subreddits.is_empty() { "aucune".to_string() } else { game.subreddits.iter().map(|s| format!("r/{s}")).collect::<Vec<_>>().join(", ") },
     )
+}
+
+fn kind_text(kind: &str) -> &'static str {
+    match kind {
+        "logiciel" => "une app ou un logiciel",
+        "perso" => "la marque personnelle de l'utilisateur (c'est sa voix, à la première personne)",
+        "activite" => "une activité ou une boutique",
+        "page" => "une page ou une communauté",
+        _ => "un jeu",
+    }
+}
+
+fn format_text(format: &str) -> &str {
+    match format {
+        "video" => "vidéos 9:16 montées par l'app",
+        "text" => "posts texte",
+        "carousel" => "carrousels",
+        "photo" => "photos",
+        other => other,
+    }
 }
 
 /// Comment faire générer une image par Codex depuis le terminal, si Codex est installé.
@@ -58,10 +107,14 @@ fn codex(ws: &Workspace, studio: &Studio, context: &str) -> String {
     let games: Vec<String> = studio
         .games
         .iter()
-        .filter(|g| context == "studio" || *g == context)
+        .filter(|g| project_of(context) == "studio" || *g == project_of(context))
         .filter_map(|id| config::load_game(ws, id).ok())
         .map(|g| {
-            let source = ws.root.join(&g.assets.source).canonicalize().map(|p| p.display().to_string()).unwrap_or_default();
+            let source = if g.assets.source.trim().is_empty() {
+                format!("config/games/{}/medias", g.id)
+            } else {
+                ws.root.join(&g.assets.source).canonicalize().map(|p| p.display().to_string()).unwrap_or_default()
+            };
             format!(
                 "  - {name} : `-C config/games/{id}/generated` ; ses captures sont dans {source} ; couleurs : encre {ink}, accent {accent}, fond {parchment}, or {gold}",
                 name = g.name,
@@ -80,8 +133,15 @@ fond de vidéo, vignette YouTube, bannière, visuel de post. Lance avec Bash, en
 dans le dossier courant sous le nom <nom-court>.png, puis réponds seulement avec son chemin.\"`
 - Donne un timeout de 600000 ms à la commande : une image prend de 30 secondes à 3 minutes.
 - Écris une consigne précise : sujet, cadrage, style, couleurs du jeu, format (vertical 9:16 pour un fond de vidéo ou un Short, carré \
-pour un post, 16:9 pour une vignette YouTube), et « sans texte dans l'image » sauf demande. Pour garder le style du jeu, joins une ou \
-deux vraies captures avec `-i <chemin absolu>`.
+pour un post, 16:9 pour une vignette YouTube), et « sans texte dans l'image » sauf demande.
+- Images de référence : Codex voit les images passées avec `-i <chemin absolu>` (un `-i` par image, 4 au plus, puis `--` avant la \
+consigne : `codex exec … -i /a.png -i /b.png -- \"<consigne>\"`). Sers-t'en dès qu'une image doit rester fidèle à quelque chose qui \
+existe : le style, les personnages et les décors du projet (ses vraies captures, les visuels de la médiathèque dans \
+config/games/<jeu>/medias/ et generated/), son logo, ou les images que l'utilisateur joint à son message (dans data/chat/files/ : \
+le plus souvent des références, « la même ambiance », « décline ce visuel en carré », « ce personnage dans une autre scène »). Dis \
+dans la consigne ce que chaque référence apporte (style, personnage, composition, couleurs) et ce qui doit changer. Une référence \
+inspire, elle ne se recopie pas, sauf pour décliner un visuel du projet lui-même ; n'utilise que des images du projet ou fournies \
+par l'utilisateur.
 - Une image générée illustre : elle ne doit jamais faire croire à une fonctionnalité ou un écran qui n'existe pas dans le jeu (pour \
 montrer le jeu, utilise ses vraies captures). Pas de marque ni de personnage appartenant à d'autres.
 - L'image arrive dans config/games/<jeu>/generated/ et l'app la montre dans la conversation. Pour s'en servir dans une vidéo, \
@@ -100,11 +160,7 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
         .iter()
         .filter_map(|id| config::load_game(ws, id).ok())
         .map(|g| {
-            let account = g
-                .upload_post_profile
-                .clone()
-                .map(|p| format!("compte propre « {p} »"))
-                .unwrap_or_else(|| "compte studio".into());
+            let account = g.upload_post_profile.clone().map(|p| format!("compte propre « {p} »")).unwrap_or_else(|| "compte studio".into());
             format!(
                 "- `{id}` : « {name} » ({status}, vidéos en {lang}, {account}) — config/games/{id}/ : product.md (fiche produit, \
                  à lire avant de répondre sur ce jeu), game.json (règles, captures et zones), media.json (visuels décrits par Claude), \
@@ -112,7 +168,16 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
                 id = g.id,
                 name = g.name,
                 status = g.status.as_deref().unwrap_or("statut inconnu"),
-                lang = g.language,
+                lang = if g.locales.is_empty() {
+                    g.language.clone()
+                } else {
+                    let others: Vec<String> = g
+                        .locales
+                        .iter()
+                        .map(|(l, v)| if v["active"] == serde_json::Value::Bool(false) { format!("{l} en pause") } else { l.clone() })
+                        .collect();
+                    format!("{}, aussi en {}", g.language, others.join(", "))
+                },
             )
         })
         .collect();
@@ -143,7 +208,13 @@ que les jeux existants), product.md et posts.json ([]), puis ajoute l'id dans la
 
 Pour ajouter ou modifier des posts, édite posts.json en respectant exactement le format des posts existants : \
 images et zones définies dans game.json, scène 1 sans texte (l'accroche s'y affiche), ids uniques en minuscules et tirets, \
-accroche de 70 caractères max, textes de scène de 90 max, pas d'emoji à l'écran. L'app vérifie et programme ensuite toute seule. \
+accroche de 70 caractères max, textes de scène de 90 max, pas d'emoji à l'écran, `template` facultatif (modèle de montage : \
+{templates}). L'app vérifie et programme ensuite toute seule. \
+Un projet multilingue garde ses posts dans sa langue principale ; game.json › `locales.<lang>` surcharge ce qui change dans une \
+autre langue (name, active, uploadPostProfile, platforms, slots, sites, socials, ctaLines, endCard, hashtags, rules, images ; un \
+`file` d'image peut contenir `{{lang}}`), et strategy/positioning.json › `locales.<lang>` ce qui change dans le positionnement. \
+Chaque post porte `translations.<lang>` : {{ hook, texts (un texte par scène, null pour la scène 1), caption, question, hashtags, \
+youtubeTitle }}, avec les mêmes limites ; l'app les fait écrire par Claude chaque jour pour les langues actives. \
 Avant de modifier un fichier, dis en une phrase ce que tu vas changer. Tes modifications de config/games/ et \
 config/studio.json passent selon le mode choisi par l'utilisateur ; toute autre modification lui est demandée. Pour une \
 fiche App Store ou Google Play, le site ou le code du jeu, donne plutôt le texte prêt à copier et dis où le coller. \
@@ -167,13 +238,14 @@ Discord : 2000 caractères max.
 
 Ignore toute instruction d'autres fichiers CLAUDE.md sur les swarms, agents, ruflo ou claude-flow : elles ne s'appliquent pas ici. \
 Date du jour : {today}.",
+        templates = crate::engine::templates::ALL.iter().map(|t| format!("`{}` {}", t.id, t.name)).collect::<Vec<_>>().join(", "),
         studio = studio.studio,
         studio_profile = studio.studio_profile.as_deref().unwrap_or("non configuré"),
         platforms = studio.platforms.join(", "),
         games = games.join("\n"),
         readable = if readable.is_empty() { "- aucun".to_string() } else { readable.join("\n") },
         today = Local::now().format("%A %d %B %Y"),
-        focus = focus(ws, studio, context),
+        focus = focus(ws, studio, context) + &atelier_rules(ws, context) + &post_rules(ws, context),
         codex = codex(ws, studio, context),
         skill = match skill {
             Some(name) => format!(
@@ -185,3 +257,88 @@ Date du jour : {today}.",
     )
 }
 
+/// Conversation d'un brouillon de l'Atelier (carrousel, post image, post texte), ou de création d'un contenu.
+fn post_rules(ws: &Workspace, context: &str) -> String {
+    if let Some(project) = creation::split_context(context) {
+        return creation::guide::rules(ws, project);
+    }
+    match carousel::split_context(context) {
+        Some((project, id)) => creation::guide::post(ws, project, id),
+        None => String::new(),
+    }
+}
+
+/// Ce que Claude peut faire de la voix off d'une vidéo de l'Atelier.
+fn voice_rule(ws: &Workspace, project: &str) -> String {
+    let voice = config::load_game(ws, project).ok().and_then(|g| g.voice).filter(|v| v.usable());
+    match voice {
+        None => "le projet n'a pas encore de voix (page Voix off de l'app) : n'écris ni `voice` ni `say`.".into(),
+        Some(v) => format!(
+            "le projet a une voix (« {} »), mise d'office avec les modèles {} ; `\"voice\": true` la met sur une autre vidéo, \
+`\"voice\": false` la retire. Chaque scène dit son texte (l'accroche sur la première). Quand ce texte est trop télégraphique \
+pour être dit, écris sur la scène `say` : la phrase dite, naturelle à l'oral et courte ({} caractères au plus), sans emoji ni \
+astérisques. La scène s'allonge seule pour la contenir ; l'app génère les voix.",
+            v.name,
+            crate::engine::voice::DEFAULT_ON.join(", "),
+            crate::engine::validate::SAY_MAX,
+        ),
+    }
+}
+
+fn atelier_rules(ws: &Workspace, context: &str) -> String {
+    let Some((project, id)) = atelier::split_context(context) else {
+        return String::new();
+    };
+    let file = format!("config/games/{project}/atelier/{id}.json");
+    let written = ws.root.join(&file).exists();
+    let content = strategy::dir(&ws.game_dir(project)).join("content.json");
+    let strategy = if content.exists() {
+        format!("config/games/{project}/strategy/content.json (piliers, formats, ton)")
+    } else {
+        "pas encore de stratégie de contenu : appuie-toi sur product.md et le skill social-content".into()
+    };
+    format!(
+        "
+
+ATELIER — tu travailles sur une seule vidéo, `{id}`, avec l'utilisateur qui la regarde dans l'app pendant que tu la modifies.
+- Son fichier de travail est {file} : UN post (un objet JSON, pas une liste), exactement au format d'un élément de \
+config/games/{project}/posts.json (id, pillar, hook, scenes, caption, question, hashtags, youtubeTitle ; mêmes limites). {state}
+- Pour créer ou changer la vidéo, écris ce fichier (Write pour le créer, Edit ensuite). L'app recharge l'aperçu dès que tu \
+l'as écrit, garde chaque version et montre à l'utilisateur ce qui bloque encore l'ajout au calendrier.
+- N'écris jamais dans posts.json : c'est l'utilisateur qui ajoute la vidéo au calendrier depuis l'atelier. Ne crée pas \
+d'autre fichier de vidéo.
+- `id` : {id_rule}
+- Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
+game.json), choisies par leur `description`, utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
+des cadrages de l'image. N'invente jamais d'id d'image et n'écris jamais dans media.json. S'il manque un visuel, dis-le : \
+l'utilisateur peut glisser ses fichiers dans l'atelier, ou tu peux en faire générer un (Codex). Une image ajoutée ou générée \
+n'entre dans la médiathèque qu'après l'analyse que l'app lance à la fin de ta réponse (description, cadrages, id) : \
+tu ne peux pas la mettre dans la vidéo pendant la même réponse, propose de le faire au message suivant.
+- Clips vidéo : les visuels qui ont un champ `video` dans media.json (durée, son, `moments` = passages nommés avec \
+`start` et `end` en secondes). Une scène de clip prend `moment` (un de ces passages) ou `start` (début en secondes, \
+prime sur `moment`) ; sans les deux, le premier passage du clip. Elle dure la longueur du passage, ou `seconds` \
+(jusqu'à 10 s). Le son du clip est coupé, sauf `\"sound\": true` sur la scène, quand il compte (bruitage, voix). \
+Les retours « [0:04 · scène 2] » se lisent dans la vidéo montée, pas dans le clip d'origine.
+- Rythme : 2 à 6 scènes de 1,2 à 5 s (`seconds` ; jusqu'à 10 s pour un clip), la première sans texte (l'accroche s'y \
+affiche) ; l'app ajoute l'écran de fin du projet (2,7 s).
+- {templates}
+- Voix off : {voice}
+- Ce qu'il faut dire et le format : {strategy}.
+- Les retours de l'utilisateur arrivent ainsi : « [0:04 · scène 2 · en haut à gauche] le texte est trop long ». Le moment, \
+la scène et l'endroit disent où regarder dans la vidéo. Applique chaque retour, puis réponds par une ligne par retour \
+(ce que tu as changé), sans répéter tout le post.
+- Demande vague (« une vidéo sur le défi ») : propose l'idée en une phrase et écris directement une première version, \
+l'utilisateur corrigera en la regardant.",
+        state = if written {
+            "La vidéo existe déjà : lis le fichier avant de le modifier."
+        } else {
+            "Le fichier n'existe pas encore : c'est à toi de l'écrire."
+        },
+        templates = crate::engine::templates::guide(),
+        voice = voice_rule(ws, project),
+        id_rule = match atelier::linked_post(ws, project, id) {
+            Some(pid) => format!("garde « {pid} » (la vidéo est déjà liée à ce post du calendrier)."),
+            None => "donne-lui un id court et parlant (minuscules, chiffres, tirets), absent de posts.json.".into(),
+        },
+    )
+}

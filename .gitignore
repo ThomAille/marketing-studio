@@ -16,3 +16,6 @@ config/studio.json
 config/games/
 data/
 .claude/settings.local.json
+
+# Captures des jeux utilisées par la maquette : elles restent sur ce Mac
+docs/maquette/img/

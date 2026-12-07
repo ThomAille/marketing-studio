@@ -20,7 +20,8 @@ const report = (result) => console.log(`RESULT ${JSON.stringify(result)}`);
 
 let serveUrl;
 try {
-  serveUrl = await bundle({ entryPoint: path.join(root, 'src/video/index.ts'), publicDir });
+  // Lien vers data/assets plutôt qu'une copie : les clips vidéo y pèsent lourd.
+  serveUrl = await bundle({ entryPoint: path.join(root, 'src/video/index.ts'), publicDir, symlinkPublicDir: process.platform !== 'win32' });
 } catch (err) {
   for (const job of jobs) report({ id: job.id, ok: false, error: `bundle: ${err.message}` });
   process.exit(1);

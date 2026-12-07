@@ -4,13 +4,18 @@ import { icon } from './icons';
 
 /**
  * Publication sans Upload-Post : YouTube (programmé chez YouTube), TikTok (brouillon le jour J),
- * Instagram (publié par l'app à l'heure prévue) et X (publié par Claude dans Chrome).
+ * Instagram (publié par l'app à l'heure prévue), LinkedIn (posts validés, publiés par l'app à leur
+ * heure) et X (publié par Claude dans Chrome).
  */
-export type DirectNetwork = 'youtube' | 'tiktok' | 'instagram' | 'x';
-export const DIRECT: DirectNetwork[] = ['youtube', 'tiktok', 'instagram', 'x'];
+export type DirectNetwork = 'youtube' | 'tiktok' | 'instagram' | 'linkedin' | 'x';
+export const DIRECT: DirectNetwork[] = ['youtube', 'tiktok', 'instagram', 'linkedin', 'x'];
 export const isDirect = (id: string): id is DirectNetwork => (DIRECT as string[]).includes(id);
 
-const LABEL: Record<DirectNetwork, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', x: 'X' };
+const LABEL: Record<DirectNetwork, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', linkedin: 'LinkedIn', x: 'X' };
+/** Réseaux dont l'app a besoin d'une adresse de retour https (page de connexion du site). */
+const NEEDS_REDIRECT = new Set<DirectNetwork>(['instagram', 'linkedin']);
+/** LinkedIn : la connexion dure 60 jours ; l'app prévient une semaine avant. */
+const RENEW_MS = 7 * 86_400_000;
 
 /** Compte qui publie pour ce projet : le même identifiant que chez Upload-Post, sinon celui du jeu. */
 export const accountOf = (p: Pick<Project, 'id' | 'profile'>) => p.profile || p.id;
@@ -24,16 +29,9 @@ export const appReady = (h: Health | null, network: DirectNetwork) => {
   if (network === 'youtube') return h.direct.youtubeApp;
   if (network === 'tiktok') return h.direct.tiktokApp;
   if (network === 'instagram') return h.direct.instagramApp;
+  if (network === 'linkedin') return h.direct.linkedinApp;
   return true;
 };
-
-export const directMode = (network: DirectNetwork) =>
-  ({
-    youtube: 'Programmé en direct sur ta chaîne',
-    tiktok: 'Brouillon dans ta boîte TikTok le jour J',
-    instagram: 'Publié en direct à l’heure prévue (Mac allumé)',
-    x: 'Publié par Claude dans Chrome à l’heure prévue',
-  })[network];
 
 let waiting: string | null = null;
 let checking: string | null = null;
@@ -50,11 +48,24 @@ export function connectControl(h: Health | null, network: DirectNetwork, account
       network === 'instagram' && !h?.direct.cloudflared
         ? `<span class="chip warn" title="Instagram télécharge la vidéo par ce tunnel : brew install cloudflared">cloudflared manquant</span>`
         : '';
+    const left = c.expires ? Date.parse(c.expires) - Date.now() : Infinity;
+    const day = c.expires ? new Date(c.expires).toLocaleDateString('fr-FR') : '';
+    const expiry = !c.expires
+      ? ''
+      : network === 'linkedin'
+        ? left <= 0
+          ? `<span class="chip warn">connexion expirée</span>`
+          : `<span class="chip ${left < RENEW_MS ? 'warn' : ''}" title="LinkedIn limite la connexion à 60 jours. Reconnecter avant la fin ne demande qu’un clic.">jusqu’au ${day}</span>`
+        : `<span class="chip warn" title="Durée fixée par la configuration de connexion de l’app Meta : choisis « Jamais » pour ne plus avoir à reconnecter">expire le ${day}</span>`;
+    const renew =
+      network === 'linkedin' && left < RENEW_MS
+        ? `<button type="button" class="small" data-connect-direct="${ref}" ${waiting === `${network}|${account}` ? 'disabled' : ''}>${waiting === `${network}|${account}` ? 'En attente du navigateur…' : 'Reconnecter'}</button>`
+        : '';
     const test =
       network === 'x'
         ? `<button type="button" class="ghost small" data-check-x="${esc(account)}" ${checking === account ? 'disabled' : ''}>${checking === account ? 'Claude regarde…' : 'Tester'}</button>`
         : '';
-    return `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>${warn}${test}
+    return `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>${warn}${expiry}${renew}${test}
       <button type="button" class="ghost small" data-disconnect-direct="${ref}">${network === 'x' ? 'Désactiver' : 'Déconnecter'}</button>`;
   }
   if (!appReady(h, network)) return '';
@@ -86,53 +97,61 @@ const TT_STEPS = `<ol class="steps">
 const IG_STEPS = `<ol class="steps">
   <li>Passe le compte Instagram du jeu en <strong>compte professionnel</strong> (Créateur ou Entreprise) : Paramètres › Type de compte et outils. Pas besoin de page Facebook.</li>
   <li>Inscris-toi sur <a href="https://developers.facebook.com/async/registration" data-link>Meta for Developers</a>. Meta demande un compte Facebook pour cela (un compte vide suffit).</li>
-  <li><a href="https://developers.facebook.com/apps/creation/" data-link>Crée une app</a> de type <strong>Entreprise</strong>, ajoute le produit <strong>Instagram</strong> › <em>API setup with Instagram login</em>.</li>
-  <li>Dans <em>Set up Instagram business login › Business login settings</em>, adresse de retour (OAuth redirect URI) : l’adresse https où tu héberges la page <code>site/connexion/index.html</code> du dépôt (ton site, GitHub Pages, Netlify…), par exemple <code>https://ton-site.fr/connexion/</code>. Désautorisation et suppression des données : ta politique de confidentialité.</li>
-  <li>Dans <em>Generate access tokens</em>, ajoute le compte Instagram du jeu (rôle Instagram Tester), puis accepte l’invitation dans Instagram : Paramètres › Apps et sites web. Pas de revue Meta : l’accès standard suffit pour tes propres comptes.</li>
-  <li>Colle l’<em>Instagram app ID</em>, l’<em>Instagram app secret</em> et la même adresse de retour ci-dessous.</li>
+  <li><a href="https://developers.facebook.com/apps/creation/" data-link>Crée une app</a> avec le cas d’usage <strong>Gérer les messages et le contenu sur Instagram</strong>, rattachée à un <strong>portefeuille business</strong> : sans lui, Meta n’affiche pas la connexion unifiée.</li>
+  <li>Dans <em>API setup with Unified login</em>, crée une <strong>configuration de connexion</strong> : jeton <em>System-user access token</em>, expiration <strong>Jamais</strong>, autorisations <code>instagram_basic</code>, <code>instagram_content_publish</code>, <code>instagram_manage_comments</code> et <code>instagram_manage_insights</code> (vues et partages de chaque Reel ; les autres ne servent pas). Note son <em>Configuration ID</em>.</li>
+  <li>Dans <em>Facebook Login for Business › Paramètres</em>, URI de redirection OAuth valide : l’adresse https où tu héberges la page <code>site/connexion/index.html</code> du dépôt (ton site, GitHub Pages, Netlify…), par exemple <code>https://ton-site.fr/connexion/</code>.</li>
+  <li>Dans <em>Rôles de l’app</em>, ajoute le compte Instagram du jeu comme <strong>Instagram Tester</strong>, puis accepte l’invitation sur instagram.com : Paramètres › Apps et sites web › Invitations de testeur. Pas de revue Meta : l’accès standard suffit pour tes propres comptes.</li>
+  <li>Colle ci-dessous l’<em>ID de l’app</em> et sa <em>clé secrète</em> (Paramètres de l’app › Général), le <em>Configuration ID</em> et la même adresse de retour.</li>
   <li>Installe <code>cloudflared</code> dans le Terminal : <code>brew install cloudflared</code>. Instagram télécharge la vidéo depuis ton Mac par ce tunnel, le temps de l’envoi.</li>
 </ol>`;
 
 const X_STEPS = `<ol class="steps">
   <li>Installe l’extension <a href="https://claude.ai/chrome" data-link>Claude in Chrome</a> et connecte-la au même compte Claude que Claude Code.</li>
-  <li>Dans Chrome, connecte-toi à X avec le compte du jeu (ou ajoute-le au sélecteur de comptes de X).</li>
+  <li>Dans le navigateur où l’extension est installée, connecte-toi à X avec le compte du projet (ou ajoute-le au sélecteur de comptes de X).</li>
   <li>Dans les réglages de l’extension, autorise <code>x.com</code> : à l’heure du post, personne ne sera là pour cliquer « Autoriser ».</li>
   <li>Active ci-dessous avec l’@ du compte, puis <strong>Tester</strong> : Claude ouvre X et dit quel compte il voit, sans rien publier.</li>
 </ol>
 <p class="hint warn-text">X interdit d’automatiser son site en dehors de son API payante : le compte peut être limité ou suspendu. Un post par jour à heure fixe reste discret, sans que le risque soit nul.</p>`;
 
-const STEPS: Record<DirectNetwork, string> = { youtube: YT_STEPS, tiktok: TT_STEPS, instagram: IG_STEPS, x: X_STEPS };
+const LI_STEPS = `<ol class="steps">
+  <li>Sur <a href="https://www.linkedin.com/developers/apps/new" data-link>LinkedIn Developers</a>, crée une app (« Marketing Studio »). LinkedIn demande de la rattacher à une page LinkedIn : celle de ton studio convient. Politique de confidentialité : la page de <strong>ton</strong> site.</li>
+  <li>Onglet <em>Products</em> : ajoute <strong>Share on LinkedIn</strong> (publier en ton nom) et <strong>Sign In with LinkedIn using OpenID Connect</strong> (savoir qui publie). Les deux sont en libre-service.</li>
+  <li>Onglet <em>Auth</em>, <em>Authorized redirect URLs for your app</em> : l’adresse https où tu héberges la page <code>site/connexion/index.html</code> du dépôt, la même que pour Instagram (par exemple <code>https://ton-site.fr/connexion/</code>). LinkedIn exige le https et l’adresse exacte.</li>
+  <li>Colle ci-dessous le <em>Client ID</em> et le <em>Primary Client Secret</em> (onglet Auth), et l’adresse de retour si elle diffère de celle d’Instagram.</li>
+  <li>Clique <strong>Connecter LinkedIn</strong> sur la ligne du compte. La connexion dure 60 jours : l’app te prévient une semaine avant, et reconnecter ne demande qu’un clic.</li>
+</ol>
+<p class="hint">L’app publie au moment du créneau, une fois le post validé : LinkedIn ne programme pas les posts lui-même. Un carrousel part comme un document PDF, une page par diapositive.</p>`;
 
-type CardText = { title: string; about: string; id: string; secret: string; idName: string; secretName: string };
+const STEPS: Record<DirectNetwork, string> = { youtube: YT_STEPS, tiktok: TT_STEPS, instagram: IG_STEPS, linkedin: LI_STEPS, x: X_STEPS };
+
+type CardText = { id: string; secret: string; idName: string; secretName: string };
 
 const CARD: Record<DirectNetwork, CardText> = {
   youtube: {
-    title: 'YouTube · Shorts programmés',
-    about: 'L’app envoie chaque Short sur ta chaîne, en privé, et YouTube le publie tout seul à l’heure prévue.',
     id: 'ID client (…apps.googleusercontent.com)',
     secret: 'Code secret du client',
     idName: 'ID client',
     secretName: 'Code secret',
   },
   tiktok: {
-    title: 'TikTok · brouillon chaque jour',
-    about: 'Le jour prévu, la vidéo arrive dans ta boîte de réception TikTok. Tu la publies depuis l’app TikTok en collant le texte (bouton « Copier » dans le Planning).',
     id: 'Client key',
     secret: 'Client secret',
     idName: 'Client key',
     secretName: 'Client secret',
   },
   instagram: {
-    title: 'Instagram · Reels à l’heure',
-    about: 'À l’heure prévue, l’app publie le Reel avec sa légende. L’API ne programme pas : il faut que le Mac soit allumé (un créneau manqué de plus de 6 h n’est pas rattrapé).',
-    id: 'Instagram app ID',
-    secret: 'Instagram app secret',
-    idName: 'App ID',
-    secretName: 'App secret',
+    id: 'ID de l’app Meta',
+    secret: 'Clé secrète de l’app Meta',
+    idName: 'ID de l’app',
+    secretName: 'Clé secrète',
+  },
+  linkedin: {
+    id: 'Client ID',
+    secret: 'Primary Client Secret',
+    idName: 'Client ID',
+    secretName: 'Client Secret',
   },
   x: {
-    title: 'X · publié par Claude dans Chrome',
-    about: 'Sans l’API payante : à l’heure prévue, Claude ouvre X dans ton Chrome, joint la vidéo, colle le texte et publie. Il faut le Mac allumé, Chrome ouvert et connecté à X.',
     id: '',
     secret: '',
     idName: '',
@@ -140,13 +159,15 @@ const CARD: Record<DirectNetwork, CardText> = {
   },
 };
 
-const savedApp = (h: Health | null, network: DirectNetwork) => h?.direct.apps?.[network] ?? { id: null, secret: false, redirect: null };
+const savedApp = (h: Health | null, network: DirectNetwork) => h?.direct.apps?.[network] ?? { id: null, secret: false, redirect: null, config: null };
 
 /** Message après « Enregistrer » : l'app est prête, ou ce qui manque encore. */
 export function savedMessage(h: Health | null, network: DirectNetwork) {
   const a = savedApp(h, network);
   const c = CARD[network];
-  const missing = [!a.id && c.idName, !a.secret && c.secretName, network === 'instagram' && !a.redirect && 'adresse de retour'].filter(Boolean);
+  const ig = network === 'instagram';
+  const back = NEEDS_REDIRECT.has(network);
+  const missing = [!a.id && c.idName, !a.secret && c.secretName, ig && !a.config && 'Configuration ID', back && !a.redirect && 'adresse de retour'].filter(Boolean);
   if (!missing.length) return `App ${LABEL[network]} configurée : connecte maintenant les comptes`;
   return `Enregistré. Il manque encore : ${missing.join(', ')}`;
 }
@@ -156,73 +177,185 @@ function appForm(h: Health, network: DirectNetwork) {
   const c = CARD[network];
   const a = savedApp(h, network);
   const ig = network === 'instagram';
-  const ready = !!(a.id && a.secret && (!ig || a.redirect));
-  const chip = (name: string, ok: boolean, hint?: string | null) =>
-    ok
-      ? `<span class="chip ok">${icon('check', 12)} ${name} enregistré${hint ? ` · <code>${esc(hint)}</code>` : ''}</span>`
-      : `<span class="chip warn">${name} manquant</span>`;
-  const redirectChip = ig ? chip('Adresse de retour', !!a.redirect, a.redirect) : '';
-  const saved = a.id || a.secret || a.redirect ? `<div class="app-saved">${chip(c.idName, !!a.id, a.id)}${chip(c.secretName, a.secret)}${redirectChip}</div>` : '';
-  const form = `<form class="inline" data-settings="direct-app" data-network="${network}">
-      <input name="id" autocomplete="off" spellcheck="false" placeholder="${a.id ? 'Déjà enregistré' : c.id}" />
-      <input name="secret" type="password" autocomplete="off" placeholder="${a.secret ? 'Déjà enregistré' : c.secret}" />
-      ${ig ? `<input name="redirect" type="url" autocomplete="off" spellcheck="false" placeholder="${a.redirect ? 'Déjà enregistrée' : 'Adresse de retour https://ton-site.fr/connexion/'}" />` : ''}
+  const back = NEEDS_REDIRECT.has(network);
+  const ready = !!(a.id && a.secret && (!back || a.redirect) && (!ig || a.config));
+  const chip = (name: string, ok: boolean, hint?: string | null, fem = false) => {
+    const e = fem ? 'e' : '';
+    return ok
+      ? `<span class="chip ok" ${hint ? `title="${esc(hint)}"` : ''}>${icon('check', 12)} ${name} enregistré${e}${hint ? ` · <code>${esc(hint)}</code>` : ''}</span>`
+      : `<span class="chip warn">${name} manquant${e}</span>`;
+  };
+  const igChips = `${ig ? chip('Configuration ID', !!a.config, a.config) : ''}${back ? chip('Adresse de retour', !!a.redirect, a.redirect, true) : ''}`;
+  const saved =
+    a.id || a.secret || a.redirect || a.config ? `<div class="app-saved">${chip(c.idName, !!a.id, a.id)}${chip(c.secretName, a.secret, null, ig)}${igChips}</div>` : '';
+  const form = `<form class="inline${back ? ' app-grid' : ''}" data-settings="direct-app" data-network="${network}">
+      <input name="id" autocomplete="off" spellcheck="false" placeholder="${a.id ? `${c.id} · enregistré` : c.id}" />
+      <input name="secret" type="password" autocomplete="off" placeholder="${a.secret ? `${c.secret} · enregistré${ig ? 'e' : ''}` : c.secret}" />
+      ${ig ? `<input name="config" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="${a.config ? 'Configuration ID · enregistré' : 'Configuration ID'}" />` : ''}
+      ${back ? `<input name="redirect" type="url" autocomplete="off" spellcheck="false" placeholder="${a.redirect ? 'Adresse de retour · enregistrée' : 'Adresse de retour https://ton-site.fr/connexion/'}" />` : ''}
       <button class="small">${ready ? 'Remplacer' : 'Enregistrer'}</button>
     </form>`;
   return ready
-    ? `${saved}<details data-open-key="${network}-replace"><summary>Remplacer les identifiants</summary>${form}</details>`
+    ? `${saved}<details data-open-key="${network}-replace"><summary>Remplacer les identifiants</summary><p class="hint">Ne remplis que ce qui change : un champ laissé vide garde la valeur enregistrée.</p>${form}</details>`
     : `${saved}${form}`;
-}
-
-type AccountUse = { account: string; users: string[] };
-
-/** Comptes qui publient : un par jeu ayant le sien, le compte studio pour les autres et les coulisses. */
-export function accountUses(projects: Project[], studioProfile: string | null, coulisses: boolean): AccountUse[] {
-  const out: AccountUse[] = [];
-  const add = (account: string, user: string) => {
-    const found = out.find((a) => a.account === account);
-    if (found) found.users.push(user);
-    else out.push({ account, users: [user] });
-  };
-  for (const p of projects.filter((x) => x.active)) add(accountOf(p), p.name);
-  if (coulisses && studioProfile) add(studioProfile, 'coulisses');
-  return out;
 }
 
 /** L'@ X déclaré dans les réseaux du premier projet qui publie avec ce compte. */
 const xHandleFor = (projects: Project[], account: string) =>
   projects.find((p) => accountOf(p) === account)?.socials.find((s) => s.platform === 'x')?.profile;
 
-/** Bloc des Réglages pour un réseau : mise en place, identifiants de l'app, comptes connectés. */
-export function directCard(network: DirectNetwork, h: Health, uses: AccountUse[], projects: Project[] = []) {
+/** Un compte qui publie sur un réseau, et les projets (ou les coulisses) qui le font publier. */
+export type NetworkUse = { account: string; users: { name: string; color: string }[] };
+
+/**
+ * Comptes qui publient sur ce réseau : chaque langue active d'un projet actif qui a ce réseau, puis
+ * les coulisses (compte choisi pour les posts « coulisses »), puis les connexions qu'aucun projet n'utilise.
+ */
+export function networkUses(
+  network: DirectNetwork,
+  h: Health,
+  projects: Project[],
+  coulisses: string | null,
+): NetworkUse[] {
+  const out: NetworkUse[] = [];
+  const add = (account: string, user: { name: string; color: string } | null) => {
+    let row = out.find((a) => a.account === account);
+    if (!row) out.push((row = { account, users: [] }));
+    if (user && !row.users.some((u) => u.name === user.name)) row.users.push(user);
+  };
+  // Les posts LinkedIn se valident un par un : un projet en pause peut déjà relier son compte.
+  const posts = network === 'linkedin';
+  for (const p of projects.filter((x) => x.active || posts)) {
+    // Un projet en pause n'a pas de langue active : on prend sa langue principale.
+    const langs = p.languages.length ? (p.active ? p.languages.filter((l) => l.active) : p.languages.slice(0, 1)) : [null];
+    for (const l of langs) {
+      const nets = l?.platforms.length ? l.platforms : p.platforms;
+      if (!nets.includes(network)) continue;
+      const many = p.languages.filter((x) => x.active).length > 1;
+      const name = many && l ? `${p.name} (${l.lang.toUpperCase()})` : p.name;
+      add(l?.account || accountOf(p), { name: p.active ? name : `${name} · en pause`, color: p.color });
+    }
+  }
+  // Les coulisses sont des vidéos : pas sur LinkedIn.
+  if (coulisses && out.length && !posts) add(coulisses, { name: 'coulisses', color: '#868b98' });
+  for (const account of Object.keys(h.direct.connections[network] ?? {})) add(account, null);
+  return out;
+}
+
+type Mode = { id: string; label: string; locked?: string };
+
+/** Ce que l'app sait faire sur chaque réseau. Le mode vaut pour tous les comptes du réseau. */
+const MODES: Record<DirectNetwork, Mode[]> = {
+  youtube: [{ id: 'auto', label: 'Publie seule' }, { id: 'draft', label: 'Brouillon' }],
+  instagram: [{ id: 'auto', label: 'Publie seule' }, { id: 'draft', label: 'Brouillon' }],
+  linkedin: [{ id: 'auto', label: 'Publie seule' }],
+  tiktok: [{ id: 'auto', label: 'Publie seule', locked: 'Possible quand TikTok aura audité ton app' }, { id: 'draft', label: 'Brouillon' }],
+  x: [{ id: 'browser', label: 'Navigateur' }],
+};
+
+const MODE_NOTE: Record<DirectNetwork, Record<string, string>> = {
+  youtube: {
+    auto: 'Envoyé en privé sur la chaîne, public tout seul à l’heure du créneau.',
+    draft: 'Vidéo privée déjà titrée : tu la rends publique dans YouTube Studio.',
+  },
+  instagram: {
+    auto: 'Publié par l’app à l’heure du créneau : le Mac doit être allumé (un créneau manqué de plus de 6 h n’est pas rattrapé).',
+    draft: 'Le jour J, la vidéo arrive dans Photos (album « Marketing Studio ») : tu publies depuis Instagram, avec une musique si tu veux.',
+  },
+  tiktok: { draft: 'Le matin du jour J, le brouillon arrive dans ta boîte de réception TikTok : tu le publies depuis l’app.' },
+  linkedin: { auto: 'Publié par l’app à l’heure du créneau, une fois le post validé : le Mac doit être allumé (un créneau manqué de plus de 6 h n’est pas rattrapé).' },
+  x: { browser: 'Publié par Claude dans ton navigateur à l’heure prévue (Mac allumé, extension Claude in Chrome).' },
+};
+
+const ROUTE: Record<DirectNetwork, string> = {
+  youtube: 'API YouTube Data · ton client OAuth de bureau',
+  tiktok: 'Content Posting API · brouillons',
+  instagram: 'API Instagram · compte professionnel',
+  linkedin: 'API LinkedIn · posts et carrousels PDF',
+  x: 'Claude dans ton navigateur · sans l’API de X',
+};
+
+const KEY: Record<DirectNetwork, string> = { youtube: 'YT', tiktok: 'TT', instagram: 'IG', linkedin: 'IN', x: 'X' };
+
+/** Mode en vigueur pour un réseau (`publishModes` des réglages ; TikTok et X n'en ont qu'un). */
+export const modeOf = (network: DirectNetwork, publishModes: Record<string, string>) =>
+  network === 'tiktok' ? 'draft' : network === 'x' ? 'browser' : network === 'linkedin' ? 'auto' : (publishModes[network] ?? 'auto');
+
+/** Ce qui arrive aux posts d'un compte pas encore connecté. */
+const notLinked = (network: DirectNetwork, uploadPost: boolean) =>
+  network === 'instagram'
+    ? 'Pas connecté : ses Reels sont à publier toi-même, l’app prépare la vidéo et la légende.'
+    : network === 'linkedin'
+      ? 'Pas connecté : les posts validés sont à coller toi-même sur LinkedIn.'
+      : network === 'x'
+        ? 'Pas activé : rien ne part sur X pour ce compte.'
+        : uploadPost
+          ? 'Pas connecté : ses vidéos passent par Upload-Post, s’il a ce réseau.'
+          : 'Pas connecté : ses vidéos ne partent pas sur ce réseau.';
+
+export type NetworkState = { connected: number; missing: number };
+
+/** Comptes connectés et à connecter d'un réseau (les connexions inutilisées ne comptent pas). */
+export function networkState(network: DirectNetwork, h: Health, uses: NetworkUse[]): NetworkState {
+  const used = uses.filter((u) => u.users.length);
+  const connected = used.filter((u) => connectionOf(h, network, u.account)).length;
+  return { connected, missing: used.length - connected };
+}
+
+/** Carte d'un réseau dans Réglages › Réseaux et comptes : mode, comptes, mise en place. */
+export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[], publishModes: Record<string, string>, projects: Project[] = []) {
   const ready = appReady(h, network);
-  const c = CARD[network];
-  const rows = ready
-    ? uses
-        .map(
-          (u) => `<div class="direct-row">
-            <div><strong>${esc(u.users.join(', '))}</strong> <code>${esc(u.account)}</code></div>
-            <div class="direct-ctl">${connectControl(h, network, u.account, network === 'x' ? xHandleFor(projects, u.account) : undefined)}</div>
-          </div>`,
-        )
-        .join('')
-    : '';
-  const connected = Object.keys(h.direct.connections[network] ?? {}).length > 0;
+  const { connected, missing } = networkState(network, h, uses);
+  const used = uses.some((u) => u.users.length);
   const app = savedApp(h, network);
-  const partial = network !== 'x' && !ready && !!(app.id || app.secret || app.redirect);
-  const chip = network === 'x' ? (connected ? 'activé' : 'à activer') : ready ? 'app configurée' : partial ? 'à compléter' : 'à configurer';
-  const done = network === 'x' ? connected : ready;
+  // LinkedIn reprend l'adresse de retour d'Instagram : elle seule ne veut pas dire que l'app est commencée.
+  const partial = network !== 'x' && !ready && !!(app.id || app.secret || (network === 'instagram' && (app.redirect || app.config)));
+  const [state, tone] = !ready
+    ? [partial ? 'App à compléter' : 'App à configurer', 'warn']
+    : !used
+      ? ['Aucun projet', 'off']
+      : missing
+        ? [missing > 1 ? `${missing} à connecter` : 'À connecter', 'warn']
+        : [network === 'x' ? 'Activé' : 'Connecté', 'ok'];
+  const mode = modeOf(network, publishModes);
+  const modes = MODES[network]
+    .map(
+      (m) =>
+        `<button type="button" class="seg ${m.id === mode ? 'on' : ''}" ${m.locked ? `disabled title="${esc(m.locked)}"` : `data-mode="${network}|${m.id}"`} aria-pressed="${m.id === mode}">${esc(m.label)}</button>`,
+    )
+    .join('');
+  const rows = uses
+    .map((u) => {
+      const c = connectionOf(h, network, u.account);
+      const control = connectControl(h, network, u.account, network === 'x' ? xHandleFor(projects, u.account) : undefined);
+      const who = u.users.length ? u.users.map((x) => esc(x.name)).join(' · ') : 'aucun projet ne publie avec ce compte';
+      const note = c || !u.users.length ? '' : `<span class="acct-note">${ready ? notLinked(network, h.apiKey) : 'Configure d’abord l’app du réseau, en bas de la carte.'}</span>`;
+      return `<div class="acct ${u.users.length ? '' : 'unused'}">
+        <span class="acct-dots">${(u.users.length ? u.users : [{ color: '#4a4e5b' }]).map((x) => `<i style="background:${esc(x.color)}"></i>`).join('')}</span>
+        <span class="acct-text"><span class="acct-name">${esc(u.account)}</span><span class="acct-who">${who}</span>${note}</span>
+        <span class="acct-ctl">${control}</span>
+      </div>`;
+    })
+    .join('');
+  const setupOpen = !ready || (network === 'x' && !connected && used);
   return `
-  <div class="card direct">
-    <div class="direct-head">
-      <h3>${c.title}</h3>
-      <span class="chip ${done ? 'ok' : partial ? 'warn' : ''}">${done ? `${icon('check', 12)} ` : ''}${chip}</span>
+  <section class="net-card" aria-label="${LABEL[network]}">
+    <div class="net-head">
+      <span class="net-key">${KEY[network]}</span>
+      <span class="net-title"><strong>${LABEL[network]}</strong><span>${ROUTE[network]}</span></span>
+      <span class="net-state ${tone}"><i></i>${state}</span>
     </div>
-    <p class="hint">${c.about}</p>
-    <details data-open-key="${network}-steps" ${ready && (network !== 'x' || connected) ? '' : 'open'}><summary>Mise en place (une fois, une dizaine de minutes)</summary>${STEPS[network]}</details>
-    ${network === 'x' ? '' : appForm(h, network)}
-    ${rows ? `<div class="direct-accounts">${rows}</div>` : ''}
-  </div>`;
+    <div class="net-mode">
+      <div class="segs" role="group" aria-label="Mode de publication ${LABEL[network]}">${modes}</div>
+      <span>${MODE_NOTE[network][mode] ?? ''}</span>
+    </div>
+    ${rows ? `<div class="accts">${rows}</div>` : `<p class="muted net-empty">Aucun projet ne publie sur ${LABEL[network]} : ajoute-le dans les réglages d’un projet.</p>`}
+    <details class="net-setup" data-open-key="${network}-steps" ${setupOpen ? 'open' : ''}>
+      <summary>${ready ? (network === 'x' ? 'Mise en place dans le navigateur' : 'Identifiants de l’app et mise en place') : 'Mise en place (une fois, une dizaine de minutes)'}</summary>
+      ${STEPS[network]}
+      ${network === 'x' ? '' : `<div class="net-app">${appForm(h, network)}</div>`}
+    </details>
+  </section>`;
 }
 
 /** Boutons « Connecter », « Déconnecter » et « Tester », où qu'ils soient dans l'app. */
@@ -235,7 +368,7 @@ export function initDirect(notify: (msg: string, kind?: 'info' | 'error') => voi
       const account = check.dataset.checkX!;
       checking = account;
       rerender();
-      notify('Claude ouvre X dans Chrome pour voir quel compte est connecté (sans rien publier)…');
+      notify('Claude ouvre X dans ton navigateur pour voir quel compte est connecté (sans rien publier)…');
       try {
         notify(await api.checkX(account));
       } catch (e) {

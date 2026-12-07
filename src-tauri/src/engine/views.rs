@@ -10,11 +10,13 @@ use super::assets::{self, Manifest};
 use super::bins;
 use super::captions::{self, Captions};
 use super::config::{self, Game, Post};
+use super::connections::{self, DirectStatus};
+use super::music::{self, MusicFile, Pick};
 use super::pipeline::{load_ctx, Ctx};
 use super::plan::{build_plan, PlanStatus};
 use super::schedule;
-use super::connections::{self, DirectStatus};
-use super::state::{self, key, Direct, PlatformResult, RunSummary, State, Status};
+use super::state::{self, key, Direct, DirectState, PlatformResult, RunSummary, State, Status};
+use super::stats::{self, Counts, StatsFile};
 use super::time::{local_date, parse_hhmm, start_of_local_day};
 use super::workspace::Workspace;
 
@@ -30,6 +32,11 @@ pub struct SceneView {
 pub struct ItemView {
     pub key: String,
     pub game_id: String,
+    /// Unité (jeu, langue) à donner aux actions : `jeu` ou `jeu@lang`.
+    pub unit: String,
+    pub language: String,
+    /// Langue du post quand ce n'est pas la langue principale du projet.
+    pub locale: Option<String>,
     pub game_name: String,
     pub game_color: String,
     pub post_id: String,
@@ -50,6 +57,10 @@ pub struct ItemView {
     pub results: BTreeMap<String, PlatformResult>,
     /// YouTube et TikTok publiés en direct : où ils en sont.
     pub direct: BTreeMap<String, Direct>,
+    /// Derniers chiffres relevés, réseau par réseau (stats.rs).
+    pub stats: BTreeMap<String, Counts>,
+    /// Son tendance TikTok proposé (music.rs).
+    pub music: Option<Pick>,
     pub error: Option<String>,
     pub scenes: Vec<SceneView>,
     pub generated: bool,
@@ -70,12 +81,17 @@ pub struct Overview {
     pub week_start: String,
     pub days: Vec<DayView>,
     pub skipped: Vec<ItemView>,
+    /// Posts qui ont un brouillon à publier soi-même (Planning › À publier aujourd'hui), du jour de
+    /// leur créneau jusqu'à deux jours après.
+    pub to_publish: Vec<ItemView>,
 }
 
 struct ViewCtx<'a> {
     ws: &'a Workspace,
     ctx: &'a Ctx,
     state: &'a State,
+    stats: StatsFile,
+    music: MusicFile,
     manifests: HashMap<String, Manifest>,
     daily_time: Option<NaiveTime>,
 }
@@ -95,14 +111,15 @@ fn next_daily_run(tz: Tz, time: NaiveTime, after: DateTime<Utc>) -> DateTime<Utc
 }
 
 impl ViewCtx<'_> {
-    fn asset_path(&self, game_id: &str, image: &str) -> Option<String> {
-        let entry = self.manifests.get(game_id)?.get(image)?;
+    fn asset_path(&self, unit: &str, image: &str) -> Option<String> {
+        let entry = self.manifests.get(unit)?.get(image)?;
         Some(self.ws.assets().join(&entry.path).to_string_lossy().into_owned())
     }
 
     fn item(&self, game: &Game, post: &Post, slot: Option<DateTime<Utc>>, status: &str) -> ItemView {
         let tz = self.ctx.tz;
-        let k = key(&game.id, &post.id);
+        let unit = game.unit();
+        let k = key(&unit, &post.id);
         let entry = self.state.posts.get(&k);
         let data_file = |rel: &str| {
             let p = self.ws.data().join(rel);
@@ -120,6 +137,9 @@ impl ViewCtx<'_> {
         ItemView {
             key: k.clone(),
             game_id: game.id.clone(),
+            unit: unit.clone(),
+            language: game.language.clone(),
+            locale: game.locale.clone(),
             game_name: game.name.clone(),
             game_color: game.color.clone().unwrap_or_else(|| game.brand.gold.clone()),
             post_id: post.id.clone(),
@@ -130,19 +150,17 @@ impl ViewCtx<'_> {
             local_date: slot.map(|s| local_date(tz, s).to_string()),
             local_time: slot.map(|s| s.with_timezone(&tz).format("%H:%M").to_string()),
             sends_at,
-            thumb: post.scenes.first().and_then(|s| self.asset_path(&game.id, &s.image)),
+            thumb: post.scenes.first().and_then(|s| self.asset_path(&unit, &s.image)),
             poster: render.and_then(|r| data_file(&r.poster)),
             video: render.and_then(|r| data_file(&r.video)),
             captions: captions::build(game, post),
             platforms: entry.map(|e| e.platforms.clone()).unwrap_or_default(),
             results: entry.map(|e| e.results.clone()).unwrap_or_default(),
             direct: entry.map(|e| e.direct.clone()).unwrap_or_default(),
+            stats: stats::latest(&self.stats, &k),
+            music: self.music.picks.get(&k).cloned(),
             error: entry.and_then(|e| e.last_error.clone()),
-            scenes: post
-                .scenes
-                .iter()
-                .map(|s| SceneView { image: self.asset_path(&game.id, &s.image), text: s.text.clone() })
-                .collect(),
+            scenes: post.scenes.iter().map(|s| SceneView { image: self.asset_path(&unit, &s.image), text: s.text.clone() }).collect(),
             generated: post.source.as_deref() == Some("generated"),
         }
     }
@@ -163,9 +181,7 @@ pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
     let st = state::load(ws)?;
     let tz = ctx.tz;
     let now = Utc::now();
-    let monday = start
-        .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
-        .unwrap_or_else(|| local_date(tz, now));
+    let monday = start.and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()).unwrap_or_else(|| local_date(tz, now));
     let start = start_of_local_day(tz, monday);
     let end = start_of_local_day(tz, monday + Days::new(7));
     let plan = build_plan(tz, &ctx.games, &st, now, end.max(now))?;
@@ -173,15 +189,17 @@ pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
         ws,
         ctx: &ctx,
         state: &st,
-        manifests: ctx.games.iter().map(|(g, _)| (g.id.clone(), assets::read_manifest(ws, &g.id))).collect(),
+        stats: stats::load(ws),
+        music: music::load(ws),
+        manifests: ctx.games.iter().map(|(g, _)| (g.unit(), assets::read_manifest(ws, &g.unit()))).collect(),
         daily_time: parse_hhmm(&ctx.studio.daily_run_time).ok(),
     };
 
-    let mut days: Vec<DayView> = (0..7)
-        .map(|i| DayView { date: (monday + Days::new(i)).to_string(), items: Vec::new() })
-        .collect();
+    let mut days: Vec<DayView> = (0..7).map(|i| DayView { date: (monday + Days::new(i)).to_string(), items: Vec::new() }).collect();
     for item in plan.items.iter().filter(|i| i.slot >= start && i.slot < end) {
-        let Some((game, post)) = ctx.find(&item.game_id, &item.post_id) else { continue };
+        let Some((game, post)) = ctx.find(&item.unit, &item.post_id) else {
+            continue;
+        };
         let date = local_date(tz, item.slot).to_string();
         if let Some(day) = days.iter_mut().find(|d| d.date == date) {
             day.items.push(view.item(game, post, Some(item.slot), status_name(item.status)));
@@ -191,7 +209,7 @@ pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
         .games
         .iter()
         .flat_map(|(game, posts)| posts.iter().map(move |p| (game, p)))
-        .filter(|(g, p)| st.posts.get(&key(&g.id, &p.id)).is_some_and(|e| e.status == Some(Status::Skipped)))
+        .filter(|(g, p)| st.posts.get(&key(&g.unit(), &p.id)).is_some_and(|e| e.status == Some(Status::Skipped)))
         .map(|(g, p)| view.item(g, p, None, "skipped"))
         .collect();
     Ok(Overview {
@@ -200,7 +218,38 @@ pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
         week_start: monday.to_string(),
         days,
         skipped,
+        to_publish: to_publish(&view, now),
     })
+}
+
+/// Brouillons à publier soi-même, quelle que soit la semaine affichée : créneau d'aujourd'hui ou
+/// des deux jours d'avant. L'interface garde ceux dont le créneau date de moins de 48 heures.
+fn to_publish(view: &ViewCtx, now: DateTime<Utc>) -> Vec<ItemView> {
+    let tz = view.ctx.tz;
+    let today = local_date(tz, now);
+    let from = start_of_local_day(tz, today) - Duration::days(2);
+    let until = start_of_local_day(tz, today + Days::new(1));
+    let mut list: Vec<(DateTime<Utc>, ItemView)> = Vec::new();
+    for (k, e) in &view.state.posts {
+        let Some(slot) = e.slot.filter(|t| *t >= from && *t < until) else {
+            continue;
+        };
+        let status = match e.status {
+            Some(Status::Scheduled) => "scheduled",
+            Some(Status::Published) => "published",
+            Some(Status::Failed) => "failed",
+            _ => continue,
+        };
+        let todo = e.direct.iter().any(|(net, d)| (d.manual || net == "tiktok") && matches!(d.state, DirectState::Waiting | DirectState::Draft));
+        let Some((game, post)) = k.split_once('/').and_then(|(unit, id)| view.ctx.find(unit, id)) else {
+            continue;
+        };
+        if todo {
+            list.push((slot, view.item(game, post, Some(slot), status)));
+        }
+    }
+    list.sort_by_key(|a| a.0);
+    list.into_iter().map(|(_, i)| i).collect()
 }
 
 #[derive(Serialize)]
@@ -230,6 +279,8 @@ pub struct Health {
     pub music_dir: String,
     pub node: Option<String>,
     pub claude: Option<String>,
+    /// CLI Codex : elle dessine les images (diapositives des carrousels, assistant).
+    pub codex: Option<String>,
     pub platforms: Vec<String>,
     pub runway: Vec<GameRunway>,
     pub last_run: Option<RunSummary>,
@@ -247,27 +298,22 @@ pub fn health(ws: &Workspace) -> Result<Health> {
     let runway = ctx
         .games
         .iter()
+        // Les langues en pause n'ont pas de réserve à surveiller, les projets sans vidéo non plus
+        // (leur réserve, ce sont leurs brouillons).
+        .filter(|(game, _)| (game.active || game.locale.is_none()) && game.makes_videos())
         .map(|(game, _)| {
-            let planned: Vec<_> = far
-                .items
-                .iter()
-                .filter(|i| i.game_id == game.id && i.status == PlanStatus::Planned)
-                .collect();
+            let unit = game.unit();
+            let planned: Vec<_> = far.items.iter().filter(|i| i.unit == unit && i.status == PlanStatus::Planned).collect();
             GameRunway {
-                game_id: game.id.clone(),
-                game_name: game.name.clone(),
-                profile: game
-                    .upload_post_profile
-                    .clone()
-                    .or_else(|| ctx.studio.studio_profile.clone())
-                    .unwrap_or_default(),
+                game_id: unit.clone(),
+                game_name: match &game.locale {
+                    Some(l) => format!("{} ({l})", game.name),
+                    None => game.name.clone(),
+                },
+                profile: game.upload_post_profile.clone().or_else(|| ctx.studio.studio_profile.clone()).unwrap_or_default(),
                 queued: planned.len(),
                 until: planned.last().map(|i| local_date(ctx.tz, i.slot).to_string()),
-                empty_soon: far
-                    .empty_slots
-                    .iter()
-                    .filter(|(g, t)| *g == game.id && *t <= soon_limit)
-                    .count(),
+                empty_soon: far.empty_slots.iter().filter(|(u, t)| *u == unit && *t <= soon_limit).count(),
             }
         })
         .collect();
@@ -282,6 +328,7 @@ pub fn health(ws: &Workspace) -> Result<Health> {
         music_dir: ws.music().to_string_lossy().into_owned(),
         node: bins::node().map(|p| p.to_string_lossy().into_owned()),
         claude: bins::claude().map(|p| p.to_string_lossy().into_owned()),
+        codex: bins::codex().map(|p| p.to_string_lossy().into_owned()),
         platforms: ctx.studio.platforms.clone(),
         runway,
         last_run: st.last_run.clone(),

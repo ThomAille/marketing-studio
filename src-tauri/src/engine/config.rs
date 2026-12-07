@@ -7,6 +7,11 @@ use std::path::Path;
 
 use super::workspace::Workspace;
 
+mod images;
+mod paths;
+pub use images::{ImageDef, MediaFile, MediaFolder, Moment, Rect, VideoDef, Zone};
+pub use paths::{font_path, generated_dir, image_path, imports_dir, GENERATED, IMPORTED, PROJECT_FONT, STUDIO_FONT};
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Studio {
@@ -29,6 +34,16 @@ pub struct Studio {
     #[serde(default)]
     pub studio_pillars: Vec<String>,
     pub games: Vec<String>,
+    /// Mode de publication par réseau (youtube, instagram) : "auto" ou "draft" (voir manual.rs).
+    #[serde(default)]
+    pub publish_modes: BTreeMap<String, String>,
+    /// Heure de la notification des brouillons du jour (HH:MM).
+    #[serde(default = "default_session_time")]
+    pub draft_session_time: String,
+}
+
+fn default_session_time() -> String {
+    "18:00".into()
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -113,6 +128,10 @@ pub fn social_url(s: &Social) -> Option<String> {
 pub const AUTO_PLATFORMS: &[&str] = &["tiktok", "instagram", "youtube", "x", "facebook", "linkedin", "threads", "bluesky"];
 /// Réseaux où l'app prépare un brouillon que l'utilisateur valide.
 pub const MANUAL_PLATFORMS: &[&str] = &["discord", "reddit"];
+/// Ce que peut être un projet : un jeu, une app ou un logiciel, une marque perso, une activité, une page.
+pub const KINDS: &[&str] = &["jeu", "logiciel", "perso", "activite", "page"];
+/// Formats de posts : vidéo 9:16 montée par l'app, post texte, carrousel, photo.
+pub const FORMATS: &[&str] = &["video", "text", "carousel", "photo"];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Hashtags {
@@ -133,6 +152,10 @@ pub struct Brand {
     /// "light" (carte claire, par défaut) ou "dark" (carte sombre, texte clair).
     #[serde(default)]
     pub card_style: Option<String>,
+    /// Fond sombre : voile derrière l'accroche, fond des images et de l'écran de fin.
+    /// Absent : le violet nuit d'origine des vidéos.
+    #[serde(default)]
+    pub shade: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -142,63 +165,6 @@ pub struct Assets {
     /// chemin publié (dans data/assets/<jeu>/) → chemin source
     #[serde(default)]
     pub fonts: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
-pub struct Zone {
-    pub x: f64,
-    pub y: f64,
-    pub zoom: f64,
-    /// "cover" (plein cadre, par défaut) ou "contain" (image entière sur fond flouté, pour le 16:9).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fit: Option<String>,
-}
-
-/// Rectangle en coordonnées relatives de l'image (0–1).
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
-pub struct Rect {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct ImageDef {
-    pub file: String,
-    pub description: String,
-    #[serde(default)]
-    pub zones: BTreeMap<String, Zone>,
-    /// Parties qui donnent une réponse : floutées sauf si la scène demande `reveal`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub spoilers: Vec<Rect>,
-    /// capture, maquette, illustration, asset, marketing (classement de la médiathèque).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
-    /// false : ne doit pas apparaître dans une vidéo.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub usable: Option<bool>,
-}
-
-impl ImageDef {
-    pub fn is_usable(&self) -> bool {
-        self.usable != Some(false) && !self.zones.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct MediaFolder {
-    /// Relatif à assets.source.
-    pub path: String,
-}
-
-/// config/games/<jeu>/media.json : visuels décrits par Claude et exclusions.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-pub struct MediaFile {
-    #[serde(default)]
-    pub images: BTreeMap<String, ImageDef>,
-    #[serde(default)]
-    pub excluded: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -257,9 +223,61 @@ pub struct Game {
     /// Règles de publication propres au jeu.
     #[serde(default)]
     pub rules: Vec<String>,
+    /// Réponses automatiques aux commentaires simples (interrupteur des Réglages ; coupé par défaut).
+    #[serde(default)]
+    pub auto_replies: bool,
+    /// Ce qu'est le projet (voir `KINDS`) ; absent : un jeu.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// Voix off des vidéos (VoiceStudio), dans la langue de cette vue du projet.
+    #[serde(default)]
+    pub voice: Option<super::voice::VoiceDef>,
+    /// Formats que le projet publie (voir `FORMATS`) ; vide : la vidéo seule.
+    #[serde(default)]
+    pub formats: Vec<String>,
+    /// Qui valide avant publication : « auto » (l'app publie seule, par défaut) ou « me ».
+    #[serde(default)]
+    pub validation: Option<String>,
+    /// Ce que le projet cherche à obtenir : téléchargements, abonnés, demandes…
+    #[serde(default)]
+    pub objective: Option<String>,
+    /// Autres projets que Claude lit pour écrire celui-ci (bilans, nouveautés, chiffres).
+    #[serde(default)]
+    pub related: Vec<String>,
     /// Piliers définis par la stratégie de contenu (strategy/content.json).
     #[serde(skip)]
     pub pillar_ids: Vec<String>,
+    /// Autres langues du projet : ce qui change dans chacune (voir locale.rs).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub locales: BTreeMap<String, serde_json::Value>,
+    /// Langue de cette vue du jeu quand ce n'est pas la langue principale.
+    #[serde(skip)]
+    pub locale: Option<String>,
+    /// Langue principale du projet (celle de posts.json).
+    #[serde(skip)]
+    pub main_language: String,
+}
+
+impl Game {
+    /// Ce qu'est le projet : « jeu » quand game.json ne le dit pas.
+    pub fn kind(&self) -> &str {
+        self.kind.as_deref().unwrap_or("jeu")
+    }
+
+    /// Le projet publie des vidéos montées par l'app (tous les projets d'avant les formats).
+    pub fn makes_videos(&self) -> bool {
+        self.formats.is_empty() || self.formats.iter().any(|f| f == "video")
+    }
+
+    /// Chaque post attend l'accord de l'utilisateur avant de partir.
+    pub fn validated_by_hand(&self) -> bool {
+        self.validation.as_deref() == Some("me")
+    }
+
+    /// Identifiant de l'unité (jeu, langue) : `jeu` en langue principale, `jeu@lang` sinon.
+    pub fn unit(&self) -> String {
+        super::locale::unit_id(&self.id, self.locale.as_deref())
+    }
 }
 
 pub fn time_ok(s: &str) -> Result<()> {
@@ -268,12 +286,7 @@ pub fn time_ok(s: &str) -> Result<()> {
 
 /// Réseaux automatiques de ce projet (les siens, sinon ceux du studio).
 pub fn auto_platforms(studio: &Studio, game: &Game) -> Vec<String> {
-    game.platforms
-        .clone()
-        .unwrap_or_else(|| studio.platforms.clone())
-        .into_iter()
-        .filter(|p| AUTO_PLATFORMS.contains(&p.as_str()))
-        .collect()
+    game.platforms.clone().unwrap_or_else(|| studio.platforms.clone()).into_iter().filter(|p| AUTO_PLATFORMS.contains(&p.as_str())).collect()
 }
 
 pub fn has_platform(studio: &Studio, game: &Game, platform: &str) -> bool {
@@ -296,7 +309,7 @@ pub fn account_for(studio: &Studio, game: &Game, post: &Post) -> String {
     profile_for(studio, game, post).unwrap_or_else(|| game.id.clone())
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
     pub image: String,
@@ -311,6 +324,18 @@ pub struct Scene {
     /// Montre les `spoilers` de l'image (pour une solution).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal: Option<bool>,
+    /// Clip vidéo : le passage joué (voir `VideoDef::moments`)…
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moment: Option<String>,
+    /// … ou le début du passage, en secondes (prime sur `moment`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+    /// Clip vidéo : garde son son d'origine (coupé sinon).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<bool>,
+    /// Voix off : la phrase dite sur cette scène, quand ce n'est pas son texte (l'accroche sur la première).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub say: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -322,6 +347,12 @@ pub struct Post {
     pub days: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// Modèle de montage (voir engine::templates) ; absent : le classique.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
+    /// Voix off (voir engine::voice) ; absent : selon le modèle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<bool>,
     pub hook: String,
     pub scenes: Vec<Scene>,
     pub caption: String,
@@ -334,6 +365,9 @@ pub struct Post {
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
+    /// Traductions par langue (transcréation), pour les autres langues du projet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub translations: BTreeMap<String, super::locale::Translation>,
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -361,9 +395,29 @@ pub fn save_media(ws: &Workspace, id: &str, media: &MediaFile) -> Result<()> {
     Ok(())
 }
 
-/// game.json, complété par les visuels de media.json (game.json est prioritaire).
+/// game.json en langue principale, complété par les visuels de media.json (game.json est prioritaire).
 pub fn load_game(ws: &Workspace, id: &str) -> Result<Game> {
-    let mut game: Game = read_json(&ws.game_dir(id).join("game.json"))?;
+    load_unit(ws, id, None)
+}
+
+/// Le jeu vu dans une langue : la langue principale, ou `locales.<lang>` appliqué par-dessus.
+pub fn load_locale(ws: &Workspace, id: &str, lang: &str) -> Result<Game> {
+    load_unit(ws, id, Some(lang))
+}
+
+fn load_unit(ws: &Workspace, id: &str, lang: Option<&str>) -> Result<Game> {
+    let path = ws.game_dir(id).join("game.json");
+    let raw: serde_json::Value = read_json(&path)?;
+    let main = raw["language"].as_str().unwrap_or("fr").to_string();
+    let lang = lang.filter(|l| *l != main);
+    let merged = super::locale::merge(&raw, lang).with_context(|| format!("{}", path.display()))?;
+    let mut game: Game = serde_json::from_value(merged).with_context(|| match lang {
+        Some(l) => format!("JSON invalide dans {} (langue {l})", path.display()),
+        None => format!("JSON invalide dans {}", path.display()),
+    })?;
+    game.main_language = main;
+    game.locale = lang.map(String::from);
+    let own_slots = lang.is_some_and(|l| raw.pointer(&format!("/locales/{l}/slots")).is_some());
     let media = load_media(ws, id);
     for (image_id, def) in media.images {
         game.images.entry(image_id).or_insert(def);
@@ -373,10 +427,11 @@ pub fn load_game(ws: &Workspace, id: &str) -> Result<Game> {
             def.usable = Some(false);
         }
     }
-    // La stratégie de contenu (méthode content-calendar) fixe les piliers et les créneaux vidéo.
+    // La stratégie de contenu (méthode content-calendar) fixe les piliers et les créneaux vidéo,
+    // sauf pour une langue qui a ses propres créneaux.
     if let Some(content) = super::strategy::content_of(&ws.game_dir(id)) {
         game.pillar_ids = content.pillars.iter().map(|p| p.id.clone()).collect();
-        if !content.video_slots.is_empty() {
+        if !content.video_slots.is_empty() && !own_slots {
             game.slots = content.video_slots;
         }
     }
@@ -393,22 +448,6 @@ pub fn load_game(ws: &Workspace, id: &str) -> Result<Game> {
         }
     }
     Ok(game)
-}
-
-/// Préfixe des images générées (Codex) : rangées dans config/games/<jeu>/generated/.
-pub const GENERATED: &str = "@generated/";
-
-/// Dossier des images générées d'un projet.
-pub fn generated_dir(ws: &Workspace, id: &str) -> std::path::PathBuf {
-    ws.game_dir(id).join("generated")
-}
-
-/// Fichier d'une image du jeu : relatif au dossier du jeu, ou `@generated/…` pour une image générée.
-pub fn image_path(ws: &Workspace, game: &Game, file: &str) -> std::path::PathBuf {
-    match file.strip_prefix(GENERATED) {
-        Some(name) => generated_dir(ws, &game.id).join(name),
-        None => ws.root.join(&game.assets.source).join(file),
-    }
 }
 
 /// Fiche produit du projet (config/games/<jeu>/product.md).
@@ -432,64 +471,5 @@ pub fn save_posts(ws: &Workspace, id: &str, posts: &[Post]) -> Result<()> {
     Ok(())
 }
 
-const API_KEY_VAR: &str = "UPLOAD_POST_API_KEY";
-
-fn read_env_file(ws: &Workspace) -> Vec<(String, String)> {
-    let Ok(text) = fs::read_to_string(ws.env_file()) else {
-        return Vec::new();
-    };
-    text.lines()
-        .filter_map(|line| {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                return None;
-            }
-            let (k, v) = line.split_once('=')?;
-            Some((k.trim().to_string(), v.trim().trim_matches('"').to_string()))
-        })
-        .collect()
-}
-
-/// Secret : variable d'environnement, sinon fichier .env du dossier de travail (jamais dans config/).
-pub fn secret(ws: &Workspace, name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .or_else(|| read_env_file(ws).into_iter().find(|(k, _)| k == name).map(|(_, v)| v))
-        .map(|v| v.trim().to_string())
-        .filter(|v| !v.is_empty())
-}
-
-/// Enregistre (ou efface, si vide) un secret dans .env, lisible par l'utilisateur seul.
-pub fn save_secret(ws: &Workspace, name: &str, value: &str) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut entries: Vec<(String, String)> = read_env_file(ws).into_iter().filter(|(k, _)| k != name).collect();
-    if !value.trim().is_empty() {
-        entries.push((name.to_string(), value.trim().to_string()));
-    }
-    let body: String = entries.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
-    let path = ws.env_file();
-    fs::write(&path, body)?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    Ok(())
-}
-
-pub fn env_part(s: &str) -> String {
-    s.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect()
-}
-
-pub fn discord_secret(game_id: &str) -> String {
-    format!("DISCORD_WEBHOOK_{}", env_part(game_id))
-}
-
-pub fn site_secret(game_id: &str, site_id: &str) -> String {
-    format!("SITE_{}_{}_PASSWORD", env_part(game_id), env_part(site_id))
-}
-
-/// Clé API Upload-Post.
-pub fn api_key(ws: &Workspace) -> Option<String> {
-    secret(ws, API_KEY_VAR)
-}
-
-pub fn save_api_key(ws: &Workspace, key: &str) -> Result<()> {
-    save_secret(ws, API_KEY_VAR, key)
-}
+// Secrets (.env) : voir secrets.rs.
+pub use super::secrets::{api_key, discord_secret, env_part, save_api_key, save_secret, secret, site_secret};

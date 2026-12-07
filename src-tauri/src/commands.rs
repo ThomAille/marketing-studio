@@ -3,12 +3,12 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::engine::chat::{self, rights, ChatAnswer, ChatEvent, ChatStore, LiveStatus, Mode};
+use crate::engine::connections::{self, Connection};
 use crate::engine::journal::Logger;
+use crate::engine::uploadpost::Profile;
 use crate::engine::uploadpost::{Account, Client};
 use crate::engine::workspace::Workspace;
-use crate::engine::uploadpost::Profile;
-use crate::engine::connections::{self, Connection};
-use crate::engine::{config, drafts, editor, instagram, media, pipeline, projects, review, schedule, skills, strategy, tiktok, views, xpost, youtube};
+use crate::engine::{config, drafts, editor, instagram, linkedin, media, pipeline, projects, review, schedule, skills, strategy, textposts, tiktok, views, xpost, youtube};
 
 pub struct AppState {
     pub ws: Workspace,
@@ -35,9 +35,11 @@ pub fn chat_send(
     text: String,
     context: String,
     skill: Option<String>,
+    files: Option<Vec<String>>,
 ) -> CmdResult<()> {
     let text = text.trim().to_string();
-    if text.is_empty() {
+    let files = files.unwrap_or_default();
+    if text.is_empty() && files.is_empty() {
         return Err("Message vide".into());
     }
     if !state.chat.try_start() {
@@ -50,11 +52,18 @@ pub fn chat_send(
         let emit = move |event: ChatEvent| {
             let _ = handle.emit("chat-event", event);
         };
-        if let Err(e) = chat::send(&ws, &live, &context, skill.as_deref(), &text, true, emit).await {
+        if let Err(e) = chat::send(&ws, &live, &context, skill.as_deref(), &text, &files, true, emit).await {
             let _ = app.emit("chat-event", ChatEvent::Error { message: format!("{e:#}") });
         }
     });
     Ok(())
+}
+
+/// Joint des fichiers au prochain message : copiés tout de suite (data/chat/files) pour les montrer.
+#[tauri::command]
+pub fn chat_attach(state: State<'_, AppState>, context: String, paths: Vec<String>) -> CmdResult<Vec<String>> {
+    chat::check_context(&state.ws, &context).map_err(err)?;
+    chat::files::attach(&state.ws, &context, &paths).map_err(err)
 }
 
 #[tauri::command]
@@ -109,13 +118,13 @@ pub fn skills() -> Vec<skills::SkillInfo> {
     skills::installed()
 }
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
-fn err(e: anyhow::Error) -> String {
+pub(crate) fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-fn logger(app: &AppHandle, ws: &Workspace) -> Logger {
+pub(crate) fn logger(app: &AppHandle, ws: &Workspace) -> Logger {
     let handle = app.clone();
     Logger::new(ws).with_sink(move |line| {
         let _ = handle.emit("run-log", line.to_string());
@@ -145,7 +154,9 @@ pub struct ProfileAccounts {
 #[tauri::command]
 pub async fn accounts(state: State<'_, AppState>) -> CmdResult<Vec<ProfileAccounts>> {
     let ws = &state.ws;
-    let Some(key) = config::api_key(ws) else { return Ok(Vec::new()) };
+    let Some(key) = config::api_key(ws) else {
+        return Ok(Vec::new());
+    };
     let client = Client::new(key).map_err(err)?;
     let ctx = pipeline::load_ctx(ws).map_err(err)?;
     // Profil → ce qui y publie, dans l'ordre d'apparition.
@@ -185,12 +196,7 @@ pub fn unskip_post(state: State<'_, AppState>, game_id: String, post_id: String)
 }
 
 #[tauri::command]
-pub async fn render_post(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    game_id: String,
-    post_id: String,
-) -> CmdResult<()> {
+pub async fn render_post(app: AppHandle, state: State<'_, AppState>, game_id: String, post_id: String) -> CmdResult<()> {
     let mut log = logger(&app, &state.ws);
     pipeline::render_one(&state.ws, &game_id, &post_id, &mut log).await.map_err(err)
 }
@@ -232,19 +238,29 @@ pub fn projects(state: State<'_, AppState>) -> CmdResult<Vec<projects::ProjectVi
     projects::projects(&state.ws).map_err(err)
 }
 
-/// Claude analyse les nouveaux visuels du jeu ; journal en direct par "run-log", fin par "media-finished".
+/// Claude analyse les nouveaux visuels du projet (ou seulement `files`) ; journal en direct par "run-log",
+/// fin par "media-finished".
 #[tauri::command]
-pub fn scan_media(app: AppHandle, state: State<'_, AppState>, game_id: String) -> CmdResult<()> {
+pub fn scan_media(app: AppHandle, state: State<'_, AppState>, game_id: String, files: Option<Vec<String>>) -> CmdResult<()> {
+    let studio = config::load_studio(&state.ws).map_err(err)?;
+    crate::media_commands::spawn_scan(app, state.ws.clone(), studio, game_id, files);
+    Ok(())
+}
+
+/// Claude traduit les posts manquants d'une langue ; fin par "translate-finished".
+#[tauri::command]
+pub fn translate_locale(app: AppHandle, state: State<'_, AppState>, game_id: String, lang: String) -> CmdResult<()> {
     let ws = state.ws.clone();
-    let studio = config::load_studio(&ws).map_err(err)?;
     let mut log = logger(&app, &ws);
     tauri::async_runtime::spawn(async move {
-        let result = media::scan(&ws, &studio, &game_id, &mut log).await;
+        let result = crate::engine::translate::run_one(&ws, &game_id, &lang, &mut log).await;
         let payload = match result {
-            Ok((added, remaining)) => serde_json::json!({ "gameId": game_id, "added": added, "remaining": remaining }),
-            Err(e) => serde_json::json!({ "gameId": game_id, "error": format!("{e:#}") }),
+            Ok(added) => serde_json::json!({ "gameId": game_id, "lang": lang, "added": added }),
+            Err(e) => {
+                serde_json::json!({ "gameId": game_id, "lang": lang, "error": format!("{e:#}") })
+            }
         };
-        let _ = app.emit("media-finished", payload);
+        let _ = app.emit("translate-finished", payload);
     });
     Ok(())
 }
@@ -336,8 +352,7 @@ pub async fn create_profile(state: State<'_, AppState>, username: String, displa
 /// Lien vers la page Upload-Post où l'on connecte ses réseaux (l'app l'ouvre dans le navigateur).
 #[tauri::command]
 pub async fn connect_profile(state: State<'_, AppState>, username: String, platforms: Vec<String>) -> CmdResult<String> {
-    let platforms: Vec<String> =
-        platforms.into_iter().filter(|p| config::AUTO_PLATFORMS.contains(&p.as_str())).collect();
+    let platforms: Vec<String> = platforms.into_iter().filter(|p| config::AUTO_PLATFORMS.contains(&p.as_str())).collect();
     client(&state.ws)?.connect_url(&username, &platforms).await.map_err(err)
 }
 
@@ -353,6 +368,30 @@ pub fn draft_mark(state: State<'_, AppState>, game_id: String, id: String, done:
     drafts::mark(&state.ws, &game_id, &id, if done { "done" } else { "draft" }, None).map_err(err)
 }
 
+/// Post texte ou carrousel : « ready » (validé, avec son heure), « draft » (à relire) ou « done » (publié).
+#[tauri::command]
+pub fn draft_status(state: State<'_, AppState>, game_id: String, id: String, status: String, slot: Option<String>, url: Option<String>) -> CmdResult<()> {
+    textposts::set_status(&state.ws, &game_id, &id, &status, slot.as_deref(), url.as_deref()).map_err(err)
+}
+
+/// Texte retouché d'un brouillon (et son heure, si `slot` est donné ; vide la retire).
+#[tauri::command]
+pub fn draft_save(state: State<'_, AppState>, game_id: String, id: String, title: String, body: String, slot: Option<String>) -> CmdResult<()> {
+    textposts::save(&state.ws, &game_id, &id, &title, &body, slot.as_deref()).map_err(err)
+}
+
+/// Carrousel imprimé en PDF dans ~/Downloads ; renvoie le chemin du fichier.
+#[tauri::command]
+pub async fn draft_carousel_pdf(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
+    crate::engine::carousel::export(&state.ws, &game_id, &id).await.map(|p| p.to_string_lossy().into_owned()).map_err(err)
+}
+
+/// Codex dessine l'image d'une diapositive de carrousel (de 30 s à 3 min) ; renvoie `@generated/…`.
+#[tauri::command]
+pub async fn draft_slide_image(state: State<'_, AppState>, game_id: String, id: String, index: usize, wish: Option<String>, references: Option<Vec<String>>) -> CmdResult<String> {
+    crate::engine::slideimage::generate(&state.ws, &game_id, &id, index, wish.as_deref(), &references.unwrap_or_default()).await.map_err(err)
+}
+
 #[tauri::command]
 pub fn draft_delete(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<()> {
     drafts::remove(&state.ws, &game_id, &id).map_err(err)
@@ -364,13 +403,7 @@ pub async fn draft_discord(state: State<'_, AppState>, game_id: String, id: Stri
 }
 
 #[tauri::command]
-pub async fn draft_publish(
-    state: State<'_, AppState>,
-    game_id: String,
-    id: String,
-    site: String,
-    publish: bool,
-) -> CmdResult<String> {
+pub async fn draft_publish(state: State<'_, AppState>, game_id: String, id: String, site: String, publish: bool) -> CmdResult<String> {
     drafts::publish_article(&state.ws, &game_id, &id, &site, publish).await.map_err(err)
 }
 
@@ -402,24 +435,40 @@ pub async fn review_stats(state: State<'_, AppState>, game_id: String) -> CmdRes
 }
 
 /// Identifiants de l'app Google Cloud (YouTube), TikTok for Developers ou Meta (Instagram, avec
-/// l'adresse de retour https de la page de connexion du site de l'utilisateur) ; vides = inchangés.
+/// l'adresse de retour https de la page de connexion du site de l'utilisateur et le Configuration ID
+/// de la connexion unifiée) ; vides = inchangés.
 #[tauri::command]
-pub fn save_direct_app(state: State<'_, AppState>, network: String, id: String, secret: String, redirect: Option<String>) -> CmdResult<()> {
+pub fn save_direct_app(
+    state: State<'_, AppState>,
+    network: String,
+    id: String,
+    secret: String,
+    redirect: Option<String>,
+    config_id: Option<String>,
+) -> CmdResult<()> {
     let (id_var, secret_var) = connections::app_vars(&network).ok_or("Réseau inconnu")?;
     let (id, secret) = (id.trim(), secret.trim());
-    let redirect = redirect.as_deref().map(str::trim).filter(|r| !r.is_empty() && network == "instagram");
-    if id.is_empty() && secret.is_empty() && redirect.is_none() {
+    let field = |v: &Option<String>, nets: &[&str]| v.as_deref().map(str::trim).filter(|r| !r.is_empty() && nets.contains(&network.as_str())).map(String::from);
+    let (redirect, config_id) = (field(&redirect, &["instagram", "linkedin"]), field(&config_id, &["instagram"]));
+    if id.is_empty() && secret.is_empty() && redirect.is_none() && config_id.is_none() {
         return Err("Rien à enregistrer".into());
     }
+    // Vérifiée avant tout enregistrement : rien n'est gardé si elle est fausse.
+    let secret = if network == "instagram" && !secret.is_empty() { instagram::check_secret(secret).map_err(err)? } else { secret.to_string() };
     if let Some(r) = redirect {
-        let r = instagram::check_redirect(r).map_err(err)?;
-        config::save_secret(&state.ws, instagram::REDIRECT_VAR, &r).map_err(err)?;
+        let r = instagram::check_redirect(&r).map_err(err)?;
+        let var = if network == "linkedin" { linkedin::REDIRECT_VAR } else { instagram::REDIRECT_VAR };
+        config::save_secret(&state.ws, var, &r).map_err(err)?;
+    }
+    if let Some(c) = config_id {
+        let c = instagram::check_config(&c).map_err(err)?;
+        config::save_secret(&state.ws, instagram::CONFIG_VAR, &c).map_err(err)?;
     }
     if !id.is_empty() {
         config::save_secret(&state.ws, id_var, id).map_err(err)?;
     }
     if !secret.is_empty() {
-        config::save_secret(&state.ws, secret_var, secret).map_err(err)?;
+        config::save_secret(&state.ws, secret_var, &secret).map_err(err)?;
     }
     Ok(())
 }
@@ -440,6 +489,12 @@ pub async fn connect_direct(app: AppHandle, state: State<'_, AppState>, network:
         "instagram" => {
             let c = instagram::connect(&state.ws, &account, open).await.map_err(err)?;
             // Instagram se publie à l'heure : il faut le passage toutes les 15 minutes.
+            schedule::ensure_due(&state.ws).map_err(err)?;
+            Ok(c)
+        }
+        "linkedin" => {
+            let c = linkedin::connect(&state.ws, &account, open).await.map_err(err)?;
+            // Les posts validés partent à l'heure : il faut le passage toutes les 15 minutes.
             schedule::ensure_due(&state.ws).map_err(err)?;
             Ok(c)
         }

@@ -11,15 +11,19 @@ use tokio::process::Command;
 
 use super::assets::{self, Manifest};
 use super::bins;
-use super::config::{Game, Post, Zone};
+use super::config::{Game, Post, Scene, VideoDef, Zone};
 use super::journal::Logger;
+use super::media::video::MAX_SCENE_SECONDS;
 use super::state::{self, key, PostState, RenderInfo};
+use super::voice;
 use super::workspace::Workspace;
 
 /// À incrémenter quand src/video change : les vidéos pas encore envoyées seront refaites.
 pub const TEMPLATE_VERSION: &str = "short-v2";
 const FPS: f64 = 30.0;
 const DEFAULT_SCENE_SECONDS: f64 = 2.8;
+/// Un clip sans passage choisi : ses premières secondes.
+const DEFAULT_CLIP_SECONDS: f64 = 4.0;
 const END_CARD_FRAMES: u32 = 81;
 
 pub struct RenderJob {
@@ -39,9 +43,7 @@ fn stable_hash(s: &str) -> u64 {
 }
 
 fn safe_name(name: &str) -> String {
-    name.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '-' })
-        .collect()
+    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '-' }).collect()
 }
 
 /// Choisit un morceau de data/music/ (toujours le même pour un post) et le copie dans les assets.
@@ -61,29 +63,53 @@ fn pick_music(ws: &Workspace, post_key: &str) -> Result<Option<String>> {
     Ok(Some(rel))
 }
 
-pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) -> Result<RenderJob> {
-    let entry = |id: &str| {
-        manifest
-            .get(id)
-            .ok_or_else(|| anyhow!("{} : image « {id} » absente des assets synchronisés", post.id))
+/// Le passage d'un clip joué par une scène : (début, durée) en secondes, dans les limites du clip.
+pub fn clip_window(v: &VideoDef, duration: f64, scene: &Scene) -> (f64, f64) {
+    let moment = match (&scene.moment, scene.start) {
+        (Some(name), _) => v.moments.get(name),
+        (None, None) => v.ordered().first().map(|(_, m)| *m),
+        (None, Some(_)) => None,
     };
+    let start = scene.start.or(moment.map(|m| m.start)).unwrap_or(0.0).clamp(0.0, (duration - 1.2).max(0.0));
+    let natural = moment.map(|m| m.end - m.start).unwrap_or(DEFAULT_CLIP_SECONDS);
+    let seconds = scene.seconds.unwrap_or(natural).clamp(1.2, MAX_SCENE_SECONDS).min((duration - start).max(1.2));
+    ((start * 100.0).round() / 100.0, (seconds * 10.0).round() / 10.0)
+}
+
+pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) -> Result<RenderJob> {
+    let entry = |id: &str| manifest.get(id).ok_or_else(|| anyhow!("{} : image « {id} » absente des assets synchronisés", post.id));
     let mut scenes = Vec::new();
-    for scene in &post.scenes {
+    // Voix off : seulement les phrases déjà générées (voice::prepare) ; les autres scènes restent muettes.
+    let voice = game.voice.as_ref().filter(|_| voice::wanted(game, post));
+    let lines = if voice.is_some() { voice::lines(post) } else { Vec::new() };
+    for (i, scene) in post.scenes.iter().enumerate() {
         let asset = entry(&scene.image)?;
-        let def = game
-            .images
-            .get(&scene.image)
-            .ok_or_else(|| anyhow!("{} : image « {} » inconnue", post.id, scene.image))?;
-        let focus = scene
-            .zone
-            .as_ref()
-            .and_then(|z| def.zones.get(z))
-            .or_else(|| def.zones.values().next())
-            .cloned()
-            .unwrap_or(Zone { x: 0.5, y: 0.5, zoom: 1.0, fit: None });
-        let seconds = scene.seconds.unwrap_or(DEFAULT_SCENE_SECONDS).clamp(1.2, 5.0);
+        let def = game.images.get(&scene.image).ok_or_else(|| anyhow!("{} : image « {} » inconnue", post.id, scene.image))?;
+        let focus = scene.zone.as_ref().and_then(|z| def.zones.get(z)).or_else(|| def.zones.values().next()).cloned().unwrap_or(Zone {
+            x: 0.5,
+            y: 0.5,
+            zoom: 1.0,
+            fit: None,
+        });
+        let clip_len = def.video.as_ref().map(|v| asset.duration.unwrap_or(v.duration));
+        let clip = def.video.as_ref().zip(clip_len).map(|(v, len)| clip_window(v, len, scene));
+        let seconds = match &clip {
+            Some((_, seconds)) => *seconds,
+            None => scene.seconds.unwrap_or(DEFAULT_SCENE_SECONDS).clamp(1.2, 5.0),
+        };
+        let mut frames = (seconds * FPS).round() as u32;
+        let said = voice.zip(lines.get(i).cloned().flatten()).and_then(|(v, text)| voice::cached(ws, v, &game.language, &text));
+        if let Some((_, said_secs)) = &said {
+            // La scène dure au moins sa phrase, sans dépasser la fin du clip ni 10 secondes.
+            let room = match (clip, clip_len) {
+                (Some((start, _)), Some(len)) => len - start,
+                _ => MAX_SCENE_SECONDS,
+            };
+            let need = voice::LEAD_FRAMES + (said_secs * FPS).ceil() as u32 + voice::TAIL_FRAMES;
+            frames = frames.max(need.min((room * FPS).floor() as u32));
+        }
         let hide = if scene.reveal == Some(true) { Vec::new() } else { def.spoilers.clone() };
-        scenes.push(json!({
+        let mut item = json!({
             "src": asset.path,
             "width": asset.width,
             "height": asset.height,
@@ -91,11 +117,20 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
             "hide": hide,
             "text": scene.text,
             "position": scene.position.clone().unwrap_or_else(|| "top".into()),
-            "frames": (seconds * FPS).round() as u32,
-        }));
+            "frames": frames,
+        });
+        if let Some((src, said_secs)) = said {
+            item["voice"] = json!({ "src": src, "frames": (said_secs * FPS).ceil() as u32 });
+        }
+        // Seulement pour un clip : les vidéos faites d'images ne changent pas.
+        if let Some((start, _)) = clip {
+            item["video"] = json!({ "start": start, "muted": scene.sound != Some(true), "poster": asset.poster });
+        }
+        scenes.push(item);
     }
-    let post_key = key(&game.id, &post.id);
-    let props = json!({
+    let unit = game.unit();
+    let post_key = key(&unit, &post.id);
+    let mut props = json!({
         "hook": post.hook,
         "scenes": scenes,
         "endCard": {
@@ -110,30 +145,28 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
             "accent": game.brand.accent,
             "parchment": game.brand.parchment,
             "gold": game.brand.gold,
-            "font": format!("{}/{}", game.id, game.brand.font),
-            "titleFont": format!("{}/{}", game.id, game.brand.title_font),
+            "font": format!("{unit}/{}", game.brand.font),
+            "titleFont": format!("{unit}/{}", game.brand.title_font),
             "cardStyle": game.brand.card_style.clone().unwrap_or_else(|| "light".into()),
         },
         "music": pick_music(ws, &post_key)?,
     });
+    // Seulement s'il est choisi : les vidéos déjà prêtes des autres projets ne changent pas.
+    if let Some(shade) = &game.brand.shade {
+        props["brand"]["shade"] = json!(shade);
+    }
+    // De même, le modèle classique n'est pas écrit.
+    if let Some(t) = post.template.as_deref().filter(|t| *t != super::templates::DEFAULT) {
+        props["template"] = json!(t);
+    }
     let hash = format!("{:016x}", stable_hash(&format!("{TEMPLATE_VERSION}\n{props}")));
-    let video_rel = format!("renders/{}/{}.mp4", game.id, post.id);
-    let poster_rel = format!("renders/{}/{}.jpg", game.id, post.id);
-    Ok(RenderJob {
-        key: post_key,
-        out: ws.data().join(&video_rel),
-        poster: ws.data().join(&poster_rel),
-        props,
-        video_rel,
-        poster_rel,
-        hash,
-    })
+    let video_rel = format!("renders/{unit}/{}.mp4", post.id);
+    let poster_rel = format!("renders/{unit}/{}.jpg", post.id);
+    Ok(RenderJob { key: post_key, out: ws.data().join(&video_rel), poster: ws.data().join(&poster_rel), props, video_rel, poster_rel, hash })
 }
 
 pub fn is_fresh(ws: &Workspace, entry: Option<&PostState>, job: &RenderJob) -> bool {
-    entry
-        .and_then(|e| e.render.as_ref())
-        .is_some_and(|r| r.hash == job.hash && ws.data().join(&r.video).is_file())
+    entry.and_then(|e| e.render.as_ref()).is_some_and(|r| r.hash == job.hash && ws.data().join(&r.video).is_file())
 }
 
 /// Rend les vidéos avec Remotion (un seul bundle pour toute la liste) et note le résultat dans l'état.
@@ -185,14 +218,14 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
     let mut results: HashMap<String, Result<(), String>> = HashMap::new();
     let mut lines = BufReader::new(stdout).lines();
     while let Some(line) = lines.next_line().await? {
-        let Some(rest) = line.strip_prefix("RESULT ") else { continue };
-        let Ok(v) = serde_json::from_str::<Value>(rest) else { continue };
-        let id = v["id"].as_str().unwrap_or_default().to_string();
-        let outcome = if v["ok"].as_bool() == Some(true) {
-            Ok(())
-        } else {
-            Err(v["error"].as_str().unwrap_or("erreur inconnue").to_string())
+        let Some(rest) = line.strip_prefix("RESULT ") else {
+            continue;
         };
+        let Ok(v) = serde_json::from_str::<Value>(rest) else {
+            continue;
+        };
+        let id = v["id"].as_str().unwrap_or_default().to_string();
+        let outcome = if v["ok"].as_bool() == Some(true) { Ok(()) } else { Err(v["error"].as_str().unwrap_or("erreur inconnue").to_string()) };
         results.insert(id, outcome);
     }
     let status = child.wait().await?;
@@ -205,12 +238,7 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
             Ok(()) => {
                 log.info(format!("Vidéo prête : {}", job.key));
                 state::update_post(ws, &job.key, |e| {
-                    e.render = Some(RenderInfo {
-                        video: job.video_rel.clone(),
-                        poster: job.poster_rel.clone(),
-                        hash: job.hash.clone(),
-                        at: Utc::now(),
-                    });
+                    e.render = Some(RenderInfo { video: job.video_rel.clone(), poster: job.poster_rel.clone(), hash: job.hash.clone(), at: Utc::now() });
                     e.last_error = None;
                 })?;
                 done.push(job.key);
@@ -222,4 +250,31 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
         }
     }
     Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::config::Moment;
+
+    #[test]
+    fn clip_scenes_stay_inside_the_clip() {
+        let mut v = VideoDef { duration: 12.0, audio: true, ..Default::default() };
+        v.moments.insert("victoire".into(), Moment { start: 6.0, end: 9.0, description: String::new() });
+        v.moments.insert("debut".into(), Moment { start: 1.0, end: 3.5, description: String::new() });
+        let scene = |moment: Option<&str>, start: Option<f64>, seconds: Option<f64>| Scene {
+            image: "clip".into(),
+            moment: moment.map(String::from),
+            start,
+            seconds,
+            ..Default::default()
+        };
+        // Sans passage choisi : le premier du clip.
+        assert_eq!(clip_window(&v, 12.0, &scene(None, None, None)), (1.0, 2.5));
+        assert_eq!(clip_window(&v, 12.0, &scene(Some("victoire"), None, None)), (6.0, 3.0));
+        // Le début donné prime ; la durée ne dépasse pas la fin du clip.
+        assert_eq!(clip_window(&v, 12.0, &scene(Some("victoire"), Some(10.0), Some(6.0))), (10.0, 2.0));
+        assert_eq!(clip_window(&v, 12.0, &scene(None, Some(30.0), None)), (10.8, 1.2));
+        assert_eq!(clip_window(&v, 12.0, &scene(None, Some(2.0), Some(20.0))), (2.0, 10.0));
+    }
 }

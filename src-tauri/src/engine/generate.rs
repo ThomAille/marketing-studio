@@ -33,7 +33,7 @@ const EXAMPLE_FALLBACK: &str = r##"{
   "youtubeTitle": "Titre YouTube Shorts sans hashtag"
 }"##;
 
-fn skills_instruction(skills: &[String]) -> String {
+pub(super) fn skills_instruction(skills: &[String]) -> String {
     if skills.is_empty() {
         return String::new();
     }
@@ -48,8 +48,7 @@ fn skills_instruction(skills: &[String]) -> String {
 }
 
 fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], count: usize) -> Result<String> {
-    let template = fs::read_to_string(ws.config().join("prompts/generate-posts.md"))
-        .context("Lecture de config/prompts/generate-posts.md")?;
+    let template = fs::read_to_string(ws.config().join("prompts/generate-posts.md")).context("Lecture de config/prompts/generate-posts.md")?;
     let images = game
         .images
         .iter()
@@ -57,17 +56,16 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         .map(|(id, d)| {
             let zones: Vec<&str> = d.zones.keys().map(String::as_str).collect();
             let kind = d.kind.as_deref().map(|k| format!(" [{k}]")).unwrap_or_default();
-            format!("- `{id}`{kind} — zones : {} — {}", zones.join(", "), d.description)
+            let line = format!("- `{id}`{kind} — zones : {} — {}", zones.join(", "), d.description);
+            match &d.video {
+                Some(v) => format!("{line}\n  {}", super::media::clip_summary(v)),
+                None => line,
+            }
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let recent = posts
-        .iter()
-        .rev()
-        .take(30)
-        .map(|p| format!("- [{}] {} — {}", p.pillar, p.hook.replace('*', ""), p.youtube_title))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let recent =
+        posts.iter().rev().take(30).map(|p| format!("- [{}] {} — {}", p.pillar, p.hook.replace('*', ""), p.youtube_title)).collect::<Vec<_>>().join("\n");
     let example = posts
         .iter()
         .find(|p| p.after.is_none() && p.days.is_none())
@@ -76,21 +74,17 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         .unwrap_or_else(|| EXAMPLE_FALLBACK.to_string());
     let ids = posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>().join(", ");
     let features = game.features.iter().map(|f| format!("- {f}")).collect::<Vec<_>>().join("\n");
-    let language = match game.language.as_str() {
-        "fr" => "français, avec la typographie française (espaces avant ? ! : ;, guillemets « »)".to_string(),
-        "en" => "anglais (English), naturel et idiomatique".to_string(),
-        "es" => "espagnol (español) neutre, compris en Espagne comme en Amérique latine, tutoiement, avec la ponctuation \
-                 espagnole (¿ ? et ¡ !)"
-            .to_string(),
-        other => other.to_string(),
-    };
+    let language = super::locale::language_rule(&game.language);
     let rules = game.rules.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n");
     let strategy = super::strategy::load(ws, &game.id);
     let from_strategy = strategy.content.as_ref().filter(|c| !c.pillars.is_empty()).map(|c| {
         let pillars: Vec<String> = c
             .pillars
             .iter()
-            .map(|p| format!("`{}` {} ({} %{}) : {}", p.id, p.name, p.share, if p.promotional { ", promotion" } else { "" }, p.description))
+            .map(|p| {
+                let formats = if p.formats.is_empty() { String::new() } else { format!(" [modèles : {}]", p.formats.join(", ")) };
+                format!("`{}` {} ({} %{}) : {}{formats}", p.id, p.name, p.share, if p.promotional { ", promotion" } else { "" }, p.description)
+            })
             .collect();
         format!(
             "celle de la stratégie de contenu (méthode content-calendar) — {} ; mix {} % valeur / {} % promotion",
@@ -99,11 +93,7 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
             c.mix.promo
         )
     });
-    let pillar_ids = if game.pillar_ids.is_empty() {
-        super::validate::PILLARS.join(", ")
-    } else {
-        game.pillar_ids.join(", ")
-    };
+    let pillar_ids = if game.pillar_ids.is_empty() { super::validate::PILLARS.join(", ") } else { game.pillar_ids.join(", ") };
     let pillar_guide = from_strategy.or_else(|| game.pillar_guide.clone()).unwrap_or_else(|| {
         "environ 30 % gameplay ou fonctionnalité, 25 % énigme (suivie de sa solution), 20 % humour ou POV, \
          15 % défi communauté, 10 % coulisses du développement indé"
@@ -118,7 +108,11 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         .replace("{{PILLARS}}", &pillar_ids)
         .replace("{{STRATEGY}}", &{
             let b = super::strategy::brief(&strategy);
-            if b.is_empty() { "(sections pas encore construites)".to_string() } else { b }
+            if b.is_empty() {
+                "(sections pas encore construites)".to_string()
+            } else {
+                b
+            }
         })
         .replace("{{SKILLS}}", &skills_instruction(&studio.generation_skills))
         .replace("{{GAME_NAME}}", &game.name)
@@ -129,10 +123,10 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         .replace("{{IMAGES}}", &images)
         .replace("{{RECENT}}", &recent)
         .replace("{{EXAMPLE}}", &example)
+        .replace("{{TEMPLATES}}", &super::templates::guide())
         .replace("{{IDS}}", &ids)
         .replace("{{COUNT}}", &count.to_string()))
 }
-
 
 /// Lance `claude -p` sans conversation, avec seulement les outils donnés, et renvoie sa réponse.
 pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[String]) -> Result<String> {
@@ -158,9 +152,7 @@ pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[S
     let mut stdin = child.stdin.take().context("stdin de claude")?;
     stdin.write_all(prompt.as_bytes()).await?;
     drop(stdin);
-    let output = tokio::time::timeout(TIMEOUT, child.wait_with_output())
-        .await
-        .map_err(|_| anyhow!("claude n'a pas répondu en 15 minutes"))??;
+    let output = tokio::time::timeout(TIMEOUT, child.wait_with_output()).await.map_err(|_| anyhow!("claude n'a pas répondu en 15 minutes"))??;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         bail!("claude a échoué ({}) : {}", output.status, err.chars().take(400).collect::<String>());
@@ -168,7 +160,7 @@ pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[S
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-async fn ask_claude(studio: &Studio, prompt: &str) -> Result<String> {
+pub(super) async fn ask_claude(studio: &Studio, prompt: &str) -> Result<String> {
     // Seul outil autorisé : Skill, pour charger les skills OpenClaudia demandés.
     if studio.generation_skills.is_empty() {
         run_claude(studio, prompt, "", &[]).await
@@ -188,14 +180,7 @@ pub fn json_array<T: serde::de::DeserializeOwned>(text: &str) -> Result<Vec<T>> 
 }
 
 /// Demande `count` posts à Claude, garde ceux qui passent la validation.
-pub async fn generate_posts(
-    ws: &Workspace,
-    studio: &Studio,
-    game: &Game,
-    posts: &[Post],
-    count: usize,
-    log: &mut Logger,
-) -> Result<Vec<Post>> {
+pub async fn generate_posts(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], count: usize, log: &mut Logger) -> Result<Vec<Post>> {
     let prompt = build_prompt(ws, studio, game, posts, count)?;
     log.info(format!("{} : écriture de {count} nouveaux posts par Claude…", game.name));
     let answer = ask_claude(studio, &prompt).await?;

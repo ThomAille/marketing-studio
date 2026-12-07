@@ -1,0 +1,102 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { VideoProps } from '../video/types';
+
+/** Types et commandes de l'Atelier (src-tauri/src/engine/atelier.rs). */
+
+export type Scene = {
+  image: string;
+  zone?: string;
+  text?: string | null;
+  position?: 'top' | 'bottom';
+  seconds?: number;
+  reveal?: boolean;
+  /** Clip vidéo : passage joué, ou début en secondes ; son d'origine gardé. */
+  moment?: string;
+  start?: number;
+  sound?: boolean;
+  /** Voix off : la phrase dite sur la scène, quand ce n'est pas son texte (l'accroche sur la première). */
+  say?: string;
+};
+
+/** Un post au format de posts.json ; le reste (traductions, jours…) est gardé tel quel. */
+export type Post = {
+  id: string;
+  pillar: string;
+  /** Modèle de montage ; absent : le classique. */
+  template?: string;
+  /** Voix off ; absent : selon le modèle. */
+  voice?: boolean;
+  hook: string;
+  scenes: Scene[];
+  caption: string;
+  question?: string;
+  hashtags: string[];
+  youtubeTitle: string;
+  [key: string]: unknown;
+};
+
+export type DraftSummary = {
+  id: string;
+  hook: string | null;
+  image: string | null;
+  scenes: number;
+  updatedAt: string | null;
+  versions: number;
+  openNotes: number;
+  postId: string | null;
+  validatedAt: string | null;
+  inSync: boolean;
+  sent: boolean;
+};
+
+export type CalendarPost = {
+  id: string;
+  hook: string;
+  pillar: string;
+  image: string | null;
+  status: 'planned' | 'scheduled' | 'published' | 'failed' | 'skipped';
+  slot: string | null;
+  draft: string | null;
+};
+
+export type Listing = { drafts: DraftSummary[]; calendar: CalendarPost[] };
+
+export type Note = { id: string; at: string; version: number; frame: number; x?: number; y?: number; text: string; sent: boolean };
+
+export type Preview = { props: VideoProps; fps: number; frames: number; scenes: number[]; endFrames: number; assetsDir: string };
+
+export type Detail = {
+  id: string;
+  context: string;
+  post: Post | null;
+  problems: string[];
+  preview: Preview | null;
+  previewError: string | null;
+  versions: { n: number; at: string; by: string; label: string | null }[];
+  current: number | null;
+  notes: Note[];
+  postId: string | null;
+  validatedAt: string | null;
+  inSync: boolean;
+  sent: boolean;
+  /** Voix off : celle du projet (nom), le choix de la vidéo, et la phrase de chaque scène. */
+  voice: VoiceState | null;
+};
+
+export type VoiceLine = { text: string | null; src: string | null; seconds: number | null };
+export type VoiceState = { name: string | null; on: boolean; byTemplate: boolean; lines: VoiceLine[] };
+
+export const atelierApi = {
+  list: (gameId: string) => invoke<Listing>('atelier_list', { gameId }),
+  create: (gameId: string) => invoke<string>('atelier_create', { gameId }),
+  openPost: (gameId: string, postId: string, duplicate: boolean) => invoke<string>('atelier_open_post', { gameId, postId, duplicate }),
+  detail: (gameId: string, id: string) => invoke<Detail>('atelier_detail', { gameId, id }),
+  save: (gameId: string, id: string, post: Post, label: string | null) => invoke<Detail>('atelier_save', { gameId, id, post, label }),
+  restore: (gameId: string, id: string, n: number) => invoke<Detail>('atelier_restore', { gameId, id, n }),
+  addNote: (gameId: string, id: string, note: { frame: number; x: number | null; y: number | null; text: string }) =>
+    invoke<Note[]>('atelier_note_add', { gameId, id, note }),
+  removeNote: (gameId: string, id: string, noteId: string) => invoke<Note[]>('atelier_note_remove', { gameId, id, noteId }),
+  notesSent: (gameId: string, id: string, ids: string[]) => invoke<Note[]>('atelier_notes_sent', { gameId, id, ids }),
+  toCalendar: (gameId: string, id: string, next: boolean) => invoke<string>('atelier_to_calendar', { gameId, id, next }),
+  remove: (gameId: string, id: string) => invoke<void>('atelier_remove', { gameId, id }),
+};

@@ -1,21 +1,14 @@
 use std::collections::HashSet;
 
 use super::config::{Game, Post};
+use super::media::video::MAX_SCENE_SECONDS;
 
-pub const PILLARS: &[&str] = &[
-    "enigme",
-    "reponse",
-    "gameplay",
-    "fonctionnalite",
-    "coulisses",
-    "humour",
-    "defi",
-    "univers",
-    "communaute",
-];
+pub const PILLARS: &[&str] = &["enigme", "reponse", "gameplay", "fonctionnalite", "coulisses", "humour", "defi", "univers", "communaute"];
 
 const HOOK_MAX: usize = 70;
 const TEXT_MAX: usize = 90;
+/// Phrase dite par la voix off sur une scène (`say`) : une dizaine de secondes au plus.
+pub const SAY_MAX: usize = 160;
 const CAPTION_MAX: usize = 700;
 const YOUTUBE_TITLE_MAX: usize = 90;
 
@@ -24,7 +17,9 @@ fn chars(s: &str) -> usize {
 }
 
 fn valid_hashtag(tag: &str) -> bool {
-    let Some(rest) = tag.strip_prefix('#') else { return false };
+    let Some(rest) = tag.strip_prefix('#') else {
+        return false;
+    };
     !rest.is_empty() && rest.chars().all(|c| c.is_alphanumeric() || c == '_')
 }
 
@@ -54,17 +49,27 @@ pub fn validate_post(game: &Game, post: &Post, known_ids: &HashSet<String>) -> V
         let n = i + 1;
         match game.images.get(&scene.image) {
             None => err(format!("scène {n} : image inconnue « {} »", scene.image)),
-            Some(def) if def.zones.is_empty() => {
-                err(format!("scène {n} : l'image « {} » est réservée à l'écran de fin", scene.image))
-            }
-            Some(def) if def.usable == Some(false) => {
-                err(format!("scène {n} : l'image « {} » est exclue de la médiathèque", scene.image))
-            }
+            Some(def) if def.zones.is_empty() => err(format!("scène {n} : l'image « {} » est réservée à l'écran de fin", scene.image)),
+            Some(def) if def.usable == Some(false) => err(format!("scène {n} : l'image « {} » est exclue de la médiathèque", scene.image)),
             Some(def) => {
                 if let Some(zone) = &scene.zone {
                     if !def.zones.contains_key(zone) {
                         err(format!("scène {n} : zone « {zone} » inconnue pour « {} »", scene.image));
                     }
+                }
+                match &def.video {
+                    Some(v) => {
+                        if let Some(m) = scene.moment.as_ref().filter(|m| !v.moments.contains_key(*m)) {
+                            err(format!("scène {n} : passage « {m} » inconnu pour le clip « {} »", scene.image));
+                        }
+                        if let Some(start) = scene.start.filter(|s| !(0.0..v.duration).contains(s)) {
+                            err(format!("scène {n} : début {start} s hors du clip « {} » ({} s)", scene.image, v.duration));
+                        }
+                    }
+                    None if scene.moment.is_some() || scene.start.is_some() || scene.sound.is_some() => {
+                        err(format!("scène {n} : moment, start et sound ne valent que pour un clip vidéo (« {} » est une image)", scene.image));
+                    }
+                    None => {}
                 }
             }
         }
@@ -76,16 +81,24 @@ pub fn validate_post(game: &Game, post: &Post, known_ids: &HashSet<String>) -> V
                 err(format!("scène {n} : texte vide ou trop long (max {TEXT_MAX})"));
             }
         }
+        if scene.say.as_ref().is_some_and(|s| chars(s) > SAY_MAX) {
+            err(format!("scène {n} : phrase de la voix off trop longue (max {SAY_MAX} caractères, une dizaine de secondes)"));
+        }
         if let Some(pos) = &scene.position {
             if pos != "top" && pos != "bottom" {
                 err(format!("scène {n} : position « {pos} » (attendu top ou bottom)"));
             }
         }
         if let Some(s) = scene.seconds {
-            if !(1.2..=5.0).contains(&s) {
-                err(format!("scène {n} : durée {s} s hors de 1,2–5 s"));
+            let clip = game.images.get(&scene.image).is_some_and(|d| d.video.is_some());
+            let max = if clip { MAX_SCENE_SECONDS } else { 5.0 };
+            if !(1.2..=max).contains(&s) {
+                err(format!("scène {n} : durée {s} s hors de 1,2–{max} s"));
             }
         }
+    }
+    for e in super::templates::check(post) {
+        err(e);
     }
     if post.caption.trim().is_empty() || chars(&post.caption) > CAPTION_MAX {
         err(format!("légende vide ou trop longue (max {CAPTION_MAX})"));
@@ -124,8 +137,10 @@ pub fn validate_game(game: &Game, posts: &[Post]) -> (Vec<String>, HashSet<Strin
         }
     }
     for id in [&game.end_card.icon, &game.end_card.backdrop].into_iter().flatten() {
-        if !game.images.contains_key(id) {
-            errors.push(format!("{} : image de fin « {id} » absente de game.json", game.id));
+        match game.images.get(id) {
+            None => errors.push(format!("{} : image de fin « {id} » absente de game.json", game.id)),
+            Some(def) if def.video.is_some() => errors.push(format!("{} : « {id} » est un clip vidéo, pas une image de fin", game.id)),
+            Some(_) => {}
         }
     }
     let mut known = HashSet::new();
@@ -152,9 +167,18 @@ mod tests {
         let mut g = game();
         let mut zones = BTreeMap::new();
         zones.insert("chateau".to_string(), Zone { x: 0.5, y: 0.5, zoom: 1.0, fit: None });
-        g.images.insert("jeu".into(), ImageDef { file: "a.png".into(), description: String::new(), zones, spoilers: vec![], kind: None, usable: None });
-        g.images.insert("icone".into(), ImageDef { file: "i.png".into(), description: String::new(), zones: BTreeMap::new(), spoilers: vec![], kind: None, usable: None });
-        g.images.insert("fond".into(), ImageDef { file: "f.png".into(), description: String::new(), zones: BTreeMap::new(), spoilers: vec![], kind: None, usable: None });
+        g.images.insert(
+            "jeu".into(),
+            ImageDef { file: "a.png".into(), description: String::new(), zones, spoilers: vec![], kind: None, usable: None, video: None },
+        );
+        g.images.insert(
+            "icone".into(),
+            ImageDef { file: "i.png".into(), description: String::new(), zones: BTreeMap::new(), spoilers: vec![], kind: None, usable: None, video: None },
+        );
+        g.images.insert(
+            "fond".into(),
+            ImageDef { file: "f.png".into(), description: String::new(), zones: BTreeMap::new(), spoilers: vec![], kind: None, usable: None, video: None },
+        );
         g
     }
 
@@ -166,6 +190,7 @@ mod tests {
             position: None,
             seconds: Some(2.5),
             reveal: None,
+            ..Default::default()
         }
     }
 

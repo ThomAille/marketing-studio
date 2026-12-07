@@ -6,8 +6,11 @@ use serde::Serialize;
 
 use super::assets;
 use super::config::{self, Game, Site, Social};
+use super::locale::Coverage;
 use super::media;
 use super::pipeline::load_ctx;
+use super::pipeline::Ctx;
+use super::plan::Plan;
 use super::plan::{build_plan, PlanStatus};
 use super::state;
 use super::time::local_date;
@@ -23,9 +26,42 @@ pub struct MediaView {
     pub usable: bool,
     pub description: String,
     pub zones: Vec<String>,
+    /// Les cadrages en détail, pour les dessiner sur l'image.
+    pub zone_defs: Vec<ZoneView>,
+    /// Dimensions de l'image convertie (absentes tant qu'elle ne l'est pas).
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     /// Nombre de posts de la réserve qui l'utilisent.
     pub used_by: usize,
     pub end_card: bool,
+    /// Clip vidéo : sa copie lisible, sa durée, son son et ses passages.
+    pub video: Option<ClipView>,
+}
+
+#[derive(Serialize)]
+pub struct ClipView {
+    /// Chemin absolu de la copie préparée (absent tant qu'elle ne l'est pas).
+    pub src: Option<String>,
+    pub duration: f64,
+    pub audio: bool,
+    pub moments: Vec<MomentView>,
+}
+
+#[derive(Serialize)]
+pub struct MomentView {
+    pub name: String,
+    pub start: f64,
+    pub end: f64,
+    pub description: String,
+}
+
+#[derive(Serialize)]
+pub struct ZoneView {
+    pub name: String,
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+    pub fit: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -55,6 +91,40 @@ pub struct ProjectView {
     pub sections: Vec<String>,
     pub next: Option<NextPost>,
     pub published_30d: usize,
+    /// Langue principale puis les autres langues du projet.
+    pub languages: Vec<LanguageView>,
+    /// Ce qu'est le projet (jeu, logiciel, perso, activite, page).
+    pub kind: String,
+    /// Formats publiés ; un projet d'avant les formats publie des vidéos.
+    pub formats: Vec<String>,
+    /// « auto » ou « me ».
+    pub validation: String,
+    pub objective: Option<String>,
+    /// Autres projets que Claude lit pour écrire celui-ci.
+    pub related: Vec<String>,
+    /// Ce que Claude lit pour écrire : dossier du code (absolu) et documents.
+    pub source: Option<String>,
+    pub documents: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageView {
+    pub lang: String,
+    pub main: bool,
+    pub name: String,
+    pub active: bool,
+    /// Compte où partent ses posts (profil du jeu ou de la langue, sinon compte studio).
+    pub account: Option<String>,
+    /// Une autre langue qui publie sur le compte de la langue principale.
+    pub shared_account: bool,
+    pub platforms: Vec<String>,
+    pub rhythm: String,
+    pub queued: usize,
+    pub until: Option<String>,
+    pub published_30d: usize,
+    /// Traductions (autres langues seulement).
+    pub coverage: Option<Coverage>,
 }
 
 #[derive(Serialize)]
@@ -96,24 +166,36 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
     let now = Utc::now();
     let plan = build_plan(ctx.tz, &ctx.games, &st, now, now + Duration::days(180))?;
     let mut out = Vec::new();
-    for (game, posts) in &ctx.games {
+    for (game, posts) in ctx.games.iter().filter(|(g, _)| g.locale.is_none()) {
         let all_posts = config::load_posts(ws, &game.id).unwrap_or_default();
         let manifest = assets::read_manifest(ws, &game.id);
-        let planned: Vec<_> =
-            plan.items.iter().filter(|i| i.game_id == game.id && i.status == PlanStatus::Planned).collect();
+        let planned: Vec<_> = plan.items.iter().filter(|i| i.unit == game.id && i.status == PlanStatus::Planned).collect();
         let mut media: Vec<MediaView> = game
             .images
             .iter()
             .map(|(id, def)| MediaView {
                 id: id.clone(),
                 file: def.file.clone(),
-                thumb: manifest.get(id).map(|e| ws.assets().join(&e.path).to_string_lossy().into_owned()),
+                thumb: manifest.get(id).map(|e| ws.assets().join(e.poster.as_ref().unwrap_or(&e.path)).to_string_lossy().into_owned()),
                 kind: def.kind.clone(),
                 usable: def.is_usable(),
                 description: def.description.clone(),
                 zones: def.zones.keys().cloned().collect(),
+                zone_defs: def.zones.iter().map(|(name, z)| ZoneView { name: name.clone(), x: z.x, y: z.y, zoom: z.zoom, fit: z.fit.clone() }).collect(),
+                width: manifest.get(id).map(|e| e.width),
+                height: manifest.get(id).map(|e| e.height),
                 used_by: all_posts.iter().filter(|p| p.scenes.iter().any(|s| &s.image == id)).count(),
                 end_card: Some(id) == game.end_card.icon.as_ref() || Some(id) == game.end_card.backdrop.as_ref(),
+                video: def.video.as_ref().map(|v| ClipView {
+                    src: manifest.get(id).map(|e| ws.assets().join(&e.path).to_string_lossy().into_owned()),
+                    duration: v.duration,
+                    audio: v.audio,
+                    moments: v
+                        .ordered()
+                        .into_iter()
+                        .map(|(name, m)| MomentView { name: name.clone(), start: m.start, end: m.end, description: m.description.clone() })
+                        .collect(),
+                }),
             })
             .collect();
         media.sort_by(|a, b| b.usable.cmp(&a.usable).then(b.used_by.cmp(&a.used_by)).then(a.id.cmp(&b.id)));
@@ -154,27 +236,65 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
                 .map(|(name, _)| name.to_string())
                 .collect()
             },
-            next: plan
-                .items
-                .iter()
-                .filter(|i| i.game_id == game.id && i.slot > now && i.status != PlanStatus::Failed)
-                .min_by_key(|i| i.slot)
-                .and_then(|i| {
-                    let post = posts.iter().find(|p| p.id == i.post_id)?;
-                    Some(NextPost {
-                        slot: i.slot.with_timezone(&ctx.tz).to_rfc3339(),
-                        hook: post.hook.clone(),
-                        status: format!("{:?}", i.status).to_lowercase(),
-                    })
-                }),
-            published_30d: plan
-                .items
-                .iter()
-                .filter(|i| i.game_id == game.id && i.status == PlanStatus::Published && i.slot > now - Duration::days(30))
-                .count(),
+            next: plan.items.iter().filter(|i| i.unit == game.id && i.slot > now && i.status != PlanStatus::Failed).min_by_key(|i| i.slot).and_then(|i| {
+                let post = posts.iter().find(|p| p.id == i.post_id)?;
+                Some(NextPost { slot: i.slot.with_timezone(&ctx.tz).to_rfc3339(), hook: post.hook.clone(), status: format!("{:?}", i.status).to_lowercase() })
+            }),
+            published_30d: plan.items.iter().filter(|i| i.unit == game.id && i.status == PlanStatus::Published && i.slot > now - Duration::days(30)).count(),
+            languages: languages(&ctx, &plan, game),
             sites: game.sites.clone(),
             platforms: game.platforms.clone().unwrap_or_else(|| ctx.studio.platforms.clone()),
+            kind: game.kind().to_string(),
+            formats: if game.formats.is_empty() { vec!["video".into()] } else { game.formats.clone() },
+            validation: game.validation.clone().unwrap_or_else(|| "auto".into()),
+            objective: game.objective.clone(),
+            related: game.related.clone(),
+            source: source_dir(ws, game).map(|p| p.to_string_lossy().into_owned()),
+            documents: game.chat_context.iter().map(|rel| config_path(ws, game, rel)).collect(),
         });
     }
     Ok(out)
+}
+
+/// Dossier du code du projet, s'il en a un.
+fn source_dir(ws: &Workspace, game: &Game) -> Option<std::path::PathBuf> {
+    if game.assets.source.trim().is_empty() {
+        return None;
+    }
+    ws.root.join(&game.assets.source).canonicalize().ok()
+}
+
+/// Dossier de documents (relatif au dossier du code, ou absolu) en chemin absolu lisible.
+fn config_path(ws: &Workspace, game: &Game, rel: &str) -> String {
+    let p = ws.root.join(&game.assets.source).join(rel);
+    p.canonicalize().unwrap_or(p).to_string_lossy().into_owned()
+}
+
+/// Une ligne par langue du projet : compte, état, réserve et traductions.
+fn languages(ctx: &Ctx, plan: &Plan, main: &Game) -> Vec<LanguageView> {
+    let now = Utc::now();
+    let account = |g: &Game| g.upload_post_profile.clone().or_else(|| ctx.studio.studio_profile.clone());
+    let main_account = account(main);
+    ctx.games
+        .iter()
+        .filter(|(g, _)| g.id == main.id)
+        .map(|(g, _)| {
+            let unit = g.unit();
+            let planned: Vec<_> = plan.items.iter().filter(|i| i.unit == unit && i.status == PlanStatus::Planned).collect();
+            LanguageView {
+                lang: g.language.clone(),
+                main: g.locale.is_none(),
+                name: g.name.clone(),
+                active: g.active,
+                account: account(g),
+                shared_account: g.locale.is_some() && account(g) == main_account,
+                platforms: g.platforms.clone().unwrap_or_else(|| ctx.studio.platforms.clone()),
+                rhythm: rhythm(g),
+                queued: planned.len(),
+                until: planned.last().map(|i| local_date(ctx.tz, i.slot).to_string()),
+                published_30d: plan.items.iter().filter(|i| i.unit == unit && i.status == PlanStatus::Published && i.slot > now - Duration::days(30)).count(),
+                coverage: ctx.coverage.get(&unit).cloned(),
+            }
+        })
+        .collect()
 }

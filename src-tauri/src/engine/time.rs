@@ -5,26 +5,16 @@ use chrono_tz::Tz;
 use super::config::Slot;
 
 pub fn parse_tz(name: &str) -> Result<Tz> {
-    name.parse::<Tz>()
-        .map_err(|e| anyhow!("Fuseau horaire inconnu « {name} » : {e}"))
+    name.parse::<Tz>().map_err(|e| anyhow!("Fuseau horaire inconnu « {name} » : {e}"))
 }
 
 pub fn parse_hhmm(s: &str) -> Result<NaiveTime> {
-    NaiveTime::parse_from_str(s.trim(), "%H:%M")
-        .with_context(|| format!("Heure invalide « {s} » (format attendu HH:MM)"))
+    NaiveTime::parse_from_str(s.trim(), "%H:%M").with_context(|| format!("Heure invalide « {s} » (format attendu HH:MM)"))
 }
 
 /// Créneaux de publication strictement après `from` et jusqu'à `until` inclus, triés.
-pub fn slot_instants(
-    tz: Tz,
-    slots: &[Slot],
-    from: DateTime<Utc>,
-    until: DateTime<Utc>,
-) -> Result<Vec<DateTime<Utc>>> {
-    let parsed: Vec<(&[u32], NaiveTime)> = slots
-        .iter()
-        .map(|s| Ok((s.days.as_slice(), parse_hhmm(&s.time)?)))
-        .collect::<Result<_>>()?;
+pub fn slot_instants(tz: Tz, slots: &[Slot], from: DateTime<Utc>, until: DateTime<Utc>) -> Result<Vec<DateTime<Utc>>> {
+    let parsed: Vec<(&[u32], NaiveTime)> = slots.iter().map(|s| Ok((s.days.as_slice(), parse_hhmm(&s.time)?))).collect::<Result<_>>()?;
     let mut out = Vec::new();
     let mut date = from.with_timezone(&tz).date_naive();
     let last = until.with_timezone(&tz).date_naive();

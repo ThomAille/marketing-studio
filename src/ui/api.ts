@@ -24,14 +24,21 @@ export type Direct = {
   id?: string;
   url?: string;
   message?: string;
+  /** Mode brouillon : tu publies toi-même depuis l'app du réseau. */
+  manual?: boolean;
+  /** Compte pas connecté (Instagram) : tu publies toi-même sur le site du réseau. */
+  unlinked?: boolean;
 };
-export type Connection = { name: string; id?: string | null; handle?: string | null; at: string; refreshed?: string | null };
+/** Chiffres d'une vidéo sur un réseau (absents quand le réseau ne les donne pas). */
+export type Counts = { views?: number; likes?: number; comments?: number; shares?: number };
+export type Connection = { name: string; id?: string | null; handle?: string | null; at: string; expires?: string | null };
 export type DirectStatus = {
   youtubeApp: boolean;
   tiktokApp: boolean;
   instagramApp: boolean;
-  /** réseau → identifiants déjà enregistrés (début de l'ID, présence du secret, adresse de retour Instagram). */
-  apps: Record<string, { id: string | null; secret: boolean; redirect?: string | null }>;
+  linkedinApp: boolean;
+  /** réseau → identifiants déjà enregistrés (début de l'ID, présence du secret, adresse de retour et Configuration ID Instagram). */
+  apps: Record<string, { id: string | null; secret: boolean; redirect?: string | null; config?: string | null }>;
   /** cloudflared installé (Instagram télécharge la vidéo par ce tunnel). */
   cloudflared: boolean;
   /** réseau → compte → connexion */
@@ -41,6 +48,11 @@ export type DirectStatus = {
 export type Item = {
   key: string;
   gameId: string;
+  /** Unité (jeu, langue) à donner aux actions : « jeu » ou « jeu@lang ». */
+  unit: string;
+  language: string;
+  /** Langue du post quand ce n'est pas la langue principale du projet. */
+  locale: string | null;
   gameName: string;
   gameColor: string;
   postId: string;
@@ -58,6 +70,10 @@ export type Item = {
   platforms: string[];
   results: Record<string, PlatformResult>;
   direct: Record<string, Direct>;
+  /** Derniers chiffres relevés, réseau par réseau. */
+  stats: Record<string, Counts>;
+  /** Son tendance TikTok proposé, à choisir dans l'éditeur TikTok. */
+  music: { title: string; artist: string; url?: string | null; why?: string | null; country: string } | null;
   error: string | null;
   scenes: { image: string | null; text: string | null }[];
   generated: boolean;
@@ -69,6 +85,8 @@ export type Overview = {
   weekStart: string;
   days: { date: string; items: Item[] }[];
   skipped: Item[];
+  /** Posts qui ont un brouillon à publier soi-même, jusqu'à deux jours après leur créneau. */
+  toPublish: Item[];
 };
 
 export type RunSummary = {
@@ -89,6 +107,8 @@ export type Health = {
   musicDir: string;
   node: string | null;
   claude: string | null;
+  /** CLI Codex : elle dessine les images des diapositives. */
+  codex: string | null;
   platforms: string[];
   runway: { gameId: string; gameName: string; profile: string; queued: number; until: string | null; emptySoon: number }[];
   lastRun: RunSummary | null;
@@ -104,9 +124,18 @@ export type MediaItem = {
   usable: boolean;
   description: string;
   zones: string[];
+  /** Les cadrages en détail (fractions de l'image). */
+  zoneDefs: { name: string; x: number; y: number; zoom: number; fit: string | null }[];
+  width: number | null;
+  height: number | null;
   usedBy: number;
   endCard: boolean;
+  /** Clip vidéo : sa copie lisible (absente tant qu'elle n'est pas prête), sa durée, son son, ses passages. */
+  video: { src: string | null; duration: number; audio: boolean; moments: Moment[] } | null;
 };
+
+/** Un passage d'un clip, en secondes. */
+export type Moment = { name: string; start: number; end: number; description: string };
 
 export type Project = {
   id: string;
@@ -131,9 +160,66 @@ export type Project = {
   sections: string[];
   next: { slot: string; hook: string; status: string } | null;
   published30d: number;
+  languages: Language[];
+  kind: ProjectKind;
+  formats: string[];
+  validation: 'auto' | 'me';
+  objective: string | null;
+  related: string[];
+  source: string | null;
+  documents: string[];
+};
+
+export type ProjectKind = 'jeu' | 'logiciel' | 'perso' | 'activite' | 'page';
+
+export type PostRef = { id: string; hook: string; reason?: string };
+export type Coverage = { ready: number; missing: PostRef[]; stale: PostRef[]; invalid: PostRef[]; waiting: PostRef[] };
+export type Language = {
+  lang: string;
+  main: boolean;
+  name: string;
+  active: boolean;
+  account: string | null;
+  sharedAccount: boolean;
+  platforms: string[];
+  rhythm: string;
+  queued: number;
+  until: string | null;
+  published30d: number;
+  coverage: Coverage | null;
 };
 
 export type Site = { id: string; label: string; url: string; kind: string; user?: string | null };
+export type Slot = { days: number[]; time: string };
+
+export type LanguageOption = { code: string; captures: number; total: number; storeName: string | null };
+
+/** Page « Langues » : ce qui change d'une langue à l'autre. */
+export type LanguageForm = {
+  lang: string;
+  main: boolean;
+  name: string;
+  active: boolean;
+  ownAccount: boolean;
+  profile: string | null;
+  platforms: string[];
+  socials: { platform: string; profile: string }[];
+  /** null : comme la langue principale (ou la stratégie de contenu). */
+  slots: Slot[] | null;
+  sites: Site[];
+  ctaInstagram: string;
+  ctaLinks: string;
+  endTitle: string;
+  endLines: string[];
+  hashtags: string[];
+  rules: string[];
+  strategySlots: Slot[];
+  inheritedSlots: Slot[];
+  captures: number;
+  missing: string[];
+  studioProfile: string | null;
+  sitePasswordsSet: string[];
+};
 
 export type ProjectForm = {
   id: string;
@@ -162,13 +248,16 @@ export type ProjectForm = {
   ctaLinks: string;
   endTitle: string;
   endLines: string[];
-  endIcon: string | null;
-  endBackdrop: string | null;
   subreddits: string[];
   socials: { platform: string; profile: string }[];
   discordWebhookSet: boolean;
   sitePasswordsSet: string[];
-  images: string[];
+  autoReplies: boolean;
+  kind: ProjectKind;
+  formats: string[];
+  validation: 'auto' | 'me';
+  objective: string;
+  related: string[];
 };
 
 export type StudioForm = {
@@ -180,6 +269,9 @@ export type StudioForm = {
   generationSkills: string[];
   studioProfile: string | null;
   studioPillars: string[];
+  /** youtube, instagram → "auto" ou "draft". */
+  publishModes: Record<string, string>;
+  draftSessionTime: string;
 };
 
 export type Draft = {
@@ -195,6 +287,44 @@ export type Draft = {
   body: string;
   modified: string | null;
   redditUrl: string | null;
+  /** Réponse à un commentaire : le commentaire d'origine. */
+  comment: { network: string; post: string; author: string; said: string; kind: string | null; lang: string | null } | null;
+  /** Post pour un réseau (LinkedIn…) : format, heure (fixée ou calculée), diapositives d'un carrousel. */
+  post: boolean;
+  format: 'text' | 'carousel' | string;
+  slot: string | null;
+  localDate: string | null;
+  localTime: string | null;
+  planned: boolean;
+  caption: string;
+  /** `image` : comme le brouillon la désigne ; `imagePrompt` : ce qu'elle montre (consigne de Codex) ; `imageSrc` : le fichier, s'il existe. */
+  slides: { kicker: string; title: string; body: string; image: string | null; imagePrompt: string; imageSrc: string | null }[];
+  /** Story : les stickers à poser dans Instagram, un par ligne (« Écran 2 : sondage … ») ; s'il y en a, elle se publie à la main. */
+  stickers: string[];
+  /** Validé, il part tout seul à son heure (réseau relié, projet actif). */
+  auto: boolean;
+  /** Envoi commencé, pas encore terminé. */
+  sending: boolean;
+  /** L'envoi automatique s'est arrêté : à toi de voir. */
+  error: string | null;
+  /** Dernier essai manqué, un autre suivra. */
+  note: string | null;
+};
+
+export type CommentStats = {
+  total: number;
+  byKind: [string, number][];
+  autoReplied: number;
+  toValidate: number;
+  riddles: { post: string; found: number; missed: number; pending: number }[];
+  questions: string[];
+};
+
+export type CommentSettings = {
+  projects: { id: string; name: string; color: string; autoReplies: boolean }[];
+  reconnect: { network: string; account: string; name: string }[];
+  chrome: boolean;
+  dailyMax: number;
 };
 
 export type Positioning = {
@@ -207,8 +337,10 @@ export type Positioning = {
   valueProps: { benefit: string; proof: string }[];
   persona: { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
   doNotSay: string[];
+  /** Ce qui change dans une autre langue du projet. */
+  locales?: Record<string, Partial<Omit<Positioning, 'locales'>>>;
 };
-export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean };
+export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; formats?: string[] };
 export type ContentStrategy = {
   skill?: string; updatedAt?: string;
   goal: string;
@@ -217,6 +349,8 @@ export type ContentStrategy = {
   mix: { value: number; promo: number };
   themeDays: { day: number; theme: string; pillar: string }[];
   frequency: { platform: string; perWeek: number; best: string }[];
+  /** Combien de contenus de chaque format, par semaine, sur chaque réseau. */
+  formatMix?: { platform: string; video: number; carrousel: number; image: number; texte: number; story?: number; why: string }[];
   videoSlots: { days: number[]; time: string }[];
   keyDates: { date: string; label: string }[];
 };
@@ -254,6 +388,10 @@ export type ReviewStats = {
   promoShare: number | null; promoTarget: number | null; capacity: number | null;
   platforms: { platform: string; values: [string, string][] }[];
   analyticsError: string | null;
+  comments: CommentStats;
+  /** Chiffres de chaque vidéo, les plus vues d'abord. */
+  videos: ({ key: string; hook: string; date: string; network: string; url: string | null } & Counts)[];
+  videoNotes: string[];
 };
 
 export type Skill = { name: string; description: string; featured: boolean };
@@ -269,12 +407,24 @@ export const api = {
   skip: (gameId: string, postId: string) => invoke<void>('skip_post', { gameId, postId }),
   unskip: (gameId: string, postId: string) => invoke<void>('unskip_post', { gameId, postId }),
   render: (gameId: string, postId: string) => invoke<void>('render_post', { gameId, postId }),
+  /** Copie la vidéo rendue dans ~/Downloads ; renvoie son chemin. */
+  downloadVideo: (gameId: string, postId: string, slot: string | null) => invoke<string>('download_video', { gameId, postId, slot }),
+  markInstagramPublished: (gameId: string, postId: string, url: string | null) =>
+    invoke<void>('mark_instagram_published', { gameId, postId, url }),
   runNow: () => invoke<void>('run_daily_now'),
   saveApiKey: (key: string) => invoke<void>('save_api_key', { key }),
   installSchedule: () => invoke<void>('install_schedule'),
   uninstallSchedule: () => invoke<void>('uninstall_schedule'),
   projects: () => invoke<Project[]>('projects'),
-  scanMedia: (gameId: string) => invoke<void>('scan_media', { gameId }),
+  scanMedia: (gameId: string) => invoke<void>('scan_media', { gameId, files: null }),
+  translate: (gameId: string, lang: string) => invoke<void>('translate_locale', { gameId, lang }),
+  languageForm: (gameId: string, lang: string) => invoke<LanguageForm>('language_form', { gameId, lang }),
+  languageSave: (gameId: string, form: LanguageForm) => invoke<void>('language_save', { gameId, form }),
+  languageAdd: (gameId: string, lang: string) => invoke<void>('language_add', { gameId, lang }),
+  languageOptions: (gameId: string) => invoke<LanguageOption[]>('language_options', { gameId }),
+  languagePrepare: (gameId: string, lang: string) => invoke<void>('language_prepare', { gameId, lang }),
+  languageRemove: (gameId: string, lang: string) => invoke<void>('language_remove', { gameId, lang }),
+  languageActive: (gameId: string, lang: string, on: boolean) => invoke<void>('language_active', { gameId, lang, on }),
   setMediaUsable: (gameId: string, imageId: string, usable: boolean) =>
     invoke<void>('set_media_usable', { gameId, imageId, usable }),
   projectForm: (id: string | null) => invoke<ProjectForm>('project_form', { id }),
@@ -290,6 +440,16 @@ export const api = {
   drafts: () => invoke<Draft[]>('drafts'),
   draftMark: (gameId: string, id: string, done: boolean) => invoke<void>('draft_mark', { gameId, id, done }),
   draftDelete: (gameId: string, id: string) => invoke<void>('draft_delete', { gameId, id }),
+  draftStatus: (gameId: string, id: string, status: 'draft' | 'ready' | 'done', slot: string | null, url: string | null) =>
+    invoke<void>('draft_status', { gameId, id, status, slot, url }),
+  draftSave: (gameId: string, id: string, title: string, body: string, slot: string | null) => invoke<void>('draft_save', { gameId, id, title, body, slot }),
+  draftCarouselPdf: (gameId: string, id: string) => invoke<string>('draft_carousel_pdf', { gameId, id }),
+  /** Codex dessine l'image d'une diapositive (index 0 = la première) ; renvoie `@generated/…`. */
+  draftSlideImage: (gameId: string, id: string, index: number, wish: string, references: string[]) =>
+    invoke<string>('draft_slide_image', { gameId, id, index, wish, references }),
+  draftCommentSend: (gameId: string, id: string, text: string) => invoke<void>('draft_comment_send', { gameId, id, text }),
+  commentSettings: () => invoke<CommentSettings>('comment_settings'),
+  setAutoReplies: (gameId: string, on: boolean) => invoke<void>('set_auto_replies', { gameId, on }),
   draftDiscord: (gameId: string, id: string) => invoke<void>('draft_discord', { gameId, id }),
   draftPublish: (gameId: string, id: string, site: string, publish: boolean) =>
     invoke<string>('draft_publish', { gameId, id, site, publish }),
@@ -299,8 +459,8 @@ export const api = {
   strategyValue: (gameId: string, field: string, value: string) => invoke<void>('strategy_value', { gameId, field, value }),
   strategyStatus: (gameId: string, section: string, id: string, status: string) => invoke<void>('strategy_status', { gameId, section, id, status }),
   reviewStats: (gameId: string) => invoke<ReviewStats>('review_stats', { gameId }),
-  saveDirectApp: (network: string, id: string, secret: string, redirect?: string) =>
-    invoke<void>('save_direct_app', { network, id, secret, redirect: redirect || null }),
+  saveDirectApp: (network: string, id: string, secret: string, redirect?: string, config?: string) =>
+    invoke<void>('save_direct_app', { network, id, secret, redirect: redirect || null, configId: config || null }),
   connectDirect: (network: string, account: string) => invoke<Connection>('connect_direct', { network, account }),
   disconnectDirect: (network: string, account: string) => invoke<void>('disconnect_direct', { network, account }),
   connectX: (account: string, handle: string) => invoke<Connection>('connect_x', { account, handle }),

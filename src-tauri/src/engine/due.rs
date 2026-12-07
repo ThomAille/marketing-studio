@@ -1,6 +1,7 @@
 //! Publication à l'heure prévue des réseaux que personne ne programme à notre place : Instagram
 //! (l'API ne programme pas) et X (Claude dans Chrome). Lancé toutes les 15 minutes par launchd
-//! (`--publish-due`) et à la fin du passage quotidien ; il envoie aussi les brouillons TikTok.
+//! (`--publish-due`) et à la fin du passage quotidien ; il envoie aussi les brouillons TikTok et
+//! les posts texte validés (postdue.rs).
 
 use anyhow::Result;
 use chrono::{Duration, Utc};
@@ -8,6 +9,7 @@ use chrono_tz::Tz;
 
 use super::captions;
 use super::config::{Game, Post};
+use super::connections;
 use super::journal::Logger;
 use super::pipeline::Ctx;
 use super::publish::{self, label, local, Publishers};
@@ -15,7 +17,6 @@ use super::settle;
 use super::state::{self, DirectState, Status};
 use super::workspace::Workspace;
 use super::xpost::{self, Outcome};
-use super::connections;
 
 /// Au-delà, le créneau est manqué (Mac éteint ou en veille) : on ne publie pas des heures après.
 const LATE_HOURS: i64 = 6;
@@ -56,7 +57,10 @@ async fn at_slot(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: Tz,
             continue;
         }
         for net in AT_SLOT {
-            let Some(d) = entry.direct.get(*net) else { continue };
+            // En mode brouillon, c'est l'utilisateur qui publie (manual.rs).
+            let Some(d) = entry.direct.get(*net).filter(|d| !d.manual) else {
+                continue;
+            };
             let name = label(net);
             match d.state {
                 // Un seul passage à la fois (verrou) : « en cours » au début veut dire interrompu.
@@ -77,7 +81,7 @@ async fn at_slot(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: Tz,
                 continue;
             }
             let found = k.split_once('/').and_then(|(g, p)| {
-                let (game, posts) = games.iter().find(|(x, _)| x.id == g)?;
+                let (game, posts) = games.iter().find(|(x, _)| x.unit() == g)?;
                 Some((game, posts.iter().find(|x| x.id == p)?))
             });
             let (Some((game, post)), Some(render)) = (found, entry.render.as_ref()) else {
@@ -136,9 +140,35 @@ async fn at_slot(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: Tz,
 /// Instagram et X à l'heure, brouillons TikTok du jour, puis suivi si quelque chose a bougé.
 pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log: &mut Logger) -> Result<()> {
     let changed = at_slot(pubs, &ctx.games, ctx.tz, log).await?;
+    // Posts texte et carrousels validés (LinkedIn), si le réseau est relié.
+    if let Err(e) = super::postdue::run(pubs.ws, ctx.tz, log).await {
+        log.error(format!("Posts à l'heure : {e:#}"));
+    }
     publish::send_tiktok_drafts(pubs, ctx.tz, daily, log).await?;
-    if changed && !daily {
+    let prepared = super::manual::prepare_instagram(pubs.ws, ctx.tz, daily, log).await?;
+    // Après l'heure : YouTube programmé devenu public ? brouillons publiés depuis l'app ? Vérifié à
+    // chaque passage, pour que le Planning le montre vite et pour les commentaires et statistiques.
+    if (changed || prepared || super::manual::following(pubs.ws)) && !daily {
         settle::settle(pubs, &ctx.games, ctx.tz, log).await?;
+    }
+    if let Err(e) = super::manual::session(pubs.ws, &ctx.studio, ctx.tz, &ctx.games, log) {
+        log.error(format!("Brouillons du jour : {e:#}"));
+    }
+    // Commentaires des vidéos publiées : lecture, classement, réponses (une erreur n'arrête rien).
+    if let Err(e) = super::comments::run(pubs, ctx, log).await {
+        log.error(format!("Commentaires : {e:#}"));
+    }
+    // Chiffres des vidéos publiées, quand leur relevé est dû.
+    let stats = match super::state::load(pubs.ws) {
+        Ok(st) => super::stats::run(pubs, &st, log).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = stats {
+        log.error(format!("Statistiques : {e:#}"));
+    }
+    // Sons tendance TikTok à suggérer pour les vidéos du jour et du lendemain.
+    if let Err(e) = super::music::run(pubs.ws, ctx, log).await {
+        log.error(format!("Sons suggérés : {e:#}"));
     }
     Ok(())
 }
@@ -154,9 +184,7 @@ mod tests {
         std::fs::create_dir_all(root.join("data")).unwrap();
         let ws = Workspace { root: root.clone() };
         let now = Utc::now();
-        let post = |slot: chrono::DateTime<Utc>, net: &str, st: &str| {
-            json!({ "status": "scheduled", "slot": slot, "direct": { net: { "state": st, "account": "studio" } } })
-        };
+        let post = |slot: chrono::DateTime<Utc>, net: &str, st: &str| json!({ "status": "scheduled", "slot": slot, "direct": { net: { "state": st, "account": "studio" } } });
         let state = json!({ "posts": {
             "g/late": post(now - Duration::hours(8), "instagram", "waiting"),
             "g/cut": post(now - Duration::hours(1), "x", "sending"),

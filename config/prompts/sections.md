@@ -25,9 +25,10 @@ Skills : `product-marketing` (méthode April Dunford, puis hiérarchie des messa
 }
 ```
 3 `valueProps` exactement. Rien d'inventé : chaque preuve doit exister dans le jeu.
+Projet multilingue (game.json › `locales`) : `"locales": { "en": { … } }` reprend les mêmes champs, seulement ce qui change dans cette langue (cible, preuves avec les mots de l'interface de cette langue, `doNotSay`…). Garde-le et mets-le à jour avec le reste.
 
 ## content.json — Stratégie de contenu
-Skill : `content-calendar` (piliers, règle 80/20, jours thématiques, fréquences par réseau, dates clés).
+Skill : `content-calendar` (piliers, règle 80/20, jours thématiques, fréquences par réseau, dates clés), et `social-content` pour les modèles de vidéo de chaque pilier (« Video Script Hooks », règles TikTok) et le mélange de formats de chaque réseau.
 
 ```json
 {
@@ -36,18 +37,21 @@ Skill : `content-calendar` (piliers, règle 80/20, jours thématiques, fréquenc
   "goal": "Objectif principal (téléchargements, joueurs de la beta, communauté…)",
   "capacityPerWeek": 7,
   "pillars": [
-    { "id": "enigmes", "name": "Énigmes", "share": 30, "description": "Ce que couvre ce pilier", "promotional": false }
+    { "id": "enigmes", "name": "Énigmes", "share": 30, "description": "Ce que couvre ce pilier", "promotional": false, "formats": ["defi", "classique"] }
   ],
   "mix": { "value": 80, "promo": 20 },
   "themeDays": [{ "day": 1, "theme": "Thème du lundi", "pillar": "enigmes" }],
   "frequency": [{ "platform": "tiktok", "perWeek": 5, "best": "18h-21h" }],
+  "formatMix": [{ "platform": "instagram", "video": 2, "carrousel": 1, "image": 1, "texte": 0, "story": 3, "why": "Les Reels font découvrir, le carrousel fait enregistrer, les stories font participer" }],
   "videoSlots": [{ "days": [1, 2, 3, 4, 5, 6, 7], "time": "18:30" }],
   "keyDates": [{ "date": "2026-12-24", "label": "Pourquoi cette date compte" }]
 }
 ```
 - 3 à 5 piliers ; `id` en minuscules et tirets ; la somme des `share` fait 100 ; `promotional: true` pour les piliers de promotion (ensemble ≈ `mix.promo`).
+- `formats` : 1 à 3 modèles de vidéo qui servent le pilier, parmi `classique` (accroche puis cartes de texte), `liste` (un top numéroté), `tuto` (étapes et barre de progression), `defi` (compte à rebours, réponse en commentaire), `recit` (sous-titres mot à mot : POV, histoire) et `avant-apres` (un volet compare deux visuels). Choisis-les avec les formats de social-content, d'après ce que le pilier doit faire (faire commenter, apprendre, raconter, montrer un changement) et les visuels du projet.
+- `formatMix` : pour chaque réseau du projet, combien de contenus de chaque format par semaine (`video` : vidéo verticale courte ; `carrousel` : diapositives à faire glisser ; `image` : un post d'une seule image ; `texte` : un post texte ; `story` : une story Instagram de 1 à 7 écrans, pour faire participer avec un sondage ou une question — content-calendar en conseille 3 par semaine au moins, une par jour idéalement), et pourquoi en une phrase. Choisis-le avec social-content (ce que chaque réseau récompense, ce que chaque format fait : découvrir, enregistrer, commenter) et ce que le projet peut produire ; le total d’un réseau, stories à part, suit sa `frequency`. La page « Créer un contenu » de l'Atelier s'en sert pour conseiller un format.
 - `videoSlots` : quand l'app publie les vidéos courtes (jours 1 = lundi … 7 = dimanche, heure locale). Il doit être tenable avec `capacityPerWeek`.
-- Réseaux : `tiktok`, `instagram`, `youtube`, `x`, `discord`, `reddit`.
+- Réseaux : `tiktok`, `instagram`, `youtube`, `linkedin`, `x`, `threads`, `bluesky`, `discord`, `reddit`.
 - Les posts de la réserve (`posts.json`) utilisent ces `id` de piliers dans leur champ `pillar`.
 
 ## ideas.json — Réserve d'idées (calendrier)
@@ -61,7 +65,7 @@ Skill : `content-calendar` (« content bank » par pilier, file de recyclage).
   "repurpose": ["Contenu existant → ce qu'on peut en tirer"]
 }
 ```
-`format` : video, carrousel, texte, article, annonce. `status` : idee, retenue, faite.
+`format` : video, carrousel, image, story, texte, article, annonce ; répartis les idées entre les formats d'après le `formatMix` de la stratégie de contenu. `status` : idee, retenue, faite (une idée passe « retenue » quand on la crée dans l'Atelier).
 
 ## launch.json — Lancement
 Skill : `launch-strategy`.
@@ -115,4 +119,4 @@ Skill : `content-calendar` (suivi hebdomadaire et revue mensuelle).
   "decisions": ["Ce qu'on change le mois prochain (piliers, formats, horaires…)"]
 }
 ```
-Appuie-toi sur `data/state.json` (ce qui a été publié et ses résultats), les statistiques que l'app te donne et la stratégie de contenu. Si les données manquent, dis-le dans `learnings` plutôt que d'inventer.
+Appuie-toi sur `data/state.json` (ce qui a été publié et ses résultats), `data/comments.json` (commentaires classés : questions fréquentes, énigmes trouvées ou ratées, critiques), `data/stats.json` (vues, j'aime, commentaires et partages de chaque vidéo par réseau, avec un point par jour dans `history` : c'est là que tu vois ce qui marche), les statistiques que l'app te donne et la stratégie de contenu. Si les données manquent, dis-le dans `learnings` plutôt que d'inventer.

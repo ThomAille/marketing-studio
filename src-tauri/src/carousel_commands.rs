@@ -1,0 +1,89 @@
+//! Commandes de l'Atelier : créer un contenu, puis les carrousels (et posts image) : créer, lire,
+//! retoucher, revenir à une version, exporter. La conversation de chaque carrousel passe par les
+//! commandes du chat (contexte « <projet>/post/<id> »).
+
+use tauri::{AppHandle, Manager, State};
+
+use crate::commands::{err, AppState, CmdResult};
+use crate::engine::carousel::{self, Design, Detail};
+use crate::engine::creation::{self, Created};
+
+/// « Créer un contenu » : la vidéo, le carrousel, l'image ou le post texte, qui reprend la conversation de création.
+#[tauri::command]
+pub fn content_create(
+    state: State<'_, AppState>,
+    game_id: String,
+    kind: String,
+    channel: Option<String>,
+    title: Option<String>,
+    idea: Option<String>,
+) -> CmdResult<Created> {
+    // La conversation de création ne change pas de place pendant que Claude y répond.
+    if state.chat.status().context.as_deref() == Some(creation::context(&game_id).as_str()) {
+        return Err("Attends la fin de la réponse de Claude".into());
+    }
+    creation::create(&state.ws, &game_id, &kind, channel.as_deref(), title.as_deref(), idea.as_deref()).map_err(err)
+}
+
+/// Le carrousel tel que l'Atelier le montre ; ses polices et images deviennent lisibles par la page.
+fn shown(app: &AppHandle, detail: Detail) -> Detail {
+    let scope = app.asset_protocol_scope();
+    for file in &detail.files {
+        let _ = scope.allow_file(file);
+    }
+    detail
+}
+
+/// Nouveau carrousel vide (ou post image, `kind` = "image", ou story, `kind` = "story"), que Claude montera ; renvoie son id.
+#[tauri::command]
+pub fn carousel_create(state: State<'_, AppState>, game_id: String, channel: Option<String>, kind: Option<String>) -> CmdResult<String> {
+    carousel::create(&state.ws, &game_id, channel.as_deref(), kind.as_deref().unwrap_or("carousel")).map_err(err)
+}
+
+/// `asset_base` : le préfixe des fichiers locaux dans la page (`convertFileSrc('')`).
+#[tauri::command]
+pub fn carousel_detail(app: AppHandle, state: State<'_, AppState>, game_id: String, id: String, asset_base: String) -> CmdResult<Detail> {
+    carousel::detail(&state.ws, &game_id, &id, &asset_base).map(|d| shown(&app, d)).map_err(err)
+}
+
+/// Retouche faite dans l'Atelier (maquette, et la légende si elle est donnée) ; renvoie le carrousel à jour.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn carousel_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+    id: String,
+    design: Design,
+    caption: Option<String>,
+    label: Option<String>,
+    asset_base: String,
+) -> CmdResult<Detail> {
+    carousel::save(&state.ws, &game_id, &id, &design, caption.as_deref(), label).map_err(err)?;
+    carousel::detail(&state.ws, &game_id, &id, &asset_base).map(|d| shown(&app, d)).map_err(err)
+}
+
+#[tauri::command]
+pub fn carousel_restore(app: AppHandle, state: State<'_, AppState>, game_id: String, id: String, n: u32, asset_base: String) -> CmdResult<Detail> {
+    carousel::restore(&state.ws, &game_id, &id, n).map_err(err)?;
+    carousel::detail(&state.ws, &game_id, &id, &asset_base).map(|d| shown(&app, d)).map_err(err)
+}
+
+/// Titre, réseau ou heure (locale du studio, vide = prochain créneau libre).
+#[tauri::command]
+pub fn carousel_settings(
+    state: State<'_, AppState>,
+    game_id: String,
+    id: String,
+    title: Option<String>,
+    channel: Option<String>,
+    slot: Option<String>,
+) -> CmdResult<()> {
+    carousel::settings(&state.ws, &game_id, &id, title.as_deref(), channel.as_deref(), slot.as_deref()).map_err(err)
+}
+
+/// Une image PNG par diapositive dans ~/Downloads ; renvoie le dossier.
+#[tauri::command]
+pub async fn carousel_images(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
+    carousel::images(&state.ws, &game_id, &id).await.map(|p| p.to_string_lossy().into_owned()).map_err(err)
+}

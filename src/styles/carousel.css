@@ -1,0 +1,124 @@
+/* Atelier des carrousels : la diapositive en grand, sa pellicule, ses réglages. Les diapositives
+   elles-mêmes ont leur feuille (.cs, posée par le moteur avec les couleurs et polices du projet). */
+
+/* ---------- dans la liste de l'Atelier */
+.cs-card { grid-template-columns: 72px 1fr; }
+.cs-card-thumb {
+  position: relative; width: 72px; aspect-ratio: 4 / 5; border-radius: var(--r-md); overflow: hidden; display: flex; align-items: flex-end;
+  padding: 6px; background: color-mix(in srgb, var(--project, var(--accent)) 30%, var(--bg-sunken)); border: 1px solid var(--border-subtle);
+}
+.cs-card-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.55; }
+.cs-card-thumb b {
+  position: relative; font-size: 9.5px; line-height: 1.2; font-weight: 650; color: #fff; text-shadow: 0 1px 4px rgb(0 0 0 / 0.6);
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ---------- la scène */
+.cs-stage { gap: 8px; }
+.cs-tools { flex: none; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-subtle); min-height: 30px; }
+.cs-tools .icon-btn { width: 28px; height: 28px; padding: 5px; }
+.cs-tools button.on { background: var(--watch-soft); border-color: var(--watch); color: var(--watch); }
+.cs-count { font-weight: 550; color: var(--fg-muted); }
+#cs-box { overflow: hidden; }
+.cs-frame { position: relative; box-shadow: var(--shadow-pop); user-select: none; -webkit-user-select: none; }
+.cs-frame .cs-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--k, 0.4)); }
+.cs-frame .b { cursor: grab; }
+.cs-frame .b:hover { outline: calc(1.5px / var(--k, 0.4)) dashed rgb(59 130 246 / 0.75); outline-offset: calc(3px / var(--k, 0.4)); }
+.cs-frame .b:active { cursor: grabbing; }
+.cs-frame.commenting, .cs-frame.commenting .b { cursor: crosshair; }
+.cs-frame.commenting .b:hover { outline: none; }
+.cs .cs-writing { white-space: pre-wrap; cursor: text; outline: none !important; caret-color: var(--hi); user-select: text; -webkit-user-select: text; }
+.cs-frame.empty {
+  display: grid; place-items: center; padding: 24px; border: 1.5px dashed var(--border-default); border-radius: var(--r-lg);
+  background: var(--bg-surface); box-shadow: none;
+}
+.cs-empty { max-width: 340px; display: grid; gap: 14px; justify-items: center; text-align: center; color: var(--fg-muted); font-size: 13px; line-height: 1.55; }
+
+/* Le bloc choisi : cadre bleu, nom, poignée de largeur. */
+.cs-sel { position: absolute; z-index: 3; pointer-events: none; border: 1.5px solid #3b82f6; border-radius: 2px; }
+.cs-sel.editing { border-style: dashed; }
+.cs-sel-name {
+  position: absolute; left: -1.5px; bottom: 100%; padding: 1px 6px; border-radius: 4px 4px 0 0; white-space: nowrap;
+  background: #3b82f6; color: #fff; font: 600 10.5px/1.5 var(--font-sans);
+}
+.cs-handle {
+  position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px; pointer-events: auto; cursor: nwse-resize;
+  background: #3b82f6; border: 2px solid #fff; border-radius: 3px; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.cs-sel.editing .cs-handle { display: none; }
+.cs-guides { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.cs-guide { position: absolute; background: #ff2d95; box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.5); }
+.cs-guide.v { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
+.cs-guide.h { left: 0; right: 0; height: 2px; margin-top: -1px; }
+.cs-pin-form { z-index: 4; }
+.cs-frame .pin.new { z-index: 4; pointer-events: none; }
+.cs-hint { flex: none; min-height: 16px; font-size: 11.5px; color: var(--fg-faint); text-align: center; }
+
+/* La pellicule */
+.cs-strip { flex: none; display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 4px 2px 6px; }
+.cs-thumb { position: relative; flex: none; padding: 0; border: 2px solid transparent; border-radius: 6px; cursor: pointer; line-height: 0; }
+.cs-thumb:hover { border-color: var(--border-strong); }
+.cs-thumb.on { border-color: var(--accent); }
+.cs-mini { display: block; position: relative; overflow: hidden; border-radius: 4px; pointer-events: none; }
+.cs-mini .cs-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cs-thumb-n {
+  position: absolute; left: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; line-height: 1.5;
+  background: rgb(0 0 0 / 0.62); color: #fff; font: 600 10px/1.5 var(--font-mono);
+}
+.cs-thumb-warn { position: absolute; right: 3px; top: 3px; display: grid; padding: 2px; border-radius: 50%; background: rgb(0 0 0 / 0.62); color: var(--watch); line-height: 0; }
+.cs-add { flex: none; width: 44px; height: 56px; display: grid; place-items: center; border-style: dashed; color: var(--fg-subtle); background: transparent; }
+
+/* ---------- le panneau de droite */
+.cs-group { display: grid; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }
+.cs-group:last-child { border-bottom: none; padding-bottom: 0; }
+.cs-label { font-size: 10.5px; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--fg-faint); }
+.cs-sub { font-size: 11.5px; color: var(--fg-subtle); min-width: 64px; }
+.cs-mono { font: 500 11px var(--font-mono); color: var(--fg-subtle); min-width: 44px; text-align: right; }
+.cs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cs-row.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cs-row .icon-btn { width: 28px; height: 28px; padding: 5px; }
+.cs-row button.on, .cs-row .icon-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.cs-row input[type='range'] { flex: 1; min-width: 70px; }
+.cs-btns { display: inline-flex; gap: 4px; }
+.cs-btns + .cs-btns { margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
+.cs-fields textarea { resize: vertical; }
+
+.cs-layouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cs-layout {
+  display: grid; gap: 4px; justify-items: center; padding: 5px 4px 4px; font-size: 10.5px; line-height: 1.2; font-weight: 450;
+  background: transparent; border: 1px solid var(--border-subtle); color: var(--fg-subtle);
+}
+.cs-layout.on { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); font-weight: 550; }
+.cs-sketch { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; border-radius: 3px; overflow: hidden; background: var(--bg-raised); }
+.cs-sketch i { position: absolute; display: block; font-style: normal; }
+.cs-sketch .sk-fill { inset: 0; }
+.cs-sketch .sk-fill.dark { background: color-mix(in oklch, var(--fg) 55%, var(--bg-raised)); }
+.cs-sketch .sk-fill.pic { background: linear-gradient(160deg, color-mix(in srgb, var(--project, var(--accent)) 70%, transparent), var(--bg-sunken)); }
+.cs-sketch .sk-line { left: 14%; height: 6%; border-radius: 2px; background: var(--fg-faint); }
+.cs-sketch .sk-line.light { background: #fff; }
+.cs-sketch .sk-fill.dark ~ .sk-line { background: var(--bg-raised); }
+.cs-sketch .sk-line.c { left: 20%; }
+.cs-sketch .w40 { width: 40%; } .cs-sketch .w50 { width: 50%; } .cs-sketch .w60 { width: 60%; } .cs-sketch .w70 { width: 70%; } .cs-sketch .w80 { width: 72%; }
+.cs-sketch .mid0 { top: 28%; height: 4%; } .cs-sketch .mid { top: 40%; } .cs-sketch .mid2 { top: 52%; height: 4%; }
+.cs-sketch .low { top: 68%; } .cs-sketch .low2 { top: 80%; height: 4%; }
+.cs-sketch .sk-img { left: 10%; right: 10%; top: 10%; height: 46%; border-radius: 3px; background: color-mix(in srgb, var(--project, var(--accent)) 55%, var(--bg-sunken)); }
+.cs-sketch .sk-num { left: 14%; top: 16%; font: 750 17px/1 var(--font-sans); color: var(--fg-muted); }
+.cs-sketch .sk-quote { left: 12%; top: 6%; font: 700 26px/1 Georgia, serif; color: var(--fg-muted); }
+.cs-sketch .sk-dot { left: 14%; width: 10%; aspect-ratio: 1; border-radius: 50%; background: var(--fg-faint); }
+.cs-sketch .sk-dot::after { content: ''; position: absolute; left: 170%; top: 28%; width: 480%; height: 44%; border-radius: 2px; background: inherit; }
+.cs-sketch .d1 { top: 24%; } .cs-sketch .d2 { top: 44%; } .cs-sketch .d3 { top: 64%; }
+.cs-sketch .sk-logo { left: 36%; top: 24%; width: 28%; aspect-ratio: 1; border-radius: 26%; background: color-mix(in srgb, var(--project, var(--accent)) 60%, var(--bg-sunken)); }
+
+.cs-swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; background: var(--c); border: 2px solid var(--border-default); }
+.cs-swatch.on { box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent); }
+.cs-swatch.auto { background: var(--bg-raised); font: 650 10px var(--font-sans); color: var(--fg-subtle); }
+
+.cs-imgrow { display: flex; align-items: center; gap: 10px; }
+.cs-imgthumb { flex: none; width: 56px; height: 56px; display: grid; place-items: center; overflow: hidden; border-radius: var(--r-md); background: var(--bg-raised); color: var(--fg-faint); }
+.cs-imgthumb img { width: 100%; height: 100%; object-fit: cover; }
+.cs-imgacts { display: flex; flex-wrap: wrap; gap: 6px; }
+.cs-range { display: grid; gap: 2px; }
+.cs-draw { display: grid; gap: 6px; }
+.cs-draw textarea { font-size: 12.5px; resize: vertical; }
+.cs-pick-thumb { aspect-ratio: 1; }
+.cs-work .pick.on { border-color: var(--accent); background: var(--accent-soft); }
