@@ -33,7 +33,7 @@ function renderItems() {
   }
   if (!chat.items.length && !chat.busy) {
     el.innerHTML = `<div class="chat-empty">
-      <p>Pose une question marketing ou demande une tâche : l’assistant choisit la bonne méthode OpenClaudia, lit la config de tes jeux et te demande ton accord pour ce que son mode ne laisse pas passer.</p>
+      <p>Pose une question marketing ou demande une tâche : Claude choisit la bonne méthode OpenClaudia, lit la config de tes projets et te demande ton accord pour ce que son mode ne laisse pas passer.</p>
       <div class="suggestions">${suggestions(hooks.projects().find((p) => p.id === chat.context)).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     </div>`;
     return;

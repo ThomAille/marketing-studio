@@ -1,17 +1,17 @@
 import type { Project } from './api';
 import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { C } from './carouselState';
-import { dateShort, esc, fileUrl, shortDay } from './format';
+import { dateShort, esc, fileUrl } from './format';
 import { icon } from './icons';
-import { netName } from './posts';
+import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
+import { cleanTitle, postStep, whenOf } from './lexicon';
+import { postPublishTab } from './publishTab';
 import { refsField } from './slideRefs';
 import { app } from './state';
-import { MAX_SCREENS, isStory, stickerBox, storyEmptyChat, storyEmptyStage, storyPostTab, unitOf } from './storyView';
+import { MAX_SCREENS, isStory, stickerBox, storyEmptyChat, storyEmptyStage, unitOf } from './storyView';
 
 /** Les morceaux de l'Atelier des carrousels en HTML : la liste, la barre, la pellicule, le panneau de droite. */
 
-export const RATIOS: [string, string][] = [['4:5', '4:5 · portrait (Instagram, LinkedIn)'], ['1:1', '1:1 · carré'], ['3:4', '3:4 · portrait haut'], ['9:16', '9:16 · plein écran (TikTok, story)']];
-const MAX: Record<string, number> = { linkedin: 3000, x: 280, threads: 500, bluesky: 300, instagram: 2200, facebook: 63206, tiktok: 4000 };
 export const BLOCK_LABEL: Record<string, string> = { kicker: 'surtitre', title: 'titre', text: 'texte', number: 'chiffre', image: 'image', sticker: 'sticker' };
 const COLOR_LABEL: Record<string, string> = { clair: 'Clair', sombre: 'Sombre', vive: 'Couleur vive', accent: 'Mise en avant', encre: 'Encre', papier: 'Papier', blanc: 'Blanc' };
 
@@ -24,14 +24,6 @@ export const rich = (s: string) =>
     .replace(/\n/g, '<br>');
 
 export const layoutOf = (d: CarouselDetail, s: SlideDesign | undefined): Layout => d.layouts.find((l) => l.id === s?.layout) ?? d.layouts[1];
-
-/** Où en est le carrousel, en quelques mots. */
-export function stateLine(d: { status: string; auto: boolean; localDate: string | null; localTime: string | null }) {
-  const at = d.localDate ? ` · ${shortDay(d.localDate)} ${d.localTime ?? ''}` : '';
-  if (d.status === 'done') return { tone: 'pub', text: `Publié${at}` };
-  if (d.status === 'ready') return { tone: 'prog', text: `${d.auto ? 'Part tout seul' : 'Validé'}${at}` };
-  return { tone: 'plan', text: d.localDate ? `À valider${at}` : 'À valider · sans heure' };
-}
 
 // ---------------------------------------------------------------- espace de travail
 
@@ -51,37 +43,43 @@ export const workView = (p: Project) => `
     </div>
   </div>`;
 
-export function barView(p: Project, d: CarouselDetail) {
-  const line = stateLine(d);
+export function barView(_p: Project, d: CarouselDetail) {
+  const image = d.format === 'image';
+  const story = isStory(d);
+  const n = d.design.slides.length;
+  const step = postStep(d, n > 0);
   const versions = d.versions
     .slice()
     .reverse()
     .map((v) => `<option value="${v.n}">v${v.n} · ${v.by === 'claude' ? 'Claude' : v.by === 'codex' ? 'Codex' : 'toi'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
     .join('');
-  const busy = (k: 'pdf' | 'png') => (C.exporting === k ? 'disabled' : '');
-  const image = d.format === 'image';
-  const story = isStory(d);
-  const none = d.design.slides.length ? '' : 'disabled';
-  const status =
-    d.status === 'draft'
-      ? `<button class="primary small" data-cs-validate ${d.slot && d.design.slides.length ? '' : 'disabled title="Choisis d’abord une heure (onglet Post)"'}>${icon('check', 14)} Valider</button>`
-      : d.status === 'ready'
-        ? '<button class="ghost small" data-cs-unvalidate>Remettre à relire</button>'
-        : '';
-  return `
-    <button class="ghost small" data-cs-back title="Toutes les créations de l'atelier">${icon('left', 15)} Atelier</button>
-    <span class="project-dot"></span>
-    <h1 class="atelier-title">${esc(d.title)}</h1>
-    <span class="badge t-${line.tone}">${esc(netName(d.channel))} · ${esc(line.text)}</span>
-    ${d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Revenir à une version (la version actuelle reste dans la liste)"><option selected>Versions…</option>${versions}</select>` : ''}
-    <span class="bar-spacer"></span>
-    <button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
-    <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>
-    ${image || story ? '' : `<button class="small" data-cs-export="pdf" ${busy('pdf')} ${none} title="Un PDF, le format des carrousels LinkedIn">${icon('download', 13)} ${C.exporting === 'pdf' ? 'PDF…' : 'PDF'}</button>`}
-    <button class="small" data-cs-export="png" ${busy('png')} ${none} title="${image ? 'L’image du post, en PNG' : story ? 'Une image PNG par écran, sans les stickers (à poser dans Instagram)' : 'Une image PNG par diapositive (Instagram, TikTok)'}">${icon('image', 13)} ${C.exporting === 'png' ? 'Image…' : image ? 'Image' : 'Images'}</button>
-    ${status}
-    <button class="${C.confirmRemove ? 'danger small' : 'ghost icon-btn'}" data-cs-remove title="Mettre ${image ? 'le post' : story ? 'la story' : 'le carrousel'} à la corbeille">${icon('trash', 15)}${C.confirmRemove ? ' Supprimer ?' : ''}</button>
-    <span class="muted bar-project">${esc(p.name)}</span>`;
+  const off = C.exporting || !n ? 'disabled' : '';
+  const exports = image
+    ? item(`data-cs-export="png" ${off}`, 'download', C.exporting ? 'Export…' : 'Télécharger l’image')
+    : `${story ? '' : item(`data-cs-export="pdf" ${off}`, 'download', C.exporting === 'pdf' ? 'PDF…' : 'Télécharger le PDF (LinkedIn)')}${item(`data-cs-export="png" ${off}`, 'download', C.exporting === 'png' ? 'Images…' : story ? 'Télécharger les images (sans les stickers)' : 'Télécharger les images')}`;
+  const more = `${exports}${d.status === 'ready' && !d.auto ? item('data-cs-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
+    ${item('data-cs-remove', 'trash', C.confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
+  const options = d.slot ? whenOption('data-cs-validate', d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
+  const later = d.problems.length ? `<span class="ed-blocked">${d.problems.length} point${d.problems.length > 1 ? 's' : ''} à revoir : <button class="link-btn" data-cs-tab="post">voir Publication</button></span>` : '';
+  const validate =
+    d.status === 'done' ? ''
+    : d.status === 'ready' ? '<button class="small" data-cs-unvalidate>Repasser en brouillon</button>'
+    : validateMenu(`${options}${whenAt('data-cs-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}${later}`, !n);
+  return edBar({
+    back: 'data-cs-back',
+    titleAttr: 'data-cs-set="title"',
+    title: cleanTitle(d.title, d.format),
+    format: d.format,
+    nets: [d.channel],
+    step,
+    stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
+    versions: d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Revenir à une version (la version actuelle reste dans la liste)"><option selected>Versions…</option>${versions}</select>` : '',
+    undo: `<button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
+      <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>`,
+    more,
+    openMenu: C.confirmRemove ? 'more' : undefined,
+    validate,
+  });
 }
 
 export function toolsView(d: CarouselDetail) {
@@ -147,9 +145,9 @@ export const emptyChat = (d: CarouselDetail) => {
 const tabs = (d: CarouselDetail) =>
   `<div class="side-tabs">${(
     [
-      ['slide', unitOf(d)],
-      ['post', 'Post'],
-      ['media', 'Images'],
+      ['slide', d.format === 'image' ? 'Image' : `${isStory(d) ? 'Écrans' : 'Diapositives'} ${d.design.slides.length}`],
+      ['post', 'Publication'],
+      ['media', 'Médiathèque'],
     ] as const
   )
     .map(([k, l]) => `<button class="side-tab ${C.tab === k ? 'active' : ''}" data-cs-tab="${k}">${l}</button>`)
@@ -293,52 +291,6 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null) {
   </div>`;
 }
 
-type Check = { ok: boolean; label: string; text: string };
-
-/** La légende, réseau par réseau (méthode social-content). */
-function captionChecks(channel: string, text: string): Check[] {
-  const n = [...text].length;
-  const first = text.split('\n').find((l) => l.trim()) ?? '';
-  const out: Check[] = [];
-  if (MAX[channel]) out.push({ ok: n <= MAX[channel], label: 'Longueur', text: `${n.toLocaleString('fr-FR')} caractères sur ${MAX[channel].toLocaleString('fr-FR')}` });
-  out.push({ ok: !/\*\*|^#+ /m.test(text), label: 'Texte brut', text: `${netName(channel)} n’affiche pas le Markdown` });
-  if (channel === 'instagram') {
-    out.push({ ok: [...first].length <= 125, label: 'Accroche', text: 'la première ligne tient avant « plus » (125 caractères)' });
-    const tags = (text.match(/#[\p{L}\d_]+/gu) ?? []).length;
-    out.push({ ok: tags >= 5 && tags <= 15, label: 'Hashtags', text: `${tags} hashtag${tags > 1 ? 's' : ''}, 5 à 15 conseillés` });
-  }
-  if (channel === 'linkedin') {
-    const hook = text.split('\n').filter((l) => l.trim()).slice(0, 2).join('\n');
-    out.push({ ok: [...hook].length <= 210, label: 'Accroche', text: 'les 2 premières lignes tiennent avant « voir plus » (210 caractères)' });
-    out.push({ ok: !/https?:\/\//.test(text), label: 'Lien', text: 'aucun lien dans le post : il va en premier commentaire' });
-  }
-  return out;
-}
-
-function postTab(d: CarouselDetail, caption: string, videoProject: boolean) {
-  if (isStory(d)) return storyPostTab(d);
-  const slot = d.localDate && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '';
-  const when = d.planned && d.localDate ? `Sans heure fixée, il part ${shortDay(d.localDate)} à ${d.localTime} (prochain créneau libre).` : videoProject ? 'Les créneaux du projet sont ceux des vidéos : choisis l’heure de ce carrousel.' : 'Vide : le prochain créneau libre du projet.';
-  const max = MAX[d.channel];
-  return `<div class="side-body">
-    <label>Titre du post<input data-cs-set="title" value="${esc(d.title)}" /></label>
-    <div class="cs-row two">
-      <label>Réseau<select data-cs-set="channel">${d.networks.map((n) => `<option value="${esc(n)}" ${n === d.channel ? 'selected' : ''}>${esc(netName(n))}</option>`).join('')}</select></label>
-      <label>Format<select data-cs-ratio>${RATIOS.map(([r, l]) => `<option value="${r}" ${r === d.design.ratio ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-    </div>
-    <label>Publication<input type="datetime-local" data-cs-set="slot" value="${esc(slot)}" ${d.status === 'done' ? 'disabled' : ''} /></label>
-    <p class="muted small-text">${esc(when)}${d.status === 'ready' ? ' Validé : il garde cette heure.' : ''}</p>
-    <label>Légende ${max ? `<span class="counter ${[...caption].length > max ? 'over' : ''}">${[...caption].length}/${max}</span>` : ''}
-      <textarea data-cs-caption rows="9" placeholder="La légende du post : l’accroche, puis l’appel à l’action et les hashtags">${esc(caption)}</textarea></label>
-    <div class="post-checks"><span class="new-label">Vérifié avant publication</span>
-      ${captionChecks(d.channel, caption)
-        .map((c) => `<span class="check-line ${c.ok ? 'ok' : 'ko'}">${icon(c.ok ? 'ok' : 'alert', 13)}<span><strong>${esc(c.label)}</strong> · ${esc(c.text)}</span></span>`)
-        .join('')}
-      ${d.problems.map((p) => `<span class="check-line ko">${icon('alert', 13)}<span>${p.slide !== null ? `<button class="link-btn" data-cs-go="${p.slide}">${esc(p.text)}</button>` : esc(p.text)}</span></span>`).join('')}
-    </div>
-  </div>`;
-}
-
 function mediaTab(p: Project, d: CarouselDetail) {
   const s = d.design.slides[C.slide];
   if (!s) return '<div class="side-empty"><p class="muted">Ajoute d’abord une diapositive.</p></div>';
@@ -360,7 +312,7 @@ function mediaTab(p: Project, d: CarouselDetail) {
 }
 
 export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean) {
-  const body = C.tab === 'post' ? postTab(d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow);
+  const body = C.tab === 'post' ? postPublishTab(d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow);
   const error = d.error ? `<div class="problems"><strong>${icon('alert', 13)} La maquette écrite ne se lit pas</strong><span>${esc(d.error)}</span><span>L’aperçu montre la dernière version gardée.</span></div>` : '';
   return `${tabs(d)}${error}${body}`;
 }

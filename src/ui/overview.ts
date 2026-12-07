@@ -3,7 +3,10 @@ import { NETWORKS } from './api';
 import { app } from './state';
 import { dateTime, esc, hookHtml, languageLabel, languagesLine, shortDay } from './format';
 import { icon, type IconName } from './icons';
-import { initials } from './shell';
+import { initials, strategyCount, strategyTabs } from './shell';
+import { draftList } from './drafts';
+import { cleanTitle, postStep } from './lexicon';
+import { netName } from './posts';
 import { ALL_NETWORKS, formatLabel, hasRelease, makesVideos, methodPlan, statusLabel } from './kinds';
 
 const METHODS: { section: string; page: string; icon: IconName; title: string; skill: string; text: string }[] = [
@@ -88,8 +91,39 @@ function sources(p: Project): Source[] {
   const related = p.related.map((id) => app.projects.find((x) => x.id === id)?.name).filter(Boolean);
   if (related.length) out.push({ icon: 'overview', label: 'Tes autres projets', detail: `${related.join(', ')} : leurs bilans, nouveautés et chiffres`, state: 'Toujours à jour', todo: false });
   else if (p.kind === 'perso') out.push({ icon: 'overview', label: 'Tes autres projets', detail: 'ce que tu construis ailleurs, raconté ici', state: 'À choisir', todo: true });
-  out.push(p.product ? { icon: 'target', label: 'Fiche produit', detail: 'product.md : ce qu’on dit, ce qu’on ne dit jamais', state: 'Rédigée', todo: false } : { icon: 'target', label: 'Fiche produit', detail: 'product.md, rédigée avec l’assistant', state: 'À rédiger', todo: true });
+  out.push(p.product ? { icon: 'target', label: 'Fiche produit', detail: 'product.md : ce qu’on dit, ce qu’on ne dit jamais', state: 'Rédigée', todo: false } : { icon: 'target', label: 'Fiche produit', detail: 'product.md, rédigée avec Claude', state: 'À rédiger', todo: true });
   return out;
+}
+
+type Todo = { icon: IconName; text: string; action: string };
+
+/** « Ce qui attend ton clic » : ce qui bloque ou attend toi seul, dans ce projet. */
+function todos(p: Project): Todo[] {
+  const out: Todo[] = [];
+  const today = app.overview ? app.overview.now.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const mine = draftList().filter((d) => d.gameId === p.id && d.post);
+  const waiting = mine.filter((d) => postStep(d) === 'valider');
+  for (const d of waiting.slice(0, 3))
+    out.push({ icon: 'check', text: `À valider : ${cleanTitle(d.title, d.format)} · ${netName(d.channel)}`, action: `<button class="small" data-open-post="${esc(`${d.gameId}|${d.id}`)}">Ouvrir</button>` });
+  if (waiting.length > 3) out.push({ icon: 'check', text: `${waiting.length - 3} autre${waiting.length > 4 ? 's' : ''} à valider`, action: '<button class="small" data-page="atelier">Contenus</button>' });
+  const hand = mine.filter((d) => d.status === 'ready' && (!d.auto || d.error) && (d.localDate ?? '9') <= today);
+  for (const d of hand)
+    out.push({ icon: 'phone', text: `À publier depuis ton téléphone : ${cleanTitle(d.title, d.format)} · ${netName(d.channel)}`, action: '<button class="small" data-go="drafts">Aujourd’hui</button>' });
+  const c = strategyCount(p);
+  const next = strategyTabs(p).find((t) => !p.sections.includes(t.section));
+  if (next) out.push({ icon: 'target', text: `Stratégie ${c.built} / ${c.total} : ${next.label} n’est pas encore construit`, action: `<button class="small" data-page="${next.page}">Construire</button>` });
+  if (p.pendingMedia) out.push({ icon: 'image', text: `${p.pendingMedia} visuel${p.pendingMedia > 1 ? 's' : ''} à analyser dans la médiathèque`, action: '<button class="small" data-page="media">Médiathèque</button>' });
+  const runway = app.health?.runway?.find((r) => r.gameId === p.id && r.emptySoon > 0);
+  if (runway) out.push({ icon: 'alert', text: 'La réserve de vidéos se vide bientôt', action: '<button class="small" data-page="atelier">Contenus</button>' });
+  return out;
+}
+
+function todoBlock(p: Project) {
+  const list = todos(p);
+  return `<section class="card block todo-block">
+    <div class="block-title"><span>Ce qui attend ton clic</span><span class="muted">${list.length ? `${list.length} chose${list.length > 1 ? 's' : ''}` : 'rien pour l’instant'}</span></div>
+    ${list.length ? `<div class="todo-list">${list.map((t) => `<div class="todo-row">${icon(t.icon, 15)}<span>${esc(t.text)}</span>${t.action}</div>`).join('')}</div>` : '<p class="muted">Rien n’attend ton clic dans ce projet : Claude prépare la suite.</p>'}
+  </section>`;
 }
 
 /** « Publication » : qui valide, sous quels formats, pour quel objectif. */
@@ -99,7 +133,7 @@ function publication(p: Project): [string, string, string][] {
     p.validation === 'me'
       ? ['Validation', 'Tu valides chaque post', 'rien ne part sans ton accord']
       : ['Validation', 'Publie seul', p.platforms.includes('tiktok') ? 'sauf les brouillons TikTok, à finir sur le téléphone' : 'à l’heure prévue'],
-    ['Formats', p.formats.map(formatLabel).join(' · '), videos ? (p.formats.length > 1 ? 'vidéos montées par l’app, posts dans « À valider »' : 'montées par l’app, modèle choisi par pilier') : 'écrits par Claude, relus dans « À valider »'],
+    ['Formats', p.formats.map(formatLabel).join(' · '), videos ? (p.formats.length > 1 ? 'vidéos montées par l’app, tout se valide dans Contenus' : 'montées par l’app, modèle choisi par pilier') : 'écrits par Claude, validés dans Contenus'],
     ['Objectif', p.objective || '—', p.objective ? (p.sections.includes('growth') ? 'suivi dans Croissance' : 'à préciser avec la croissance') : 'viendra de la stratégie de croissance'],
   ];
 }
@@ -108,12 +142,12 @@ export function overviewPage(p: Project, s: Strategy | null) {
   const lead = s?.positioning?.statement || p.product?.split('\n').find((l) => l.trim() && !l.startsWith('#'))?.replace(/\*\*/g, '') || '';
   // Les méthodes que ce projet appelle (pas de lancement pour une marque perso, sauf s'il est déjà construit).
   const plan = methodPlan(p.kind, p.platforms);
-  const methods = METHODS.filter((m) => m.section !== 'launch' || hasRelease(p.kind) || p.sections.includes('launch')).map((m) => ({
+  const methods = METHODS.filter((m) => m.section !== 'review' && (m.section !== 'launch' || hasRelease(p.kind) || p.sections.includes('launch'))).map((m) => ({
     ...m,
     skill: m.section === 'review' || m.section === 'ideas' ? m.skill : (plan.find((x) => x.section === m.section)?.skills.join(', ') ?? m.skill),
     text: m.section === 'positioning' ? (plan.find((x) => x.section === 'positioning')?.text ?? m.text) : m.text,
   }));
-  const built = methods.filter((m) => p.sections.includes(m.section)).length;
+  const count = strategyCount(p);
   const videos = makesVideos(p.formats);
   // Tous les réseaux connus de l'app ; un projet vidéo garde la liste habituelle, les autres ne montrent que les leurs.
   const known = [...NETWORKS, ...ALL_NETWORKS.filter((a) => !NETWORKS.some((n) => n.id === a.id))];
@@ -128,16 +162,18 @@ export function overviewPage(p: Project, s: Strategy | null) {
         <div><p class="eyebrow">${esc(statusLabel(p))} · ${esc(languagesLine(p))}${p.active ? '' : ' · en pause'}</p>
           <h1>${esc(p.name)}</h1></div>
       </div>
-      ${lead ? `<p class="lead">${esc(lead)}</p>` : `<p class="lead muted">Le positionnement, construit avec OpenClaudia, résumera ${p.kind === 'perso' ? 'ce que tu apportes et à qui' : 'le projet'} ici.</p>`}
-      ${p.sections.length ? '' : `<button class="primary hero-cta" data-build="positioning">${icon('sparkles', 14)} Construire le positionnement avec OpenClaudia</button>`}
+      ${lead ? `<p class="lead">${esc(lead)}</p>` : `<p class="lead muted">Le positionnement, construit avec Claude, résumera ${p.kind === 'perso' ? 'ce que tu apportes et à qui' : 'le projet'} ici.</p>`}
+      ${p.sections.length ? '' : `<button class="primary hero-cta" data-build="positioning">${icon('sparkles', 14)} Construire le positionnement avec Claude</button>`}
     </section>
+
+    ${todoBlock(p)}
 
     <div class="kpis">
       ${videos
         ? `<div class="card kpi"><span>À venir</span><strong>${p.queued} vidéo${p.queued > 1 ? 's' : ''}</strong><small>${p.until ? `réserve jusqu’au ${esc(shortDay(p.until))}` : 'réserve vide'}</small></div>`
         : `<div class="card kpi"><span>Rythme</span><strong style="font-size:15px">${esc(p.rhythm || '—')}</strong><small>ajusté par la stratégie de contenu</small></div>`}
       <div class="card kpi"><span>Publiés (30 j)</span><strong>${p.published30d}</strong><small>${esc(videos ? p.rhythm : 'posts marqués publiés')}</small></div>
-      <div class="card kpi"><span>Prochain post</span>${p.next ? `<strong style="font-size:14px">${hookHtml(p.next.hook)}</strong><small>${esc(dateTime(p.next.slot))}</small>` : `<strong>—</strong><small>${videos ? 'rien de prévu' : 'les brouillons arrivent dans « À valider »'}</small>`}</div>
+      <div class="card kpi"><span>Prochain post</span>${p.next ? `<strong style="font-size:14px">${hookHtml(p.next.hook)}</strong><small>${esc(dateTime(p.next.slot))}</small>` : `<strong>—</strong><small>${videos ? 'rien de prévu' : 'ce que tu valides arrive ici'}</small>`}</div>
       <div class="card kpi"><span>Réseaux</span><strong>${networks.length}</strong><small>${networks.map((n) => esc(n.label)).join(' · ') || 'aucun'}</small></div>
     </div>
 
@@ -157,7 +193,7 @@ export function overviewPage(p: Project, s: Strategy | null) {
 
     ${languagesBlock(p)}
 
-    <div class="block-title"><span>Méthodes OpenClaudia · ${built} / ${methods.length} construites</span></div>
+    <div class="block-title"><span>Stratégie · ${count.built} / ${count.total} construits</span><span class="muted">une méthode OpenClaudia par onglet, construite avec Claude</span></div>
     <div class="method-grid">${methods.map((m) => {
       const done = p.sections.includes(m.section);
       return `<button class="card method" data-page="${m.page}">

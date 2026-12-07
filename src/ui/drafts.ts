@@ -1,12 +1,15 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import { api, type Draft, type Project } from './api';
-import { dateShort, esc } from './format';
+import { api, type Draft, type Item } from './api';
+import { FORMAT_CHIP } from './editorBar';
+import { addDays, dateShort, esc, hookHtml, todayIso } from './format';
 import { icon } from './icons';
+import { cleanTitle, howChip, postStep, stepChip, type Step } from './lexicon';
+import { alertsSection, handSection } from './planning';
+import { todoPostRow } from './posts';
 import { app, rerender } from './state';
-import { postCard } from './posts';
-import { todayIso } from './format';
+import { toneOf } from './week';
 
 const CHANNEL: Record<string, string> = { reddit: 'Reddit', discord: 'Discord', article: 'Article', comment: 'Commentaire' };
 const NETWORK: Record<string, string> = { youtube: 'YouTube', instagram: 'Instagram', tiktok: 'TikTok' };
@@ -18,8 +21,6 @@ const d = {
 };
 
 let notify: (msg: string, kind?: 'info' | 'error') => void = () => {};
-let getProjects: () => Project[] = () => [];
-let ask: (gameId: string | null, prompt: string) => void = () => {};
 let blogSites: (gameId: string) => { id: string; label: string }[] = () => [];
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -27,19 +28,22 @@ const ROOT = '#view-drafts';
 const key = (x: Draft) => `${x.gameId}|${x.id}`;
 const md = (t: string) => DOMPurify.sanitize(marked.parse(t, { async: false }) as string);
 
-/** Ce qui attend ta relecture (un post validé attend son heure, plus ta relecture). */
-export const pendingCount = () => d.list.filter((x) => x.status === 'draft').length;
+/** Attend ton clic : un post écrit pas encore validé, ou un message (Discord, Reddit, article, réponse) à relire. */
+const waiting = (x: Draft) => (x.post ? postStep(x) === 'valider' : x.status === 'draft');
+
+/** Ce qui attend ton clic, tous projets confondus (la pastille du rail). */
+export const pendingCount = () => d.list.filter(waiting).length;
 export const draftList = () => d.list;
 
 /** Menu latéral : filtres par canal. */
 export function draftsSidebar() {
-  const pending = d.list.filter((x) => x.status === 'draft');
+  const pending = d.list.filter(waiting);
   const count = (c: string) => pending.filter((x) => keepFor(c, x)).length;
   const row = (c: string, ic: 'inbox' | 'message' | 'share' | 'book' | 'megaphone', label: string) =>
     `<button class="side-item ${app.draftChannel === c ? 'active' : ''}" data-draft-channel="${c}">${icon(ic, 15)}<span class="label">${label}</span><span class="count">${count(c)}</span></button>`;
   return `
-    <div class="side-head"><h2>${icon('inbox', 16)} À valider</h2><p>Ce que l'assistant a préparé : posts LinkedIn et autres posts texte, Discord, Reddit, ton blog, et les réponses aux commentaires qu'il ne peut pas envoyer seul. Rien ne part sans ton clic.</p></div>
-    <div class="side-group"><div class="side-label">Canaux</div>
+    <div class="side-head"><h2>${icon('inbox', 16)} Aujourd’hui</h2><p>Ce qui attend ton clic dans tous les projets : à valider, à publier depuis ton téléphone, à régler. Le reste part tout seul.</p></div>
+    <div class="side-group"><div class="side-label">À valider</div>
       ${row('all', 'inbox', 'Tout')}
       ${row('posts', 'megaphone', 'Posts')}
       ${row('comment', 'message', 'Commentaires')}
@@ -80,8 +84,8 @@ function commentBlock(x: Draft) {
 /** Filtre du menu : un canal, « posts » (tous les posts pour un réseau) ou tout. */
 const keepFor = (c: string, x: Draft) => c === 'all' || (c === 'posts' ? x.post : x.channel === c);
 
+/** Carte d'un message à relire (réponse, Discord, Reddit, article) : son texte et le bouton qui l'envoie. */
 function card(x: Draft) {
-  if (x.post) return postCard(x, todayIso(new Date().toISOString()), d.confirmDelete === key(x) ? 'Confirmer' : 'Écarter');
   return `
   <article class="card draft ${x.status === 'done' ? 'done' : ''}" style="--project: ${esc(x.gameColor)}">
     <header>
@@ -96,21 +100,105 @@ function card(x: Draft) {
   </article>`;
 }
 
+const LONG = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+/** Étape d'une vidéo du Planning, avec les mêmes mots que Contenus. */
+const videoStep = (i: Item): Step => {
+  const t = toneOf(i);
+  return t === 'pub' ? 'publie' : t === 'fail' ? 'echec' : 'programme';
+};
+
+/** Aujourd'hui et demain : vidéos et posts, dans l'ordre de l'heure. Un clic ouvre le contenu. */
+function timeline(today: string) {
+  const tomorrow = addDays(today, 1);
+  const label = (date: string) => (date === today ? 'auj.' : 'dem.');
+  const lines: { at: string; html: string }[] = [];
+  for (const day of app.overview?.days ?? []) {
+    if (day.date !== today && day.date !== tomorrow) continue;
+    for (const i of day.items) {
+      if (app.hidden.has(i.gameId)) continue;
+      const t = toneOf(i);
+      lines.push({
+        at: `${day.date} ${i.localTime ?? ''}`,
+        html: `<button class="tl-row" data-open="${esc(i.key)}" style="--project:${esc(i.gameColor)}">
+          <span class="mono">${label(day.date)} ${esc(i.localTime ?? '')}</span><span class="project-dot"></span>
+          <span class="tl-title">${hookHtml(i.hook)}</span>
+          <span class="tl-meta"><span class="kc-fmt">${icon('clapper', 12)} Vidéo</span>${stepChip(videoStep(i))}${t === 'hand' ? howChip(false) : ''}</span></button>`,
+      });
+    }
+  }
+  for (const x of d.list) {
+    if (!x.post || !x.localDate || (x.localDate !== today && x.localDate !== tomorrow) || app.hidden.has(x.gameId)) continue;
+    const step = postStep(x);
+    const [ic, fmt] = FORMAT_CHIP[x.format] ?? ['file', x.format];
+    lines.push({
+      at: `${x.localDate} ${x.localTime ?? ''}`,
+      html: `<button class="tl-row" data-open-post="${esc(key(x))}" style="--project:${esc(x.gameColor)}">
+        <span class="mono">${label(x.localDate)} ${esc(x.localTime ?? '')}</span><span class="project-dot"></span>
+        <span class="tl-title">${esc(cleanTitle(x.title, x.format))}</span>
+        <span class="tl-meta"><span class="kc-fmt">${icon(ic, 12)} ${esc(fmt)}</span>${stepChip(step)}${step === 'programme' ? howChip(x.auto) : ''}</span></button>`,
+    });
+  }
+  if (!lines.length) return '<p class="kcol-empty">Rien de prévu aujourd’hui ni demain.</p>';
+  return `<div class="today-tl">${lines.sort((a, b) => a.at.localeCompare(b.at)).map((l) => l.html).join('')}</div>`;
+}
+
+/** La semaine en une phrase, si le Planning affiche la semaine en cours. */
+function weekCard(today: string) {
+  const ov = app.overview;
+  if (!ov?.days.some((x) => x.date === today)) return '';
+  const week = new Set(ov.days.map((x) => x.date));
+  const steps = [
+    ...ov.days.flatMap((x) => x.items).filter((i) => !app.hidden.has(i.gameId)).map(videoStep),
+    ...d.list.filter((x) => x.post && x.localDate && week.has(x.localDate) && !app.hidden.has(x.gameId)).map((x) => postStep(x)),
+  ];
+  const n = (s: Step) => steps.filter((x) => x === s).length;
+  const parts = [
+    `${n('publie')} publié${n('publie') > 1 ? 's' : ''}`,
+    `${n('programme')} programmé${n('programme') > 1 ? 's' : ''}`,
+    `${n('valider')} à valider`,
+    n('echec') ? `${n('echec')} en échec` : 'aucun échec',
+  ];
+  return `<div class="card today-aside-card"><p class="eyebrow">Cette semaine</p>
+    <strong class="today-big">${steps.length} contenu${steps.length > 1 ? 's' : ''}</strong>
+    <span class="hint">${parts.join(' · ')}</span>
+    <button class="small" data-go="planning">${icon('calendar', 13)} Voir le planning</button></div>`;
+}
+
+function commentsCard() {
+  const n = d.list.filter((x) => x.channel === 'comment' && x.status === 'draft').length;
+  return `<div class="card today-aside-card"><p class="eyebrow">Commentaires</p>
+    <span class="hint">${n ? `${n} réponse${n > 1 ? 's' : ''} à relire, dans À valider.` : 'Aucune réponse à relire.'} Ce que Claude envoie seul se règle dans <button class="link-btn" data-settings-section="comments">Réglages › Commentaires</button>.</span></div>`;
+}
+
 function view() {
-  const projects = getProjects();
+  const ov = app.overview;
+  const now = ov ? new Date(ov.now) : new Date();
+  const today = todayIso(now.toISOString());
   const keep = (x: Draft) => keepFor(app.draftChannel, x);
-  const pending = d.list.filter((x) => x.status === 'draft' && keep(x));
-  const ready = d.list.filter((x) => x.status === 'ready' && keep(x));
-  const done = d.list.filter((x) => x.status === 'done' && keep(x)).slice(0, 20);
-  return `<div class="page">
+  const pending = d.list.filter((x) => waiting(x) && keep(x));
+  const del = (x: Draft) => (d.confirmDelete === key(x) ? 'Confirmer' : 'Écarter');
+  const rows = pending.map((x) => (x.post ? todoPostRow(x, today, del(x)) : card(x))).join('');
+  const sent = d.list.filter((x) => !x.post && x.status === 'done' && keep(x)).slice(0, 20);
+  const fix = alertsSection();
+  const n = pending.length;
+  return `<div class="page today">
   <header class="page-head">
-    <div><p class="eyebrow">À valider</p><h1>${pending.length ? `${pending.length} brouillon${pending.length > 1 ? 's' : ''} à relire` : 'Rien à relire'}</h1>
-      <p class="lead">L’assistant écrit, tu relis, tu valides. Un post validé attend son heure : si ton compte LinkedIn est relié, l’app le publie elle-même ; sinon elle te le rappelle dans le Planning et tu le colles sur le réseau. Discord part par webhook, Reddit s’ouvre pré-rempli, les articles vont sur WordPress.</p></div>
-    <div class="page-actions">${projects.map((p) => `<button class="small" data-ask-draft="${esc(p.id)}"><span class="project-dot" style="--project:${esc(p.color)}"></span>Brouillon pour ${esc(p.name)}</button>`).join('')}</div>
+    <div><p class="eyebrow">Aujourd’hui · ${esc(LONG.format(now))}</p>
+      <h1>${n ? `${n} contenu${n > 1 ? 's attendent' : ' attend'} ton clic` : 'Rien à valider'}</h1>
+      <p class="lead">${n ? 'Valide d’ici, ou ouvre un contenu pour le retoucher avec Claude. Rien ne part sans ton clic.' : 'Ce que tu as validé part à son heure. Un nouveau contenu se crée dans le projet, depuis Contenus.'}</p></div>
   </header>
-  ${pending.length ? pending.map(card).join('') : '<p class="empty">Demande à l’assistant un post, une annonce Discord, un post Reddit ou un article de blog.</p>'}
-  ${ready.length ? `<p class="eyebrow">Validés, attendent leur heure</p>${ready.map(card).join('')}` : ''}
-  ${done.length ? `<p class="eyebrow">Déjà publiés</p>${done.map(card).join('')}` : ''}
+  <div class="today-grid">
+    <div class="today-main">
+      <section class="today-block"><h2>À valider <span class="count">${n}</span></h2>
+        ${n ? `<div class="today-list">${rows}</div>` : '<p class="kcol-empty">Rien n’attend ta relecture.</p>'}</section>
+      ${handSection()}
+      ${fix ? `<section class="today-block"><h2>À régler</h2>${fix}</section>` : ''}
+      <section class="today-block"><h2>Aujourd’hui et demain</h2>${timeline(today)}</section>
+      ${sent.length ? `<details class="today-block"><summary><h2>Déjà envoyés <span class="count">${sent.length}</span></h2></summary>${sent.map(card).join('')}</details>` : ''}
+    </div>
+    <aside class="today-aside">${weekCard(today)}${commentsCard()}</aside>
+  </div>
   </div>`;
 }
 
@@ -126,16 +214,8 @@ export async function loadDrafts() {
   }
 }
 
-export function initDrafts(
-  projects: () => Project[],
-  toast: typeof notify,
-  askAssistant: typeof ask,
-  blogs: typeof blogSites,
-  changed: () => void,
-) {
-  getProjects = projects;
+export function initDrafts(toast: typeof notify, blogs: typeof blogSites, changed: () => void) {
   notify = toast;
-  ask = askAssistant;
   blogSites = blogs;
   const root = $(ROOT);
   document.addEventListener('click', (ev) => {
@@ -147,12 +227,6 @@ export function initDrafts(
   });
   root.addEventListener('click', async (ev) => {
     const t = ev.target as HTMLElement;
-    const askBtn = t.closest<HTMLElement>('[data-ask-draft]');
-    if (askBtn) {
-      const p = getProjects().find((x) => x.id === askBtn.dataset.askDraft);
-      ask(p?.id ?? null, `Écris-moi un brouillon pour ${p?.name ?? 'ce projet'} : (Reddit, Discord ou article de blog — précise lequel et le sujet)`);
-      return;
-    }
     const btn = t.closest<HTMLElement>('[data-draft]');
     if (!btn) return;
     const [action, gameId, id] = btn.dataset.draft!.split('|');
@@ -173,7 +247,7 @@ export function initDrafts(
         }
         await api.draftDelete(gameId, id);
         d.confirmDelete = null;
-        notify('Brouillon supprimé (copie dans data/trash)');
+        notify('Écarté (copie dans data/trash)');
       } else if (action === 'done' || action === 'undo') {
         await api.draftMark(gameId, id, action === 'done');
       } else if (action === 'reddit' && x.redditUrl) {

@@ -5,6 +5,7 @@
 //! ou l'id d'un projet), reprise d'un message à l'autre (`--resume`).
 
 mod claude;
+mod defaults;
 pub mod files;
 mod prompt;
 pub mod rights;
@@ -22,6 +23,7 @@ use tokio::sync::Notify;
 
 use super::workspace::Workspace;
 use super::{atelier, carousel, config, creation};
+pub use defaults::{defaults, save_defaults, with_defaults, Defaults};
 pub use rights::Mode;
 pub use turn::send;
 
@@ -330,7 +332,7 @@ pub fn set_mode(ws: &Workspace, context: &str, mode: Mode) -> Result<()> {
 }
 
 /// Un modèle comme la ligne de commande le prend (`opus`, `claude-opus-5-5`), une réflexion en minuscules.
-fn valid_choice(value: &Option<String>, effort: bool) -> bool {
+pub(crate) fn valid_choice(value: &Option<String>, effort: bool) -> bool {
     value.as_deref().is_none_or(|v| {
         !v.is_empty()
             && v.len() <= 100

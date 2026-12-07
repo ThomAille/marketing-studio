@@ -48,6 +48,8 @@ pub fn run() {
             commands::chat_status,
             commands::chat_set_mode,
             commands::chat_set_choice,
+            commands::claude_defaults,
+            commands::claude_defaults_save,
             commands::chat_agreements,
             commands::chat_agreement_remove,
             commands::projects,

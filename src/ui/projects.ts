@@ -48,7 +48,7 @@ const mediaPage = (p: Project, scanning: boolean) => {
 
 /** Fiche produit libre (product.md), sous le positionnement. */
 export const productBlock = (p: Project, editing: boolean) => {
-  const actions = `<div class="row"><button class="ghost small" data-product-edit="${esc(p.id)}">Modifier</button><button class="ghost small" data-ask="product|${esc(p.id)}">${p.product ? 'Améliorer avec l’assistant' : 'Rédiger avec l’assistant'}</button></div>`;
+  const actions = `<div class="row"><button class="ghost small" data-product-edit="${esc(p.id)}">Modifier</button><button class="ghost small" data-ask="product|${esc(p.id)}">${p.product ? 'Améliorer avec Claude' : 'Rédiger avec Claude'}</button></div>`;
   if (editing) {
     return `<form class="product-edit" data-product-form="${esc(p.id)}">
       <textarea name="markdown" rows="16">${esc(p.product ?? '')}</textarea>
@@ -89,7 +89,7 @@ export function renderProjectPage() {
     void ensureForm(p.id);
     root.innerHTML = `<div class="page settings-page" style="--project:${esc(p.color)}">
       <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Réglages du projet</h1>
-        <p class="lead">Ses langues, et pour chacune son compte, ses réseaux, ses horaires et ses liens ; puis ce qui vaut pour tout le projet. Ce qu’il faut dire du projet, c’est OpenClaudia qui le construit (Positionnement, Stratégie de contenu).</p></div></header>
+        <p class="lead">Ses langues, et pour chacune son compte, ses réseaux, ses horaires et ses liens ; puis ce qui vaut pour tout le projet. Ce qu’il faut dire du projet, c’est Claude qui le construit avec toi, dans la Stratégie.</p></div></header>
       ${languagesSection(p)}
       ${editorPage('settings', p.id)}
     </div>`;

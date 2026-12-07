@@ -6,6 +6,7 @@ import { app, currentProject, type ProjectPage } from './state';
 import { draftList, draftsSidebar, pendingCount } from './drafts';
 import { nextPublication } from './week';
 import { hasRelease, makesVideos, statusLabel } from './kinds';
+import { postStep } from './lexicon';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -30,10 +31,10 @@ function rail() {
     })
     .join('');
   return `
-    <button class="rail-logo" data-go="planning" title="Marketing Studio" aria-label="Marketing Studio">${icon('play', 15)}</button>
+    <button class="rail-logo" data-go="drafts" title="Marketing Studio" aria-label="Marketing Studio">${icon('play', 15)}</button>
+    ${railBtn('drafts', 'inbox', 'Aujourd’hui', pending ? `<span class="rail-count">${pending}</span>` : '')}
     ${railBtn('planning', 'calendar', 'Planning de tous les projets')}
-    ${railBtn('drafts', 'inbox', 'À valider', pending ? `<span class="rail-count">${pending}</span>` : '')}
-    ${railBtn('assistant', 'sparkles', 'Assistant marketing')}
+    ${railBtn('assistant', 'sparkles', 'Claude')}
     <div class="rail-sep"></div>
     <div class="rail-projects">${pastilles}</div>
     <button class="rail-btn rail-add ${route.view === 'new-project' ? 'active' : ''}" data-go="new-project" title="Nouveau projet" aria-label="Nouveau projet">${icon('plus', 18)}</button>
@@ -45,82 +46,87 @@ function rail() {
 const item = (attrs: string, ic: IconName, label: string, active: boolean, trailing = '') =>
   `<button class="side-item ${active ? 'active' : ''}" ${attrs}>${icon(ic, 15)}<span class="label">${esc(label)}</span>${trailing}</button>`;
 
-export const PROJECT_MENU: { label: string | null; items: { page: ProjectPage; icon: IconName; label: string; section?: string }[] }[] = [
-  { label: null, items: [{ page: 'overview', icon: 'overview', label: 'Vue d’ensemble' }] },
-  {
-    label: 'Stratégie',
-    items: [
-      { page: 'positioning', icon: 'target', label: 'Positionnement', section: 'positioning' },
-      { page: 'content', icon: 'megaphone', label: 'Stratégie de contenu', section: 'content' },
-      { page: 'launch', icon: 'rocket', label: 'Lancement', section: 'launch' },
-      { page: 'growth', icon: 'trending', label: 'Croissance', section: 'growth' },
-    ],
-  },
-  {
-    label: 'Contenus',
-    items: [
-      { page: 'atelier', icon: 'clapper', label: 'Atelier' },
-      { page: 'calendar', icon: 'calendarRange', label: 'Calendrier et idées', section: 'ideas' },
-      { page: 'media', icon: 'image', label: 'Médiathèque' },
-      { page: 'identity', icon: 'palette', label: 'Identité visuelle' },
-      { page: 'voice', icon: 'mic', label: 'Voix off' },
-      { page: 'review', icon: 'chart', label: 'Bilan', section: 'review' },
-    ],
-  },
-  {
-    label: 'Configuration',
-    items: [
-      { page: 'settings', icon: 'sliders', label: 'Réglages du projet' },
-    ],
-  },
+/** Les onglets de la Stratégie : une méthode OpenClaudia chacun (`section` : son fichier construit). */
+export const STRATEGY_TABS: { page: ProjectPage; label: string; section: string }[] = [
+  { page: 'positioning', label: 'Positionnement', section: 'positioning' },
+  { page: 'content', label: 'Contenu', section: 'content' },
+  { page: 'calendar', label: 'Calendrier', section: 'ideas' },
+  { page: 'launch', label: 'Lancement', section: 'launch' },
+  { page: 'growth', label: 'Croissance', section: 'growth' },
 ];
+export const STRATEGY_PAGES = new Set<string>(STRATEGY_TABS.map((t) => t.page));
+/** Les onglets de ce projet : Lancement seulement pour ce qui sort (jeu, logiciel) ou s'il est déjà construit. */
+export const strategyTabs = (p: Project) => STRATEGY_TABS.filter((t) => t.page !== 'launch' || hasRelease(p.kind) || p.sections.includes('launch'));
+/** Combien d'onglets de la Stratégie sont construits : « 3 / 5 ». */
+export const strategyCount = (p: Project) => {
+  const tabs = strategyTabs(p);
+  return { built: tabs.filter((t) => p.sections.includes(t.section)).length, total: tabs.length };
+};
+/** Le dernier onglet de la Stratégie ouvert pour ce projet. */
+export const strategyPage = (p: Project) => {
+  const last = localStorage.getItem(`strategy:${p.id}`);
+  return (strategyTabs(p).find((t) => t.page === last) ?? STRATEGY_TABS[0]).page;
+};
+
+/** Les onglets de l'Identité : Visuel, et Voix pour un projet qui fait des vidéos. */
+export const identityTabs = (p: Project, on: 'identity' | 'voice') =>
+  makesVideos(p.formats)
+    ? `<nav class="tabs" aria-label="Identité">${([['identity', 'palette', 'Visuel'], ['voice', 'mic', 'Voix off']] as const)
+        .map(([page, ic, label]) => `<button class="tab ${on === page ? 'on' : ''}" data-page="${page}">${icon(ic, 13)} ${label}</button>`)
+        .join('')}</nav>`
+    : '';
+
+/** Le menu d'un projet : sept entrées, dans l'ordre du travail. */
+export const PROJECT_MENU: { page: ProjectPage | 'strategy'; icon: IconName; label: string }[] = [
+  { page: 'overview', icon: 'overview', label: 'Vue d’ensemble' },
+  { page: 'atelier', icon: 'board', label: 'Contenus' },
+  { page: 'strategy', icon: 'target', label: 'Stratégie' },
+  { page: 'media', icon: 'image', label: 'Médiathèque' },
+  { page: 'identity', icon: 'palette', label: 'Identité' },
+  { page: 'review', icon: 'chart', label: 'Bilan' },
+  { page: 'settings', icon: 'sliders', label: 'Réglages du projet' },
+];
+
+/** L'entrée du menu qui correspond à une page (les onglets de la Stratégie, la Voix dans l'Identité). */
+export const menuOf = (page: ProjectPage) => (STRATEGY_PAGES.has(page) ? 'strategy' : page === 'voice' ? 'identity' : page);
 
 function projectSidebar(p: Project, page: ProjectPage) {
   const usable = p.media.filter((m) => m.usable).length;
-  const trailing = (it: (typeof PROJECT_MENU)[number]['items'][number]) => {
-    if (it.section) {
-      const built = p.sections.includes(it.section);
-      return `<span class="state ${built ? '' : 'todo'}" title="${built ? 'Construit avec OpenClaudia' : 'À construire'}">${icon(built ? 'ok' : 'circle', 13)}</span>`;
+  const waiting = draftList().filter((d) => d.gameId === p.id && d.post && postStep(d) === 'valider').length;
+  const trailing = (it: (typeof PROJECT_MENU)[number]) => {
+    if (it.page === 'strategy') {
+      const c = strategyCount(p);
+      return `<span class="count ${c.built < c.total ? 'todo' : ''}" title="Onglets construits avec Claude">${c.built}/${c.total}</span>`;
     }
+    if (it.page === 'atelier') return waiting ? `<span class="count warn" title="À valider">${waiting}</span>` : '';
     if (it.page === 'media') return `<span class="count">${usable}</span>`;
     if (it.page === 'settings') return `<span class="count" title="Langues">${p.languages?.length ?? 1}</span>`;
     return '';
   };
+  const here = menuOf(page);
   return `
     <div class="side-project" style="--project:${esc(p.color)}">
       <span class="side-avatar">${esc(initials(p.name))}</span>
       <span class="side-project-text"><strong>${esc(p.name)}</strong>
         <span>${esc(statusLabel(p))} · ${esc(languagesLine(p))}${p.active ? '' : ' · en pause'}</span></span>
     </div>
-    ${PROJECT_MENU.map((g) => `<div class="side-group">${g.label ? `<div class="side-label">${g.label}</div>` : ''}${g.items
-      .filter((it) => it.page !== 'launch' || hasRelease(p.kind) || p.sections.includes('launch'))
-      .filter((it) => it.page !== 'voice' || makesVideos(p.formats))
-      .map((it) => item(`data-page="${it.page}"`, it.icon, it.label, page === it.page, trailing(it)))
-      .join('')}</div>`).join('')}
+    <div class="side-group">${PROJECT_MENU.map((it) =>
+      item(`data-page="${it.page === 'strategy' ? strategyPage(p) : it.page}"`, it.icon, it.label, here === it.page, trailing(it)),
+    ).join('')}</div>
     <div class="side-foot">
-      <button class="small" data-build-next>${icon('sparkles', 14)} Demander à l’assistant</button>
+      <button class="small" data-build-next>${icon('sparkles', 14)} Demander à Claude</button>
     </div>`;
 }
 
-const STATUSES: [string, string][] = [
-  ['planned', 'Prévu'], ['scheduled', 'Programmé'], ['hand', 'À publier à la main'], ['published', 'Publié'], ['failed', 'Échec'],
-];
+const STATUSES: [string, string][] = [['val', 'À valider'], ['prog', 'Programmé'], ['hand', 'À la main'], ['pub', 'Publié'], ['fail', 'Échec']];
 
 function planningSidebar() {
   const ov = app.overview;
-  const h = app.health;
   const counts = new Map<string, number>();
   for (const d of ov?.days ?? []) for (const i of d.items) counts.set(i.gameId, (counts.get(i.gameId) ?? 0) + 1);
   // Posts texte et carrousels de la semaine affichée.
   const week = new Set(ov?.days.map((d) => d.date) ?? []);
   for (const d of draftList()) if (d.post && d.localDate && week.has(d.localDate)) counts.set(d.gameId, (counts.get(d.gameId) ?? 0) + 1);
-  const last = h?.lastRun;
-  const on = !!h?.scheduleProgram;
-  const state = app.running
-    ? esc((app.liveLog.at(-1) ?? 'Passage en cours…').replace(/^\S+ /, ''))
-    : `${on ? `Passage chaque matin à ${esc(h!.dailyRunTime)}, publication toutes les 15 min.` : 'Passage automatique désactivé : rien ne se prépare tant que l’app est fermée.'} ${
-        last ? `Dernier passage ${esc(dateShort(last.finishedAt))} : ${last.errors.length ? `${last.errors.length} problème${last.errors.length > 1 ? 's' : ''}` : 'tout est bon'}.` : 'Aucun passage pour l’instant.'
-      }`;
   return `
     <div class="side-head"><h2>Planning</h2><p>Les posts de tous les projets : vidéos, carrousels, posts texte.</p></div>
     <div class="side-group"><div class="side-label">Projets affichés</div>
@@ -130,29 +136,48 @@ function planningSidebar() {
       }).join('')}
     </div>
     <div class="side-group"><div class="side-label">Statuts</div>
-      <div class="status-legend">${STATUSES.map(([k, label]) => `<span><i class="st-${k}"></i>${label}</span>`).join('')}</div>
+      <div class="status-legend">${STATUSES.map(([k, label]) => `<span><i class="t-${k}"></i>${label}${k === 'hand' ? ' <span class="muted">· depuis le mobile</span>' : k === 'prog' ? ' <span class="muted">· ⚡ part tout seul</span>' : ''}</span>`).join('')}</div>
     </div>
-    <div class="side-foot">
-      <div class="pilot">
-        <strong><span class="pilot-dot ${on ? '' : 'off'}"></span>Pilote automatique</strong>
-        <span>${state}</span>
-        <div class="pilot-actions">
-          <button class="primary small" data-run ${app.running ? 'disabled' : ''}>${icon('play', 13)} ${app.running ? 'En cours…' : 'Lancer'}</button>
-          <button class="small" data-action="log">Journal</button>
-        </div>
-      </div>
-    </div>`;
+`;
 }
 
-const SETTINGS_MENU: { id: 'networks' | 'comments' | 'auto'; icon: IconName; label: string }[] = [
+/** La pastille « Automatique » : ce qui tourne tout seul, et de quoi le lancer, le lire ou le régler. */
+function autoPill() {
+  const h = app.health;
+  if (!h) return '';
+  const on = !!h.scheduleProgram;
+  const next = nextPublication(app.overview);
+  const last = h.lastRun;
+  const state = app.running
+    ? esc((app.liveLog.at(-1) ?? 'Passage en cours…').replace(/^\S+ /, ''))
+    : `${on ? `Passage chaque matin à ${esc(h.dailyRunTime)}, publication toutes les 15 min.` : 'Passage automatique désactivé : rien ne se prépare tant que l’app est fermée.'} ${
+        last ? `Dernier passage ${esc(dateShort(last.finishedAt))} : ${last.errors.length ? `${last.errors.length} problème${last.errors.length > 1 ? 's' : ''}` : 'tout est bon'}.` : 'Aucun passage pour l’instant.'
+      }`;
+  const summary = on
+    ? `<span class="auto-pill"><span class="pilot-dot"></span>Automatique${next ? `<span class="mono">· prochaine publication ${esc(next)}</span>` : ''}</span>`
+    : '<span class="auto-pill off"><span class="pilot-dot off"></span>Passage automatique désactivé</span>';
+  return `<details class="ed-menu auto-menu"><summary title="Pilote automatique">${summary}</summary>
+    <div class="ed-pop">
+      <p class="ed-pop-label">Pilote automatique</p>
+      <p class="auto-state">${state}</p>
+      ${on ? '' : `<button class="ed-item" data-action="install">${icon('zap', 14)} Activer le passage quotidien</button>`}
+      <button class="ed-item" data-run ${app.running ? 'disabled' : ''}>${icon('play', 14)} ${app.running ? 'Passage en cours…' : 'Lancer un passage maintenant'}</button>
+      <button class="ed-item" data-action="log">${icon('file', 14)} Journal</button>
+      <div class="ed-sep"></div>
+      <button class="ed-item" data-settings-section="auto">${icon('settings', 14)} Réglages › Automatisation</button>
+    </div></details>`;
+}
+
+const SETTINGS_MENU: { id: 'networks' | 'claude' | 'comments' | 'auto'; icon: IconName; label: string }[] = [
   { id: 'networks', icon: 'share', label: 'Réseaux et comptes' },
+  { id: 'claude', icon: 'sparkles', label: 'Claude' },
   { id: 'comments', icon: 'message', label: 'Commentaires' },
   { id: 'auto', icon: 'clock', label: 'Automatisation' },
 ];
 
 function settingsSidebar(section: string) {
   return `
-    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les réseaux où l’app publie, les réponses aux commentaires, ce qui tourne tout seul.</p></div>
+    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les comptes où l’app publie, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul.</p></div>
     <div class="side-group">
       ${SETTINGS_MENU.map((m) => item(`data-settings-section="${m.id}"`, m.icon, m.label, section === m.id)).join('')}
     </div>`;
@@ -164,22 +189,15 @@ const LONG_DATE = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'nume
 function topbar() {
   const r = app.route;
   const p = currentProject();
-  const label = (page: ProjectPage) => PROJECT_MENU.flatMap((g) => g.items).find((it) => it.page === page)?.label ?? '';
+  const label = (page: ProjectPage) => PROJECT_MENU.find((it) => it.page === menuOf(page))?.label ?? '';
   const crumb: [string, string] =
     r.view === 'project' && p ? [p.name, label(r.page)]
     : r.view === 'planning' ? ['', `Planning · aujourd’hui, ${LONG_DATE.format(app.overview ? new Date(app.overview.now) : new Date())}`]
-    : r.view === 'drafts' ? ['', 'À valider']
-    : r.view === 'assistant' ? ['', 'Assistant marketing']
+    : r.view === 'drafts' ? ['', 'Aujourd’hui']
+    : r.view === 'assistant' ? ['', 'Claude']
     : r.view === 'settings' ? ['Réglages', SETTINGS_MENU.find((m) => m.id === (r.section ?? 'networks'))?.label ?? '']
     : ['', 'Nouveau projet'];
-  const h = app.health;
-  const next = nextPublication(app.overview);
-  const pill = !h
-    ? ''
-    : h.scheduleProgram
-      ? `<span class="auto-pill"><span class="pilot-dot"></span>Automatique${next ? `<span class="mono">· prochaine publication ${esc(next)}</span>` : ''}</span>`
-      : `<button class="auto-pill off" data-action="install" title="Activer le passage quotidien"><span class="pilot-dot off"></span>Passage automatique désactivé</button>`;
-  return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div>${pill}`;
+  return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div>${autoPill()}`;
 }
 
 export function renderShell() {
@@ -195,8 +213,8 @@ export function renderShell() {
     : r.view === 'drafts' ? draftsSidebar()
     : r.view === 'assistant' ? chatSidebar()
     : r.view === 'settings' ? settingsSidebar(r.section ?? 'networks')
-    : `<div class="side-head"><h2>${icon('plus', 16)} Nouveau projet</h2><p>Un jeu, un logiciel, toi, une activité ou une page. OpenClaudia propose la stratégie d’après ce que c’est et où ça se passe.</p></div>
+    : `<div class="side-head"><h2>${icon('plus', 16)} Nouveau projet</h2><p>Un jeu, un logiciel, toi, une activité ou une page. Claude propose la stratégie d’après ce que c’est et où ça se passe.</p></div>
       <div class="side-group"><div class="side-label">Ensuite</div>
-        <p class="side-note">1. Connecter les comptes dans Réglages › Réseaux et comptes.<br>2. Construire le positionnement avec l’assistant.<br>3. La stratégie de contenu fixe le rythme et les formats.</p>
+        <p class="side-note">1. Connecter les comptes dans Réglages › Réseaux et comptes.<br>2. Construire le positionnement avec Claude.<br>3. La stratégie de contenu fixe le rythme et les formats.</p>
       </div>`;
 }

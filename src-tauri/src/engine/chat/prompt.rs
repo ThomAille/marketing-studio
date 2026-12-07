@@ -63,7 +63,7 @@ Communautés Reddit visées : {subs}.",
         drafts = if game.formats.iter().any(|f| f == "text" || f == "carousel") {
             format!(
                 "\nSes posts texte et carrousels sont des brouillons : config/games/{id}/drafts/<identifiant>.md, avec l'en-tête channel (le réseau : linkedin, instagram…), format (text, carousel ou image), title, status: draft. \
-N'écris pas d'heure : l'app place chaque post sur le prochain créneau libre du projet, et l'utilisateur le valide dans « À valider ». \
+N'écris pas d'heure : l'app place chaque post sur le prochain créneau libre du projet, et l'utilisateur le valide dans Aujourd'hui ou dans son éditeur (Contenus). \
 {carousel} \
 Pour retoucher un brouillon, garde son en-tête tel quel.",
                 id = game.id,
@@ -229,7 +229,7 @@ Brouillons à valider : pour un post Reddit, une annonce Discord ou un article d
 Crée un fichier config/games/<jeu>/drafts/<id-court>.md qui commence par l'en-tête \
 `---` / `channel: reddit` (ou `discord`, ou `article`) / `title: …` / `target: …` (subreddit sans r/ pour Reddit, id du site \
 WordPress pour un article) / `status: draft` / `---`, puis le texte en Markdown. L'utilisateur le relit et le publie depuis \
-l'onglet « À valider ». Reddit : respecte les règles de chaque communauté, apporte de la valeur, pas de pub déguisée. \
+la page Aujourd'hui. Reddit : respecte les règles de chaque communauté, apporte de la valeur, pas de pub déguisée. \
 Discord : 2000 caractères max.
 
 {codex}
@@ -305,13 +305,13 @@ ATELIER — tu travailles sur une seule vidéo, `{id}`, avec l'utilisateur qui l
 config/games/{project}/posts.json (id, pillar, hook, scenes, caption, question, hashtags, youtubeTitle ; mêmes limites). {state}
 - Pour créer ou changer la vidéo, écris ce fichier (Write pour le créer, Edit ensuite). L'app recharge l'aperçu dès que tu \
 l'as écrit, garde chaque version et montre à l'utilisateur ce qui bloque encore l'ajout au calendrier.
-- N'écris jamais dans posts.json : c'est l'utilisateur qui ajoute la vidéo au calendrier depuis l'atelier. Ne crée pas \
+- N'écris jamais dans posts.json : c'est l'utilisateur qui ajoute la vidéo au calendrier depuis son éditeur (bouton Valider). Ne crée pas \
 d'autre fichier de vidéo.
 - `id` : {id_rule}
 - Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
 game.json), choisies par leur `description`, utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
 des cadrages de l'image. N'invente jamais d'id d'image et n'écris jamais dans media.json. S'il manque un visuel, dis-le : \
-l'utilisateur peut glisser ses fichiers dans l'atelier, ou tu peux en faire générer un (Codex). Une image ajoutée ou générée \
+l'utilisateur peut glisser ses fichiers dans l'éditeur (onglet Médiathèque), ou tu peux en faire générer un (Codex). Une image ajoutée ou générée \
 n'entre dans la médiathèque qu'après l'analyse que l'app lance à la fin de ta réponse (description, cadrages, id) : \
 tu ne peux pas la mettre dans la vidéo pendant la même réponse, propose de le faire au message suivant.
 - Clips vidéo : les visuels qui ont un champ `video` dans media.json (durée, son, `moments` = passages nommés avec \

@@ -2,6 +2,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import type { Project } from './api';
 import { esc } from './format';
 import { icon } from './icons';
+import { identityTabs } from './shell';
 import { app, rerender, toast } from './state';
 import { sameVoice, voiceApi, type LangVoice, type VoiceCatalog, type VoiceChoice, type VoiceDef, type VoiceDesigner, type VoiceTake } from './voiceApi';
 
@@ -168,8 +169,9 @@ export function voicePage(p: Project) {
        ${designBox(cat)}`
     : '';
   return `<div class="page voice-page" style="--project:${esc(p.color)}">
-    <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Voix off</h1>
-      <p class="lead">La voix qui lit les vidéos, générée sur ce Mac par VoiceStudio. Elle est mise d’office avec les modèles Récit, Pas à pas et Liste ; dans l’Atelier, chaque vidéo peut la mettre ou la retirer, et chaque scène peut dire une autre phrase que son texte. Si VoiceStudio ne répond pas, la vidéo part sans voix et le journal le signale.</p></div></header>
+    <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1></div></header>
+    ${identityTabs(p, 'voice')}
+    <header class="page-head sub"><div><p class="lead">La voix qui lit les vidéos, générée sur ce Mac par VoiceStudio. Elle est mise d’office avec les modèles Récit, Pas à pas et Liste ; dans l’Atelier, chaque vidéo peut la mettre ou la retirer, et chaque scène peut dire une autre phrase que son texte. Si VoiceStudio ne répond pas, la vidéo part sans voix et le journal le signale.</p></div></header>
     ${statusCard(cat)}
     ${tabs}
     <div class="card vo-current">

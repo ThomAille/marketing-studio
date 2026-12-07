@@ -26,18 +26,14 @@ export function chatSidebar() {
     chat.busy && chat.context === id ? `<span class="state-badge ${chat.requests.length ? 'waiting' : ''}">${chat.requests.length ? 'T’attend' : 'En cours'}</span>` : '';
   const conv = (id: string, name: string, color: string) =>
     `<button class="side-item conv-item ${chat.context === id ? 'active' : ''}" data-chat-context="${esc(id)}" style="--project:${esc(color)}" ${chat.busy ? 'disabled' : ''}><span class="project-dot"></span><span class="label">${esc(name)}</span>${badge(id)}</button>`;
-  const agreements = chat.agreements.length
-    ? chat.agreements
-        .map((a) => `<div class="agreement"><code title="${esc(a.pattern)}">${esc(a.pattern)}</code><button class="ghost icon-btn" data-agreement-remove="${esc(a.pattern)}" title="Retirer l’accord">${icon('x', 12)}</button></div>`)
-        .join('')
-    : '<p class="side-hint">Aucun. « Toujours… » sur une demande de commande en ajoute un.</p>';
   return `
-    <div class="side-head"><h2>${icon('sparkles', 16)} Assistant</h2><p>Claude avec les méthodes OpenClaudia. Une conversation par projet.</p></div>
+    <div class="side-head"><h2>${icon('sparkles', 16)} Claude</h2><p>Avec les méthodes marketing OpenClaudia. Une conversation par projet.</p></div>
     <div class="side-group"><div class="side-label">Conversations</div>
       ${conv('studio', 'Tout le studio', 'var(--accent)')}
       ${projects.map((p) => conv(p.id, p.name, p.color)).join('')}
     </div>
-    <div class="side-group"><div class="side-label">${icon('shieldCheck', 12)} Commandes toujours autorisées</div>${agreements}</div>
+    <div class="side-group"><div class="side-label">Réglages</div>
+      <button class="side-item" data-settings-section="claude">${icon('sliders', 15)}<span class="label">Modèle, droits et commandes</span><span class="count">${chat.agreements.length || ''}</span></button></div>
     <div class="side-foot"><button class="small" data-chat-reset ${chat.busy || !chat.items.length ? 'disabled' : ''}>${icon('plus', 14)} Nouvelle conversation</button></div>`;
 }
 

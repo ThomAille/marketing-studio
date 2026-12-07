@@ -38,18 +38,18 @@ export type QuestionRequest = { kind: 'question'; requestId: string; questions: 
 export type Request = PermissionRequest | QuestionRequest;
 
 export const MODES: { id: Mode; label: string; icon: IconName; about: string }[] = [
-  { id: 'read', label: 'Lecture', icon: 'eye', about: 'L’assistant lit tes projets et te conseille. Il ne modifie rien.' },
-  { id: 'plan', label: 'Plan', icon: 'listChecks', about: 'Il explore et propose son plan. Il ne touche à rien avant que tu l’approuves.' },
-  { id: 'manual', label: 'Manuel', icon: 'hand', about: 'Il demande avant chaque modification et chaque commande.' },
+  { id: 'read', label: 'Lecture seule', icon: 'eye', about: 'Claude lit tes projets et te conseille. Il ne modifie rien.' },
+  { id: 'plan', label: 'Plan d’abord', icon: 'listChecks', about: 'Il explore et propose son plan. Il ne touche à rien avant que tu l’approuves.' },
+  { id: 'manual', label: 'Demande avant tout', icon: 'hand', about: 'Il demande avant chaque modification et chaque commande.' },
   {
     id: 'editAuto',
-    label: 'Édition auto',
+    label: 'Claude modifie directement',
     icon: 'filePen',
     about: 'Il modifie la configuration des projets (config/games) sans demander. Il demande pour les commandes et les autres fichiers.',
   },
   {
     id: 'auto',
-    label: 'Auto',
+    label: 'Claude avance seul',
     icon: 'zap',
     about: 'Il avance sans rien demander. Il demande seulement pour le fichier des secrets, les commandes risquées (suppression, git push, sudo…) et le code de l’app.',
   },
@@ -171,7 +171,7 @@ function planCard(plan: string, view: PlanView) {
          <button type="button" class="primary small" data-plan="send">Envoyer</button></div>`
       : `<div class="req-actions"><button type="button" class="ghost small" data-plan="revise">Modifier le plan</button>
          <button type="button" class="small" data-plan-approve="manual">Approuver, en Manuel</button>
-         <button type="button" class="small" data-plan-approve="editAuto">Approuver, en Édition auto</button>
+         <button type="button" class="small" data-plan-approve="editAuto">Approuver, et le laisser modifier</button>
          <button type="button" class="primary small" data-plan-approve="auto">Approuver, en Auto</button></div>`;
   return `<div class="card req plan"><p class="req-label">${icon('listChecks', 13)} Le plan de Claude</p><div class="md">${md(plan)}</div>${actions}</div>`;
 }
@@ -268,7 +268,7 @@ function permissionCard(r: PermissionRequest, s: CardState) {
     return `<div class="card req perm" data-req="${esc(r.requestId)}">${head}
       <p class="req-label">Autoriser toujours ce qui correspond à :</p>
       <input class="req-input mono" data-req-always value="${esc(s.always)}" aria-label="Ce que l’accord couvre" />
-      <p class="req-hint">* remplace n’importe quel texte : « npm run * » couvre toutes les commandes npm run. Tu peux retirer l’accord dans le menu de l’assistant.</p>
+      <p class="req-hint">* remplace n’importe quel texte : « npm run * » couvre toutes les commandes npm run. Tu peux retirer l’accord dans Réglages › Claude.</p>
       <div class="req-actions"><button type="button" class="ghost small" data-req-act="back">Retour</button>
       <button type="button" class="primary small" data-req-act="always" ${s.always.trim() ? '' : 'disabled'}>Autoriser toujours</button></div>
     </div>`;
@@ -277,7 +277,7 @@ function permissionCard(r: PermissionRequest, s: CardState) {
     <input class="req-input" data-req-note value="${esc(s.note)}" placeholder="Ou dis à Claude quoi faire à la place (facultatif)" />
     <div class="req-actions">
       <button type="button" class="ghost small" data-req-act="deny">Refuser</button>
-      ${r.edit ? '<button type="button" class="ghost small" data-req-act="switch">Passer en Édition auto</button>' : ''}
+      ${r.edit ? '<button type="button" class="ghost small" data-req-act="switch">Le laisser modifier directement</button>' : ''}
       ${r.auto ? '<button type="button" class="ghost small" data-req-act="switch-auto" title="Autorise, et la suite de la conversation avance sans demander">Passer en Auto</button>' : ''}
       ${r.suggestion ? '<button type="button" class="small" data-req-act="ask-always">Toujours…</button>' : ''}
       <button type="button" class="primary small" data-req-act="allow">Autoriser</button>

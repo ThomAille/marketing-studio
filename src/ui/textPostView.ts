@@ -1,7 +1,8 @@
 import type { Draft, Project } from './api';
-import { stateLine } from './carouselView';
+import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
 import { esc, shortDay } from './format';
 import { icon } from './icons';
+import { cleanTitle, postStep, whenOf } from './lexicon';
 import { COMPOSE, netName } from './posts';
 import { initials } from './shell';
 
@@ -30,9 +31,11 @@ export function checks(channel: string, text: string): Check[] {
   return out;
 }
 
-export const checksView = (list: Check[]) =>
-  `<div class="post-checks"><span class="new-label">Vérifié avant publication</span>
-    ${list.map((c) => `<span class="check-line ${c.ok ? 'ok' : 'ko'}">${icon(c.ok ? 'ok' : 'alert', 13)}<span><strong>${esc(c.label)}</strong> · ${esc(c.text)}</span></span>`).join('')}</div>`;
+/** Sous l'aperçu : combien de points à revoir (le détail est dans l'onglet Publication). */
+export const checksHint = (list: Check[]) => {
+  const ko = list.filter((c) => !c.ok).length;
+  return ko ? `<button class="link-btn checks-hint" data-tp-tab="pub">${icon('alert', 13)} ${ko} point${ko > 1 ? 's' : ''} à revoir avant publication</button>` : '';
+};
 
 /** Aperçu approché d'un post texte : ce qui est au-dessus de « voir plus » est ce que tout le monde lit. */
 export function preview(p: Project, d: Draft, text: string, more: boolean) {
@@ -58,50 +61,48 @@ export const textWork = (p: Project) => `
     </div>
   </div>`;
 
-export function textBar(p: Project, d: Draft, confirmRemove: boolean) {
-  const line = stateLine(d);
+export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
   const k = esc(`${d.gameId}|${d.id}`);
   const empty = !d.body.trim();
-  const status =
-    d.status === 'draft'
-      ? `<button class="primary small" data-post="validate|${k}" ${d.slot && !empty ? '' : `disabled title="${empty ? 'Le post est encore vide' : 'Choisis d’abord une heure'}"`}>${icon('check', 14)} Valider</button>`
-      : d.status === 'ready'
-        ? `${d.auto && !d.error ? '' : '<button class="primary small" data-tp-done>C’est publié</button>'}<button class="ghost small" data-post="undo|${k}">Remettre à relire</button>`
-        : '';
-  return `
-    <button class="ghost small" data-tp-back title="Toutes les créations de l'atelier">${icon('left', 15)} Atelier</button>
-    <span class="project-dot"></span>
-    <h1 class="atelier-title">${esc(d.title)}</h1>
-    <span class="badge t-${line.tone}">${esc(netName(d.channel))} · ${esc(line.text)}</span>
-    <span class="bar-spacer"></span>
-    <button class="small" data-post="copy|${k}" ${empty ? 'disabled' : ''}>${icon('copy', 13)} Copier le texte</button>
-    ${COMPOSE[d.channel] ? `<button class="small" data-post="open|${k}">${icon('external', 13)} Ouvrir ${esc(netName(d.channel))}</button>` : ''}
-    ${status}
-    <button class="${confirmRemove ? 'danger small' : 'ghost icon-btn'}" data-tp-remove title="Mettre le post à la corbeille">${icon('trash', 15)}${confirmRemove ? ' Supprimer ?' : ''}</button>
-    <span class="muted bar-project">${esc(p.name)}</span>`;
+  const step = postStep(d);
+  const more = `${item(`data-post="copy|${k}" ${empty ? 'disabled' : ''}`, 'copy', 'Copier le texte')}
+    ${COMPOSE[d.channel] ? item(`data-post="open|${k}"`, 'external', `Ouvrir ${netName(d.channel)}`) : ''}
+    ${d.status === 'ready' && (!d.auto || d.error) ? item('data-tp-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
+    ${item('data-tp-remove', 'trash', confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
+  const options = d.slot ? whenOption(`data-post="validate|${k}"`, d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
+  const validate =
+    d.status === 'done' ? ''
+    : d.status === 'ready' ? `<button class="small" data-post="undo|${k}">Repasser en brouillon</button>`
+    : validateMenu(`${options}${whenAt('data-tp-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}`, empty);
+  return edBar({
+    back: 'data-tp-back',
+    titleAttr: 'data-tp-set="title"',
+    title: cleanTitle(d.title, d.format),
+    format: 'text',
+    nets: [d.channel],
+    step,
+    stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
+    more,
+    openMenu: confirmRemove ? 'more' : undefined,
+    validate,
+  });
 }
 
-export function textSide(p: Project, d: Draft, text: string, videoProject: boolean) {
+/** L'onglet Texte : le post tel qu'il partira. */
+export function textTab(d: Draft, text: string) {
   const max = MAX[d.channel];
   const n = [...text].length;
-  const slot = d.localDate && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '';
-  const when = d.planned && d.localDate
-    ? `Sans heure fixée, il part ${shortDay(d.localDate)} à ${d.localTime} (prochain créneau libre).`
-    : videoProject ? 'Les créneaux du projet sont ceux des vidéos : choisis l’heure de ce post.' : 'Vide : le prochain créneau libre du projet.';
-  const nets = [...new Set([d.channel, ...p.platforms.filter((x) => TEXT_NETWORKS.includes(x))])];
   return `<div class="side-body">
     <label>Texte du post ${max ? `<span class="counter ${n > max ? 'over' : ''}">${n}/${max}</span>` : ''}
-      <textarea data-tp-text rows="16" placeholder="Le texte du post, tel qu’il partira" ${d.status === 'done' ? 'readonly' : ''}>${esc(text)}</textarea></label>
-    <p class="muted small-text">Texte brut, retours à la ligne gardés. Tes retouches s’enregistrent toutes seules ; Claude relit le fichier avant de le changer.</p>
-    <label>Titre (pour toi)<input data-tp-set="title" value="${esc(d.title)}" /></label>
-    <div class="cs-row two">
-      <label>Réseau<select data-tp-set="channel" ${d.status === 'done' ? 'disabled' : ''}>${nets.map((x) => `<option value="${esc(x)}" ${x === d.channel ? 'selected' : ''}>${esc(netName(x))}</option>`).join('')}</select></label>
-      <label>Publication<input type="datetime-local" data-tp-set="slot" value="${esc(slot)}" ${d.status === 'done' ? 'disabled' : ''} /></label>
-    </div>
-    <p class="muted small-text">${esc(when)}${d.status === 'ready' ? ' Validé : il garde cette heure.' : ''}</p>
-    ${d.status === 'ready' && d.error ? `<p class="hint warn-text">${icon('alert', 13)} Envoi automatique arrêté : ${esc(d.error)}</p>` : ''}
+      <textarea data-tp-text rows="18" placeholder="Le texte du post, tel qu’il partira" ${d.status === 'done' ? 'readonly' : ''}>${esc(text)}</textarea></label>
+    <p class="muted small-text">Texte brut : ${esc(netName(d.channel))} n’affiche pas le Markdown. Tes retouches s’enregistrent toutes seules ; Claude relit le fichier avant de le changer.</p>
   </div>`;
 }
+
+export const textTabs = (tab: 'text' | 'pub') =>
+  `<div class="side-tabs">${([['text', 'Texte'], ['pub', 'Publication']] as const)
+    .map(([k, l]) => `<button class="side-tab ${tab === k ? 'active' : ''}" data-tp-tab="${k}">${l}</button>`)
+    .join('')}</div>`;
 
 export const textEmptyChat = (d: Draft) => {
   const ideas = d.body.trim()

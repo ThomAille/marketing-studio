@@ -8,7 +8,7 @@ import { MODES, modeOf, type Mode } from './chatView';
 export type Menu = { kind: 'mode' } | { kind: 'model' } | { kind: 'skill'; query: string; highlight: number } | null;
 
 export const MODELS: { id: string | null; label: string; about: string }[] = [
-  { id: null, label: 'Par défaut', about: 'celui que Claude prend de lui-même' },
+  { id: null, label: 'automatique', about: 'Claude choisit lui-même' },
   { id: 'fable', label: 'Fable', about: 'le plus capable, pour le plus difficile' },
   { id: 'opus', label: 'Opus', about: 'très capable, pour les tâches difficiles' },
   { id: 'sonnet', label: 'Sonnet', about: 'rapide et solide, pour presque tout' },
@@ -16,7 +16,7 @@ export const MODELS: { id: string | null; label: string; about: string }[] = [
 ];
 
 export const EFFORTS: { id: string | null; label: string }[] = [
-  { id: null, label: 'Par défaut' },
+  { id: null, label: 'automatique' },
   { id: 'low', label: 'bas' },
   { id: 'medium', label: 'moyen' },
   { id: 'high', label: 'élevé' },
@@ -24,16 +24,16 @@ export const EFFORTS: { id: string | null; label: string }[] = [
   { id: 'max', label: 'max' },
 ];
 
-const modelLabel = (id: string | null) => MODELS.find((m) => m.id === id)?.label ?? id ?? 'Par défaut';
+const modelLabel = (id: string | null) => MODELS.find((m) => m.id === id)?.label ?? id ?? 'automatique';
 const effortLabel = (id: string | null) => EFFORTS.find((e) => e.id === id)?.label ?? id;
 
 export function toolsBar(mode: Mode, model: string | null, effort: string | null) {
   const m = modeOf(mode);
   const chevron = icon('chevronDown', 12);
   return `
-    <button type="button" class="tool-btn" data-attach title="Joindre des fichiers (ou dépose-les sur l’assistant)" aria-label="Joindre des fichiers">${icon('paperclip', 13)}</button>
+    <button type="button" class="tool-btn" data-attach title="Joindre des fichiers (ou dépose-les ici)" aria-label="Joindre des fichiers">${icon('paperclip', 13)}</button>
     <button type="button" class="tool-btn" data-menu="mode" title="${esc(m.about)}">${icon(m.icon, 13)} ${esc(m.label)} ${chevron}</button>
-    <button type="button" class="tool-btn" data-menu="model" title="Le modèle de Claude et sa réflexion">${icon('brain', 13)} ${esc(modelLabel(model))}${effort ? ` · ${esc(effortLabel(effort) ?? '')}` : ''} ${chevron}</button>
+    <button type="button" class="tool-btn" data-menu="model" title="Le modèle de Claude et sa réflexion">${icon('brain', 13)} Modèle : ${esc(modelLabel(model))}${effort ? ` · ${esc(effortLabel(effort) ?? '')}` : ''} ${chevron}</button>
     <button type="button" class="tool-btn" data-menu="skill" title="Lancer une méthode OpenClaudia (ou tape / au début du message)">${icon('slash', 13)} Méthode</button>`;
 }
 
@@ -50,7 +50,7 @@ type State = { mode: Mode; model: string | null; effort: string | null; skills: 
 
 export function menuView(menu: NonNullable<Menu>, s: State) {
   if (menu.kind === 'mode') {
-    return `<p class="menu-title">Mode de l’assistant</p>
+    return `<p class="menu-title">Ce que Claude peut faire</p>
       ${MODES.map(
         (m) => `<button type="button" class="menu-item ${m.id === s.mode ? 'on' : ''}" data-set-mode="${m.id}">
           ${icon(m.icon, 14)}<span><span class="menu-label">${esc(m.label)}</span><span class="menu-about">${esc(m.about)}</span></span>

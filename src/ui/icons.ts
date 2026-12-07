@@ -9,7 +9,7 @@ import {
   Paperclip, Zap, FileText, Mic, Volume2,
   TextAlignStart, TextAlignCenter, TextAlignEnd, Undo2, Redo2, GalleryHorizontalEnd, CopyPlus, Minus,
   AlignStartVertical, AlignCenterVertical, AlignEndVertical, AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal,
-  Smartphone,
+  Smartphone, Ellipsis, Kanban, Star,
 } from 'lucide';
 
 const ICONS = {
@@ -25,7 +25,7 @@ const ICONS = {
   arrowDown: ArrowDown, calendarPlus: CalendarPlus, clapper: Clapperboard, pin: MapPin, notePlus: MessageSquarePlus, pause: Pause,
   palette: Palette, type: Type, undo: RotateCcw, paperclip: Paperclip, zap: Zap, file: FileText, mic: Mic, volume: Volume2,
   alignLeft: TextAlignStart, alignCenter: TextAlignCenter, alignRight: TextAlignEnd, back: Undo2, redo: Redo2,
-  carousel: GalleryHorizontalEnd, duplicate: CopyPlus, minus: Minus, phone: Smartphone,
+  carousel: GalleryHorizontalEnd, duplicate: CopyPlus, minus: Minus, phone: Smartphone, more: Ellipsis, board: Kanban, star: Star,
   placeLeft: AlignStartVertical, placeCenter: AlignCenterVertical, placeRight: AlignEndVertical,
   placeTop: AlignStartHorizontal, placeMiddle: AlignCenterHorizontal, placeBottom: AlignEndHorizontal,
 };

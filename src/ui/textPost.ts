@@ -10,7 +10,9 @@ import { draftList } from './drafts';
 import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { app, currentProject, toast } from './state';
-import { checks, checksView, preview, textBar, textEmptyChat, textSide, textWork } from './textPostView';
+import { shortDay } from './format';
+import { textPublishTab } from './publishTab';
+import { checks, checksHint, preview, textBar, textEmptyChat, textTab, textTabs, textWork } from './textPostView';
 
 /**
  * L'éditeur d'un post texte, dans l'Atelier : sa conversation avec Claude (contexte « <projet>/post/<id> »),
@@ -23,6 +25,7 @@ const T = {
   buffer: null as string | null,
   more: false,
   confirmRemove: false,
+  tab: 'text' as 'text' | 'pub',
 };
 const hooks = { refresh: async () => {}, rerender: () => {} };
 const fail = (e: unknown) => toast(String(e), 'error');
@@ -78,7 +81,7 @@ export function renderTextPost() {
     suspendAtelier();
     painted.delete(root);
     root.innerHTML = textWork(p);
-    Object.assign(T, { mounted: key, buffer: null, more: false, confirmRemove: false });
+    Object.assign(T, { mounted: key, buffer: null, more: false, confirmRemove: false, tab: d.body.trim() ? T.tab : 'text' });
     document.body.classList.add('atelier-open');
     attachChat();
   }
@@ -87,7 +90,7 @@ export function renderTextPost() {
   paint($('#tp-bar'), textBar(p, d, T.confirmRemove));
   paintPreview(d, text);
   const side = $('#tp-side');
-  if (!typing(side)) paint(side, textSide(p, d, text, makesVideos(p.formats)));
+  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? textPublishTab(p, d, text, makesVideos(p.formats)) : textTab(d, text)}`);
   else if (T.buffer === null) {
     // Claude a réécrit le post pendant que le champ avait la main : le nouveau texte s'y met.
     const area = side!.querySelector<HTMLTextAreaElement>('[data-tp-text]');
@@ -97,7 +100,7 @@ export function renderTextPost() {
 
 function paintPreview(d: Draft, text: string) {
   const p = currentProject();
-  if (p) paint($('#tp-preview'), `<div class="tp-preview">${preview(p, d, text, T.more)}${checksView(checks(d.channel, text))}</div>`);
+  if (p) paint($('#tp-preview'), `<div class="tp-preview">${preview(p, d, text, T.more)}${checksHint(checks(d.channel, text))}</div>`);
 }
 
 // ---------------------------------------------------------------- retouches
@@ -154,6 +157,13 @@ async function onClick(t: HTMLElement) {
     forgetCarousel(d.gameId);
     return hooks.rerender();
   }
+  const tab = t.closest<HTMLElement>('[data-tp-tab]')?.dataset.tpTab;
+  if (tab === 'text' || tab === 'pub') {
+    if (T.buffer !== null) await persist(d);
+    T.tab = tab;
+    return renderTextPost();
+  }
+  if (t.closest('[data-tp-slot-free]')) return void setting(d, 'slot', '');
   if (t.closest('[data-tp-more]')) {
     T.more = !T.more;
     return paintPreview(d, T.buffer ?? d.body);
@@ -184,6 +194,19 @@ async function onClick(t: HTMLElement) {
   }
 }
 
+/** « Valider » à une date précise, depuis le menu de la barre. */
+async function validateAt(d: Draft, at: string) {
+  try {
+    if (T.buffer !== null) await persist(d);
+    await api.draftStatus(d.gameId, d.id, 'ready', at, null);
+    const [day, time] = at.split('T');
+    toast(d.auto ? `Validé : part tout seul sur ${netName(d.channel)} le ${shortDay(day)} à ${time}` : `Validé : à publier le ${shortDay(day)} à ${time}`);
+    await hooks.refresh();
+  } catch (e) {
+    fail(e);
+  }
+}
+
 export async function initTextPost(refresh: () => Promise<void>, rerender: () => void) {
   hooks.refresh = refresh;
   hooks.rerender = rerender;
@@ -204,6 +227,14 @@ export async function initTextPost(refresh: () => Promise<void>, rerender: () =>
     const field = t.dataset.tpSet as 'title' | 'channel' | 'slot' | undefined;
     const d = openDraft();
     if (d && field && t.closest('.tp-work')) void setting(d, field, t.value);
+  });
+  root.addEventListener('submit', (ev) => {
+    const form = ev.target as HTMLFormElement;
+    const d = openDraft();
+    if (!d || !form.matches('.tp-work [data-tp-validate-at]')) return;
+    ev.preventDefault();
+    const at = (form.elements.namedItem('at') as HTMLInputElement).value;
+    if (at) void validateAt(d, at);
   });
   root.addEventListener('focusout', (ev) => {
     const d = openDraft();

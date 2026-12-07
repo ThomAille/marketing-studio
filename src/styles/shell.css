@@ -81,12 +81,7 @@
 .side-field { padding: 4px 16px 8px; display: grid; gap: 6px; font-size: 12.5px; color: var(--fg-subtle); }
 .side-field select, .side-field input { width: 100%; }
 
-/* Pilote automatique : l'état du passage du matin, et de quoi le lancer à la main */
-.pilot { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border-default); border-radius: 12px; background: var(--bg-surface); }
-.pilot strong { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--fg); }
-.pilot > span { font-size: 12px; color: var(--fg-subtle); line-height: 1.5; }
-.pilot-actions { display: flex; gap: 6px; }
-.pilot-actions .primary { flex: 1; justify-content: center; }
+/* Pilote automatique : la pastille du haut et son menu (Lancer, Journal, Réglages) */
 .pilot-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--healthy); box-shadow: 0 0 0 4px rgb(92 214 155 / 0.15); }
 .pilot-dot.off { background: var(--watch); box-shadow: 0 0 0 4px rgb(242 184 75 / 0.15); }
 
@@ -106,7 +101,10 @@
 }
 .auto-pill .pilot-dot { width: 7px; height: 7px; box-shadow: none; }
 .auto-pill .mono { color: var(--fg-subtle); }
-button.auto-pill:hover:not(:disabled) { border-color: var(--border-strong); color: var(--fg); background: var(--bg-surface); }
+.auto-menu > summary > .auto-pill { border: 1px solid var(--border-default); border-radius: 999px; font: 400 12px var(--font-sans); color: var(--fg-muted); }
+.auto-menu > summary > .auto-pill:hover, .auto-menu[open] > summary > .auto-pill { border-color: var(--border-strong); color: var(--fg); }
+.auto-menu .ed-pop { width: 300px; }
+.auto-state { margin: 0 4px 4px; font-size: 12px; line-height: 1.5; color: var(--fg-subtle); }
 
 /* Contenu */
 .main { --topbar-h: 52px; flex: 1; min-width: 0; overflow-y: auto; position: relative; }

@@ -45,6 +45,8 @@ function onClick(t: HTMLElement) {
   if (exp) return void exportAs(exp as 'pdf' | 'png');
   if (t.closest('[data-cs-validate]')) return void status('ready');
   if (t.closest('[data-cs-unvalidate]')) return void status('draft');
+  if (t.closest('[data-cs-done]')) return void status('done');
+  if (t.closest('[data-cs-slot-free]')) return void settings('slot', '');
   const go = data('data-cs-go');
   if (go !== null) {
     const n = Number(go);
@@ -235,6 +237,12 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   });
   root.addEventListener('submit', (ev) => {
     const form = ev.target as HTMLFormElement;
+    if (form.matches('[data-cs-validate-at]')) {
+      ev.preventDefault();
+      const at = (form.elements.namedItem('at') as HTMLInputElement).value;
+      if (at) void status('ready', at);
+      return;
+    }
     if (form.matches('[data-cs-draw]')) {
       ev.preventDefault();
       return void draw(form);

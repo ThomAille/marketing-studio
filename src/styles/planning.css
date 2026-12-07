@@ -70,8 +70,9 @@ form.inline button { flex: none; }
 .tile-line { font-size: 11.5px; line-height: 1.3; color: var(--fg-subtle); }
 
 /* Les cinq statuts : pastille de la vignette, puces réseau, légende. */
-.t-plan, .st-planned { --tone: var(--planned); }
-.t-prog, .st-scheduled { --tone: var(--info); }
+.t-plan { --tone: var(--planned); }
+.t-val { --tone: var(--watch); }
+.t-prog, .st-planned, .st-scheduled { --tone: var(--info); }
 .t-hand, .st-hand { --tone: var(--watch); }
 .t-pub, .st-published { --tone: var(--healthy); }
 .t-fail, .st-failed { --tone: var(--critical); }

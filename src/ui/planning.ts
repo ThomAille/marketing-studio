@@ -67,14 +67,24 @@ export function renderPlanning() {
         <button class="icon-btn" data-week="7" aria-label="Semaine suivante">${icon('right', 16)}</button>
       </div>
     </header>
-    ${h ? alertsView(h, app.accounts) : ''}
-    ${ov ? toPublishView(ov, today, byHand, (net, account) => !!h?.direct.connections[net]?.[account], postHandRows(draftList().filter((d) => visible(d.gameId)), today, Date.parse(ov.now))) : ''}
     <section class="week" aria-label="Posts de la semaine">${ov ? weekView(ov, visible, platformsOf, extras) : ''}</section>
     ${h && ov ? reserveView(h, visible, ov.now, colors) : ''}
     <section class="skipped">${ov ? skippedView(ov.skipped) : ''}</section>
   </div>`;
   renderDrawer();
 }
+
+/** Ce qui attend ta main (vidéos et posts dont l'heure est venue) : affiché dans Aujourd'hui. */
+export function handSection() {
+  const ov = app.overview;
+  const h = app.health;
+  if (!ov) return '';
+  const today = todayIso(ov.now);
+  return toPublishView(ov, today, byHand, (net, account) => !!h?.direct.connections[net]?.[account], postHandRows(draftList(), today, Date.parse(ov.now)));
+}
+
+/** Ce qui empêche de publier (comptes, passage automatique, autre version de l'app) : affiché dans Aujourd'hui. */
+export const alertsSection = () => (app.health ? alertsView(app.health, app.accounts) : '');
 
 export function renderDrawer() {
   const drawer = $('#drawer');

@@ -10,7 +10,7 @@ export type Route =
   | { view: 'planning' }
   | { view: 'drafts' }
   | { view: 'assistant' }
-  | { view: 'settings'; section?: 'networks' | 'comments' | 'auto' }
+  | { view: 'settings'; section?: 'networks' | 'claude' | 'comments' | 'auto' }
   | { view: 'new-project' }
   | { view: 'project'; id: string; page: ProjectPage };
 
@@ -21,7 +21,7 @@ function savedRoute(): Route {
   } catch {
     /* première ouverture */
   }
-  return { view: 'planning' };
+  return { view: 'drafts' };
 }
 
 /** État partagé de l'interface. */

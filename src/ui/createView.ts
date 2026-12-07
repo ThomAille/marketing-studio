@@ -1,7 +1,6 @@
-import type { Draft, Project, Strategy } from './api';
+import type { Project, Strategy } from './api';
 import type { ContentKind } from './carouselApi';
-import { stateLine } from './carouselView';
-import { esc, fileUrl } from './format';
+import { esc } from './format';
 import { icon, type IconName } from './icons';
 import { netName } from './posts';
 
@@ -26,53 +25,7 @@ export const KIND_OF: Record<string, ContentKind> = {
 /** Une fiche de Claude (bloc ```contenu). */
 export type Fiche = { format?: string; reseau?: string; titre?: string; pilier?: string; idee?: string; brief?: string };
 
-// ---------------------------------------------------------------- les créations du projet
-
-const kindLine = (d: Draft) =>
-  d.format === 'carousel'
-    ? d.slides.length ? `${d.slides.length} diapositive${d.slides.length > 1 ? 's' : ''}` : 'pas encore de diapositive'
-    : d.format === 'story'
-      ? `story · ${d.slides.length ? `${d.slides.length} écran${d.slides.length > 1 ? 's' : ''}` : 'pas encore d’écran'}${d.stickers.length ? ' · sticker' : ''}`
-      : d.format === 'image' ? 'post image' : 'post texte';
-
-function card(p: Project, d: Draft) {
-  const line = stateLine(d);
-  const first = d.slides[0];
-  const thumb = d.format === 'text'
-    ? `<span class="cs-card-thumb cr-text-thumb">${icon('file', 13)}<b>${esc(d.body.split('\n').find((l) => l.trim()) ?? 'Pas encore de texte')}</b></span>`
-    : `<span class="cs-card-thumb" style="--project:${esc(p.color)}">${first?.imageSrc ? `<img src="${fileUrl(first.imageSrc)}" alt="" loading="lazy" />` : ''}<b>${esc(first?.title ?? '')}</b></span>`;
-  return `<button class="card atelier-card cs-card" data-cs-open="${esc(d.id)}">
-      ${thumb}
-      <span class="atelier-card-body"><strong>${esc(d.title)}</strong>
-        <span class="muted">${esc(netName(d.channel))} · ${esc(kindLine(d))}</span>
-        <span class="badge t-${line.tone}">${esc(line.text)}</span></span>
-    </button>`;
-}
-
-/** Les posts texte, carrousels, posts image et stories du projet, dans l'Atelier. */
-export function creationsView(p: Project, drafts: Draft[], videos: boolean) {
-  const mine = drafts.filter((d) => d.gameId === p.id && d.post && ['text', 'carousel', 'image', 'story'].includes(d.format));
-  const current = mine.filter((d) => d.status !== 'done');
-  const done = mine.filter((d) => d.status === 'done').slice(0, 6);
-  return `<section class="atelier-section"><h2>${videos ? 'Posts, carrousels, images et stories' : 'En cours'} <span class="muted">${current.length || ''}</span></h2>
-    ${current.length ? `<div class="atelier-grid">${current.map((d) => card(p, d)).join('')}</div>` : `<p class="muted">Rien en cours. « Créer un contenu » ouvre une conversation avec Claude : il t’aide à choisir quoi publier, l’écrit, et tu le retouches.</p>`}
-    ${done.length ? `<details><summary class="muted">Déjà publiés · ${done.length}</summary><div class="atelier-grid">${done.map((d) => card(p, d)).join('')}</div></details>` : ''}
-  </section>`;
-}
-
 export const createButton = (p: Project, cls = 'primary') => `<button class="${cls}" data-create-open="${esc(p.id)}">${icon('sparkles', 15)} Créer un contenu</button>`;
-
-/** Atelier d'un projet sans vidéo : ses créations. */
-export function postHome(p: Project, drafts: Draft[]) {
-  return `<div class="page" style="--project:${esc(p.color)}">
-    <header class="page-head">
-      <div><p class="eyebrow">${esc(p.name)}</p><h1>Atelier</h1>
-        <p class="lead">Crée un post, un carrousel, une image ou une story en parlant avec Claude : il s’appuie sur ta stratégie de contenu, tu le vois tout de suite, et tu le retouches à la main. Il part ensuite dans « À valider ».</p></div>
-      <div class="page-actions">${createButton(p)}</div>
-    </header>
-    ${creationsView(p, drafts, false)}
-  </div>`;
-}
 
 // ---------------------------------------------------------------- la page de création
 
@@ -80,8 +33,7 @@ export function postHome(p: Project, drafts: Draft[]) {
 export const createWork = (p: Project) => `
   <div class="atelier-work cr-work" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="cr-bar">
-      <button class="ghost small" data-create-back title="Toutes les créations de l'atelier">${icon('left', 15)} Atelier</button>
-      <span class="project-dot"></span>
+      <button class="ghost small" data-create-back title="Tous les contenus du projet">${icon('left', 15)} Contenus</button>
       <h1 class="atelier-title">Créer un contenu</h1>
       <span class="bar-spacer"></span>
       <span class="muted bar-project">${esc(p.name)}</span>
@@ -126,7 +78,7 @@ export function createSide(p: Project, s: Strategy | null, videos: boolean, maki
   const hint = !s?.content
     ? `<p class="hint">Pas encore de stratégie de contenu : Claude s’appuie sur la fiche du projet. <button class="link-btn" data-page="content">Construire la stratégie</button> pour qu’il conseille un format par réseau.</p>`
     : !s.content.formatMix?.length
-      ? `<p class="hint">La stratégie ne dit pas encore quel format sur quel réseau. <button class="link-btn" data-page="content">Mets-la à jour avec OpenClaudia</button>, ou demande-le à Claude ici.</p>`
+      ? `<p class="hint">La stratégie ne dit pas encore quel format sur quel réseau. <button class="link-btn" data-page="content">Mets-la à jour avec Claude</button>, ou demande-le-lui ici.</p>`
       : '';
   return `<div class="cr-side-body">
     <div class="cr-group"><h2>Choisis un format</h2>
@@ -143,7 +95,7 @@ export function createSide(p: Project, s: Strategy | null, videos: boolean, maki
                 <span class="muted">${esc(k.label)}${i.platform ? ` · ${esc(netName(i.platform))}` : ''}${i.pillar ? ` · ${esc(pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar)}` : ''}${i.status === 'retenue' ? ' · retenue' : ''}</span></span>
               <button class="small" data-create-idea="${esc(i.id)}" ${making ? 'disabled' : ''}>Créer</button></div>`;
           }).join('')}</div>`
-        : '<p class="muted">La réserve d’idées est vide : demande à Claude d’en proposer, ou mets à jour la section « Calendrier et idées ».</p>'}
+        : '<p class="muted">La réserve d’idées est vide : demande à Claude d’en proposer, ou mets à jour l’onglet Calendrier de la Stratégie.</p>'}
     </div>
   </div>`;
 }

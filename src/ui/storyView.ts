@@ -1,5 +1,5 @@
 import type { CarouselDetail, SlideDesign, Sticker } from './carouselApi';
-import { esc, shortDay } from './format';
+import { esc } from './format';
 import { icon } from './icons';
 
 /**
@@ -69,30 +69,6 @@ export function describe(d: CarouselDetail, k: Sticker) {
   const said = k.kind === 'lien' ? (k.url ?? '') : k.text ? `« ${k.text} »` : '';
   const options = k.options?.length ? ` : ${k.options.map((o, i) => (k.kind === 'quiz' && k.answer === i ? `${o} ✓` : o)).join(' / ')}` : '';
   return `${label}${said ? ` ${said}` : ''}${options}`;
-}
-
-/** L'onglet Post d'une story : pas de légende ni de format, l'heure et la façon dont elle partira. */
-export function storyPostTab(d: CarouselDetail) {
-  const slot = d.localDate && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '';
-  const when = d.planned && d.localDate ? `Sans heure fixée, elle part ${shortDay(d.localDate)} à ${d.localTime} (prochain créneau libre).` : 'Vide : le prochain créneau libre du projet.';
-  const n = d.design.slides.length;
-  const stickers = d.design.slides.flatMap((s, i) => (s.sticker ? [[i, s.sticker] as const] : []));
-  const route = d.auto
-    ? { ok: true, text: 'Part toute seule sur Instagram à son heure, une fois validée.' }
-    : stickers.length
-      ? { ok: false, text: 'À publier depuis ton téléphone : Instagram ne pose pas les stickers par son API. Le jour venu, elle t’attend dans « À publier » avec ses images et les stickers à poser.' }
-      : { ok: false, text: 'À publier à la main : relie Instagram (Réglages › Publication directe) pour qu’elle parte toute seule.' };
-  return `<div class="side-body">
-    <label>Titre de la story<input data-cs-set="title" value="${esc(d.title)}" /></label>
-    <p class="muted small-text">Instagram · 9:16 · ${n} écran${n > 1 ? 's' : ''} sur ${MAX_SCREENS} au plus · pas de légende.</p>
-    <label>Publication<input type="datetime-local" data-cs-set="slot" value="${esc(slot)}" ${d.status === 'done' ? 'disabled' : ''} /></label>
-    <p class="muted small-text">${esc(when)}${d.status === 'ready' ? ' Validée : elle garde cette heure.' : ''}</p>
-    <div class="post-checks"><span class="new-label">Publication</span>
-      <span class="check-line ${route.ok ? 'ok' : 'ko'}">${icon(route.ok ? 'ok' : 'phone', 13)}<span>${esc(route.text)}</span></span>
-      ${stickers.map(([i, k]) => `<span class="check-line ko">${icon('phone', 13)}<span><button class="link-btn" data-cs-go="${i}">Écran ${i + 1}</button> · ${esc(describe(d, k))}</span></span>`).join('')}
-      ${d.problems.map((p) => `<span class="check-line ko">${icon('alert', 13)}<span>${p.slide !== null ? `<button class="link-btn" data-cs-go="${p.slide}">${esc(p.text)}</button>` : esc(p.text)}</span></span>`).join('')}
-    </div>
-  </div>`;
 }
 
 export function storyEmptyChat(d: CarouselDetail) {

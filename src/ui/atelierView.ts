@@ -1,17 +1,20 @@
 import type { MediaItem, Project } from './api';
-import type { CalendarPost, Detail, DraftSummary, Listing, Note, Post } from './atelierApi';
+import type { Detail, Note, Post } from './atelierApi';
 import { mediaTab } from './atelierMedia';
-import { createButton } from './createView';
-import { clipTime, dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook, STATUS_LABEL } from './format';
+import { clipTime, dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
 import { icon } from './icons';
 import { templates } from './templates';
 import { voiceBlock, voiceLine } from './atelierVoice';
+import { edBar, item, validateMenu, whenOption } from './editorBar';
+import { netName } from './posts';
+import { checksGroup, howBox, type Check } from './publishTab';
+import { VIDEO_NETS } from './kinds';
 
 /** Les morceaux de l'Atelier en HTML : la liste des vidéos, et l'espace de travail d'une vidéo. */
 
 export type SideTab = 'scenes' | 'texts' | 'media';
 
-const thumbOf = (p: Project, image: string | null) => {
+export const thumbOf = (p: Project, image: string | null) => {
   const m = image ? p.media.find((x) => x.id === image) : null;
   const url = m ? fileUrl(m.thumb) : null;
   const badge = m?.video ? `<span class="clip-mark">${icon('play', 10)}</span>` : '';
@@ -21,65 +24,6 @@ const thumbOf = (p: Project, image: string | null) => {
 export const clock = (frame: number, fps: number) => {
   const s = frame / fps;
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-};
-
-// ---------------------------------------------------------------- liste des vidéos
-
-const draftState = (d: DraftSummary) =>
-  d.sent ? '<span class="chip published">Déjà publiée</span>'
-  : d.postId && d.inSync ? '<span class="chip scheduled">Dans le calendrier</span>'
-  : d.postId ? '<span class="chip warn">Modifiée depuis le calendrier</span>'
-  : '<span class="chip">Brouillon</span>';
-
-const draftCard = (p: Project, d: DraftSummary) => `
-  <button class="card atelier-card" data-atelier-open="${esc(d.id)}">
-    <div class="atelier-thumb">${thumbOf(p, d.image)}</div>
-    <div class="atelier-card-body">
-      <strong>${d.hook ? hookHtml(d.hook) : '<span class="muted">Pas encore écrite</span>'}</strong>
-      <span class="muted">${d.versions ? `${d.versions} version${d.versions > 1 ? 's' : ''} · ` : ''}${esc(dateShort(d.updatedAt))}${d.openNotes ? ` · ${d.openNotes} retour${d.openNotes > 1 ? 's' : ''} à envoyer` : ''}</span>
-      ${draftState(d)}
-    </div>
-  </button>`;
-
-const calendarRow = (p: Project, c: CalendarPost) => {
-  const gone = c.status === 'scheduled' || c.status === 'published';
-  const action = c.draft
-    ? `<button class="small" data-atelier-open="${esc(c.draft)}">Reprendre</button>`
-    : gone
-      ? `<button class="ghost small" data-atelier-post="${esc(c.id)}|copy" title="Elle est déjà partie : l'atelier en fait une nouvelle vidéo">Faire une copie</button>`
-      : `<button class="small" data-atelier-post="${esc(c.id)}|open">Ouvrir</button>`;
-  const status = c.status === 'planned' ? 'Dans la réserve' : STATUS_LABEL[c.status];
-  return `<div class="atelier-row">
-    <div class="atelier-thumb small">${thumbOf(p, c.image)}</div>
-    <div class="atelier-row-text"><strong>${hookHtml(c.hook)}</strong><span class="muted">${esc(PILLAR_LABEL[c.pillar] ?? c.pillar)}${c.slot ? ` · ${esc(dateShort(c.slot))}` : ''}</span></div>
-    <span class="chip ${c.status}">${esc(status)}</span>
-    ${action}
-  </div>`;
-};
-
-/** L'Atelier d'un projet qui fait des vidéos : ses vidéos en cours, ses autres créations (`creations`), sa réserve. */
-export const homeView = (p: Project, listing: Listing | null, creations = '') => {
-  const head = `<header class="page-head">
-      <div><p class="eyebrow">${esc(p.name)}</p><h1>Atelier</h1>
-        <p class="lead">Crée une vidéo, un carrousel, une image ou un post en parlant avec Claude : il s’appuie sur ta stratégie de contenu, tu le vois tout de suite, tu commentes un moment ou un endroit précis, et tu peux tout reprendre à la main.</p></div>
-      <div class="page-actions">${createButton(p)}</div>
-    </header>`;
-  if (!listing) return `<div class="page" style="--project:${esc(p.color)}">${head}<p class="muted">Chargement…</p></div>`;
-  const drafts = listing.drafts.length
-    ? `<div class="atelier-grid">${listing.drafts.map((d) => draftCard(p, d)).join('')}</div>`
-    : '<p class="card block muted">Aucune vidéo en cours. « Créer un contenu » ouvre une conversation avec Claude, ou reprends une vidéo de la réserve ci-dessous.</p>';
-  const waiting = listing.calendar.filter((c) => c.status !== 'scheduled' && c.status !== 'published');
-  const gone = listing.calendar.filter((c) => c.status === 'scheduled' || c.status === 'published').reverse();
-  return `<div class="page" style="--project:${esc(p.color)}">
-    ${head}
-    <section class="atelier-section"><h2>Vidéos en cours</h2>${drafts}</section>
-    ${creations}
-    <section class="atelier-section"><h2>Dans la réserve <span class="muted">${waiting.length}</span></h2>
-      ${waiting.length ? `<div class="card atelier-list">${waiting.map((c) => calendarRow(p, c)).join('')}</div>` : '<p class="muted">La réserve est vide.</p>'}
-    </section>
-    ${gone.length ? `<section class="atelier-section"><details><summary><h2>Déjà parties <span class="muted">${gone.length}</span></h2></summary>
-      <div class="card atelier-list">${gone.map((c) => calendarRow(p, c)).join('')}</div></details></section>` : ''}
-  </div>`;
 };
 
 // ---------------------------------------------------------------- espace de travail
@@ -105,30 +49,47 @@ export const workView = (p: Project) => `
     </div>
   </div>`;
 
-export const barView = (p: Project, d: Detail, confirmRemove: boolean) => {
+/** Étape d'une vidéo : publiée, dans le calendrier, modifiée depuis, prête ou en cours. */
+export const videoStep = (d: Detail) =>
+  d.sent ? 'publie' as const
+  : d.postId && d.inSync ? 'programme' as const
+  : d.postId || (d.post?.hook && d.post.scenes.length) ? 'valider' as const
+  : 'brouillon' as const;
+
+/** La barre de la vidéo : « Valider ▾ » la met au prochain créneau libre ou à la fin de la file d'attente. */
+export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: number) => {
   const post = d.post;
   const versions = d.versions
     .slice()
     .reverse()
     .map((v) => `<option value="${v.n}" ${v.n === d.current ? 'selected' : ''}>v${v.n} · ${v.by === 'claude' ? 'Claude' : v.by === 'toi' ? 'toi' : 'calendrier'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
     .join('');
-  const ready = post && !d.problems.length && !d.previewError;
-  const calendar = d.sent
-    ? '<span class="chip published">Déjà publiée</span>'
-    : d.postId && d.inSync
-      ? `<span class="chip scheduled">${icon('check', 12)} Dans le calendrier</span>`
-      : d.postId
-        ? `<button class="primary small" data-atelier-calendar="update" ${ready ? '' : 'disabled'}>${icon('calendarPlus', 14)} Mettre à jour le calendrier</button>`
-        : `<div class="split-btn"><button class="primary small" data-atelier-calendar="next" ${ready ? '' : 'disabled'} title="Elle passe avant les vidéos pas encore programmées">${icon('calendarPlus', 14)} Ajouter au prochain créneau</button><button class="small" data-atelier-calendar="end" ${ready ? '' : 'disabled'} title="Elle attend son tour, après toute la réserve">À la fin de la réserve</button></div>`;
-  return `
-    <button class="ghost small" data-atelier-back title="Toutes les vidéos de l'atelier">${icon('left', 15)} Atelier</button>
-    <span class="project-dot"></span>
-    <h1 class="atelier-title">${post?.hook ? hookHtml(post.hook) : '<span class="muted">Nouvelle vidéo</span>'}</h1>
-    ${d.versions.length ? `<select class="version-select" data-atelier-version title="Revenir à une version (la version actuelle reste dans la liste)">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : ''}
-    <span class="bar-spacer"></span>
-    ${calendar}
-    <button class="${confirmRemove ? 'danger small' : 'ghost icon-btn'}" data-atelier-remove title="Retirer de l'atelier (ce qui est dans le calendrier y reste)">${icon('trash', 15)}${confirmRemove ? ' Retirer ?' : ''}</button>
-    <span class="muted bar-project">${esc(p.name)}</span>`;
+  const ready = !!post && !d.problems.length && !d.previewError;
+  const blocked = d.problems.length || d.previewError
+    ? `<span class="ed-blocked">${d.problems.length || 1} point${d.problems.length > 1 ? 's' : ''} à régler d’abord : <button class="link-btn" data-side-tab="texts">voir Publication</button></span>`
+    : '';
+  const off = ready ? '' : 'disabled';
+  const validate = d.sent || (d.postId && d.inSync)
+    ? ''
+    : d.postId
+      ? `<button class="primary small" data-atelier-calendar="update" ${off} title="Le calendrier a une version plus ancienne">${icon('check', 14)} Mettre à jour le calendrier</button>`
+      : validateMenu(`${whenOption(`data-atelier-calendar="next" ${off}`, 'Au prochain créneau libre', 'elle passe avant les vidéos de la file d’attente')}
+          ${whenOption(`data-atelier-calendar="end" ${off}`, 'À la fin de la file', queued ? `elle attend son tour, après ${queued} vidéo${queued > 1 ? 's' : ''}` : 'la file est vide : elle prend le prochain créneau')}${blocked}`, !post);
+  const step = videoStep(d);
+  return edBar({
+    back: 'data-atelier-back',
+    titleAttr: null,
+    title: post?.hook ? hookHtml(post.hook) : '<span class="muted">Nouvelle vidéo</span>',
+    format: 'video',
+    nets: p.platforms.filter((n) => VIDEO_NETS.has(n)),
+    step,
+    stepDetail: d.postId && !d.inSync && !d.sent ? 'modifiée depuis' : '',
+    versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Revenir à une version (la version actuelle reste dans la liste)">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
+    more: `${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}
+      ${item('data-atelier-remove', 'trash', confirmRemove ? 'Vraiment retirer ? (le calendrier la garde)' : 'Retirer des contenus', 'danger')}`,
+    openMenu: confirmRemove ? 'more' : undefined,
+    validate,
+  });
 };
 
 export const transportView = (d: Detail, frame: number, playing: boolean) => {
@@ -295,16 +256,32 @@ const scenesTab = (p: Project, d: Detail, selected: number | null, advised: stri
     ${post.scenes.length < 6 ? `<button class="small add-scene" data-pick-for="new">${icon('plus', 14)} Ajouter une scène</button>` : ''}`;
 };
 
-const textsTab = (d: Detail, pillars: string[]) => {
+/** L'onglet Publication de la vidéo : où, quand, ses textes, son pilier, comment elle part, ce qui est vérifié. */
+const pubTab = (p: Project, d: Detail, pillars: string[]) => {
   const post = d.post!;
   const list = [...new Set([...pillars, post.pillar])];
+  const nets = p.platforms.filter((n) => VIDEO_NETS.has(n));
+  const sec = d.preview ? Math.round(d.preview.frames / d.preview.fps) : null;
+  const checks: Check[] = [
+    ...(sec !== null ? [{ ok: sec <= 60, label: 'Durée', text: `${sec} s${sec > 15 ? ' : plus courte, elle se regarde jusqu’au bout (7 à 15 s)' : ''}` }] : []),
+    ...(d.previewError ? [{ ok: false, label: 'Aperçu', text: d.previewError }] : []),
+    ...d.problems.map((x) => ({ ok: false, label: x, text: '' })),
+  ];
+  const when = d.sent ? 'Déjà publiée.'
+    : d.postId ? 'Dans le calendrier : elle part à son créneau (voir le Planning).'
+    : 'Tu choisis en validant : au prochain créneau libre, ou à la fin de la file d’attente.';
   return `
-    <label>Légende ${counter(post.caption, 700)}<textarea rows="7" data-post-field="caption">${esc(post.caption)}</textarea></label>
-    <label>Question pour les commentaires<input data-post-field="question" value="${esc(post.question ?? '')}" /></label>
-    <label>Hashtags (5 max)<input data-post-field="hashtags" value="${esc(post.hashtags.join(' '))}" placeholder="#exemple #autre" /></label>
-    <label>Titre YouTube ${counter(post.youtubeTitle, 90)}<input data-post-field="youtubeTitle" value="${esc(post.youtubeTitle)}" /></label>
+    <div class="pub-group"><span class="new-label">Où</span><div class="pub-nets">${nets.map((n) => `<span class="chip">${esc(netName(n))}</span>`).join('') || '<span class="muted small-text">Aucun réseau vidéo choisi dans les réglages du projet.</span>'}</div></div>
+    <div class="pub-group"><span class="new-label">Quand</span><p class="muted small-text">${when}</p></div>
+    <div class="pub-group"><span class="new-label">Texte</span>
+      <label>Légende ${counter(post.caption, 700)}<textarea rows="6" data-post-field="caption">${esc(post.caption)}</textarea></label>
+      <label>Titre YouTube ${counter(post.youtubeTitle, 90)}<input data-post-field="youtubeTitle" value="${esc(post.youtubeTitle)}" /></label>
+      <label>Question pour les commentaires<input data-post-field="question" value="${esc(post.question ?? '')}" /></label>
+      <label>Hashtags (5 au plus)<input data-post-field="hashtags" value="${esc(post.hashtags.join(' '))}" placeholder="#exemple #autre" /></label>
+      <p class="muted small-text">Les traductions des autres langues sont refaites toutes seules après un changement de texte.</p></div>
     <label>Pilier<select data-post-field="pillar">${list.map((x) => `<option value="${esc(x)}" ${x === post.pillar ? 'selected' : ''}>${esc(PILLAR_LABEL[x] ?? x)}</option>`).join('')}</select></label>
-    <p class="muted small-text">Les traductions des autres langues sont refaites automatiquement après un changement de texte.</p>`;
+    ${howBox(true, 'Part toute seule à son créneau sur les réseaux reliés du projet, une fois validée : le passage du matin la programme.')}
+    ${checksGroup(checks)}`;
 };
 
 export type SideOpts = {
@@ -318,11 +295,9 @@ export const sideView = (p: Project, d: Detail, tab: SideTab, opts: SideOpts) =>
   if (!d.post) {
     return `<div class="side-empty"><p>Pas encore de vidéo.</p><p class="muted">Décris-la à Claude dans la conversation : il l’écrit, et l’aperçu apparaît au centre.</p></div>`;
   }
-  const tabs: [SideTab, string][] = [['scenes', `Scènes ${d.post.scenes.length}`], ['texts', 'Légende'], ['media', 'Médiathèque']];
-  const problems = d.problems.length
-    ? `<div class="problems"><strong>${icon('alert', 13)} Avant le calendrier</strong><ul>${d.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`
-    : '';
-  const body = tab === 'scenes' ? scenesTab(p, d, opts.selected, opts.advised) : tab === 'texts' ? textsTab(d, opts.pillars) : mediaTab(p, { ...opts, scenes: d.post.scenes.length });
+  const tabs: [SideTab, string][] = [['scenes', `Scènes ${d.post.scenes.length}`], ['texts', 'Publication'], ['media', 'Médiathèque']];
+  const problems = '';
+  const body = tab === 'scenes' ? scenesTab(p, d, opts.selected, opts.advised) : tab === 'texts' ? pubTab(p, d, opts.pillars) : mediaTab(p, { ...opts, scenes: d.post.scenes.length });
   return `<div class="side-tabs">${tabs.map(([id, label]) => `<button class="side-tab ${tab === id ? 'active' : ''}" data-side-tab="${id}">${esc(label)}</button>`).join('')}</div>
     ${problems}
     <div class="side-body">${body}</div>`;

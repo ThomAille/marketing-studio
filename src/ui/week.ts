@@ -5,9 +5,12 @@ import { netStatus } from './views';
 
 const SHORT: Record<string, string> = { tiktok: 'TT', instagram: 'IG', youtube: 'YT', x: 'X', facebook: 'FB', linkedin: 'LI' };
 
-/** Les cinq statuts de l'app, avec leur couleur (jetons --planned, --scheduled…). */
-export type Tone = 'plan' | 'prog' | 'hand' | 'pub' | 'fail';
-export const TONE_LABEL: Record<Tone, string> = { plan: 'Prévu', prog: 'Programmé', hand: 'À publier', pub: 'Publié', fail: 'Échec' };
+/**
+ * Où en est un post du Planning, avec sa couleur : À valider · Programmé · À la main · Publié · Échec.
+ * « plan » ne sert qu'aux puces réseau : ce réseau n'a pas encore reçu le post.
+ */
+export type Tone = 'val' | 'plan' | 'prog' | 'hand' | 'pub' | 'fail';
+export const TONE_LABEL: Record<Tone, string> = { val: 'À valider', plan: 'Programmé', prog: 'Programmé', hand: 'À la main', pub: 'Publié', fail: 'Échec' };
 
 /** Brouillon ou Reel « à la main » dont l'heure est passée : il attend que tu le publies. */
 const handNet = (item: Item): string | null => {
@@ -22,8 +25,7 @@ export const toneOf = (item: Item): Tone => {
   if (item.status === 'failed' || item.platforms.some((p) => netStatus(item, p).cls === 'fail')) return 'fail';
   if (item.status !== 'skipped' && handNet(item)) return 'hand';
   if (item.status === 'published') return 'pub';
-  if (item.status === 'scheduled') return 'prog';
-  return 'plan';
+  return 'prog';
 };
 
 const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -49,7 +51,7 @@ const lineOf = (item: Item, tone: Tone) => {
 /** Pastille d'un réseau sous la vignette, colorée par son état. */
 const netChip = (item: Item, p: string, tone: Tone) => {
   const s = netStatus(item, p);
-  const key: Tone = s.cls === 'ok' ? 'pub' : s.cls === 'fail' ? 'fail' : s.cls === 'warn' ? 'hand' : tone === 'prog' ? 'prog' : 'plan';
+  const key: Tone = s.cls === 'ok' ? 'pub' : s.cls === 'fail' ? 'fail' : s.cls === 'warn' ? 'hand' : tone === 'prog' && item.status === 'scheduled' ? 'prog' : 'plan';
   return `<span class="net t-${key}" title="${esc(s.text)}">${esc(SHORT[p] ?? p.slice(0, 2).toUpperCase())}</span>`;
 };
 
@@ -144,7 +146,7 @@ export const reserveView = (health: Health, visible: (gameId: string) => boolean
     });
   if (!rows.length) return '';
   return `<section class="card reserve" aria-label="Réserve de posts">
-    <div class="reserve-head"><h2>Réserve de posts</h2><span class="muted">Sous 5 jours de réserve, l’assistant écrit de nouveaux posts au passage du matin, dans le format de chaque projet.</span></div>
+    <div class="reserve-head"><h2>Réserve de posts</h2><span class="muted">Sous 5 jours de réserve, Claude écrit de nouveaux posts au passage du matin, dans le format de chaque projet.</span></div>
     ${rows.join('')}
   </section>`;
 };

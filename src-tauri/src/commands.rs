@@ -23,7 +23,18 @@ impl AppState {
 
 #[tauri::command]
 pub fn chat_history(state: State<'_, AppState>, context: String) -> ChatStore {
-    chat::load_store(&state.ws, &context)
+    chat::with_defaults(&state.ws, chat::load_store(&state.ws, &context))
+}
+
+/// Réglages › Claude : ce qu'il peut faire, son modèle et sa réflexion, par défaut.
+#[tauri::command]
+pub fn claude_defaults(state: State<'_, AppState>) -> CmdResult<chat::Defaults> {
+    chat::defaults(&state.ws).map_err(err)
+}
+
+#[tauri::command]
+pub fn claude_defaults_save(state: State<'_, AppState>, defaults: chat::Defaults) -> CmdResult<()> {
+    chat::save_defaults(&state.ws, &defaults).map_err(err)
 }
 
 /// Envoie un message à l'assistant ; la réponse, les demandes et les questions arrivent par

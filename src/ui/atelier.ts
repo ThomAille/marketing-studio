@@ -7,15 +7,15 @@ import { addNote, pick, save, sendNotes, setPostField, setSceneField, toCalendar
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
 import { mountPlayer, playerProps } from './atelierPlayer';
 import {
-  barView, clock, emptyChat, homeView, notesView, pinsView, sceneStart, showOffset, sideView, transportView, workView, type SideTab,
+  barView, clock, emptyChat, notesView, pinsView, sceneStart, showOffset, sideView, transportView, workView, type SideTab,
 } from './atelierView';
-import { creationsView } from './createView';
+import { boardView } from './board';
 import { draftList } from './drafts';
 import { analyse } from './media';
 import { prefillChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { PILLAR_LABEL } from './format';
-import { app, currentProject, toast } from './state';
+import { app, currentProject } from './state';
 
 /**
  * L'Atelier d'un projet : la liste de ses vidéos en création, et l'espace de travail d'une vidéo —
@@ -217,7 +217,7 @@ export function renderAtelier() {
   }
   if (!A.open) {
     unmountWork();
-    paint(root, homeView(p, A.listing, creationsView(p, draftList(), true)));
+    paint(root, boardView(p, draftList(), A.listing, app.strategyFor === p.id ? app.strategy : null, true));
     return;
   }
   document.body.classList.add('atelier-open');
@@ -240,7 +240,7 @@ export function renderAtelier() {
     paint($('#atelier-bar'), '<span class="muted">Chargement…</span>');
     return;
   }
-  paint($('#atelier-bar'), barView(p, d, A.confirmRemove));
+  paint($('#atelier-bar'), barView(p, d, A.confirmRemove, A.listing?.calendar.filter((c) => c.status === 'planned').length ?? 0));
   renderStage(d);
   paint($('#atelier-notes'), d.preview ? notesView(d, A.pin) : '');
   renderSide(d, p);
@@ -274,7 +274,6 @@ function onClick(t: HTMLElement) {
   if (t.closest('[data-atelier-remove]')) {
     if (!A.confirmRemove) {
       A.confirmRemove = true;
-      toast('Clique encore sur la corbeille pour retirer la vidéo de l’atelier.');
       return renderAtelier();
     }
     return void atelierApi.remove(p, A.open!).then(close).catch(fail);

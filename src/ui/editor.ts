@@ -58,7 +58,7 @@ function settingsPage(f: ProjectForm) {
       </div>
       <label>Formats</label>
       <div class="chips">${FORMATS.map((x) => `<label class="chip-check"><input type="checkbox" data-f-set="formats" value="${x.id}" ${f.formats.includes(x.id) ? 'checked' : ''} /><span>${esc(x.label)}</span></label>`).join('')}</div>
-      <p class="hint">Sans « Vidéo 9:16 », l’app ne monte plus de vidéos pour ce projet : ses posts sont des brouillons texte ou carrousel, dans « À valider ».</p>
+      <p class="hint">Sans « Vidéo 9:16 », l’app ne monte plus de vidéos pour ce projet : ses posts sont des posts texte, images, carrousels ou stories, dans Contenus.</p>
       <label>Objectif<input data-f="objective" value="${esc(f.objective)}" placeholder="Téléchargements, abonnés, demandes…" /></label>
     </section>
     <section class="card fieldset"><h3>Ce que Claude lit pour écrire</h3>
@@ -71,7 +71,7 @@ function settingsPage(f: ProjectForm) {
       <p class="hint">Leurs bilans, leurs nouveautés et leurs chiffres nourrissent les posts de ce projet.</p>` : ''}
     </section>
     <section class="card fieldset"><h3>Communauté</h3>
-      <p class="hint">Des brouillons à valider (« À valider »), jamais publiés seuls.</p>
+      <p class="hint">Des brouillons à valider dans Aujourd’hui, jamais publiés seuls.</p>
       <label class="check"><input type="checkbox" data-f-set="platforms" value="discord" ${on('discord') ? 'checked' : ''} /> Discord</label>
       <input type="password" data-secret="discord" autocomplete="off" placeholder="${f.discordWebhookSet ? 'Webhook enregistré ✓ (laisser vide pour le garder)' : 'Webhook du salon d’annonces : https://discord.com/api/webhooks/…'}" />
       <label class="check"><input type="checkbox" data-f-set="platforms" value="reddit" ${on('reddit') ? 'checked' : ''} /> Reddit</label>
@@ -79,7 +79,7 @@ function settingsPage(f: ProjectForm) {
     </section>
     <section class="card fieldset"><h3>Commentaires</h3>
       <label class="check"><input type="checkbox" data-f-bool="autoReplies" ${f.autoReplies ? 'checked' : ''} /> Réponses automatiques aux commentaires simples (énigme sans dévoiler la solution, merci, question à laquelle la fiche répond)</label>
-      <p class="hint">Coupé, Claude prépare quand même les réponses : tout passe par « À valider ».</p>
+      <p class="hint">Coupé, Claude prépare quand même les réponses : tout passe par Aujourd’hui.</p>
     </section>
     <section class="card fieldset"><h3>Identité visuelle</h3>
       <p class="hint">Couleurs, polices, style des cartes, logo et fond de l’écran de fin des vidéos : <button type="button" class="link-btn" data-page="identity">page Identité visuelle</button>. Les textes de l’écran de fin se règlent par langue, plus haut.</p>

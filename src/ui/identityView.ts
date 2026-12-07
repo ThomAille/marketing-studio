@@ -2,6 +2,7 @@ import type { MediaItem, Project } from './api';
 import type { Preview } from './atelierApi';
 import { esc, fileUrl } from './format';
 import { icon } from './icons';
+import { identityTabs } from './shell';
 
 /** La page Identité visuelle en HTML : couleurs, polices, cartes de texte, écran de fin, et l'aperçu. */
 
@@ -55,10 +56,11 @@ const FONTS_SHOWN = 8;
 export const skeleton = (p: Project) => `
   <div class="page identity-page" style="--project:${esc(p.color)}">
     <header class="page-head">
-      <div><p class="eyebrow">${esc(p.name)}</p><h1>Identité visuelle</h1>
-        <p class="lead">Les couleurs, les polices et l’écran de fin de toutes les vidéos du projet. L’aperçu se met à jour à chaque changement ; les vidéos déjà prêtes du calendrier seront refaites avec la nouvelle identité.</p></div>
+      <div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1>
+        <p class="lead">Les couleurs, les polices et l’écran de fin de toutes les vidéos du projet, que reprennent aussi ses carrousels, images et stories. L’aperçu se met à jour à chaque changement ; les vidéos déjà prêtes du calendrier seront refaites avec la nouvelle identité.</p></div>
       <div class="page-actions"><button data-ask="identity|${esc(p.id)}">${icon('sparkles', 15)} Proposer une identité avec Claude</button></div>
     </header>
+    ${identityTabs(p, 'identity')}
     <div class="identity-cols">
       <div class="identity-form" id="identity-form"><p class="muted">Chargement…</p></div>
       <aside class="identity-preview">
