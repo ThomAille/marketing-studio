@@ -107,7 +107,7 @@ export const todayIso = (nowIso: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowIso));
 
 export const STATUS_LABEL: Record<Status, string> = {
-  planned: 'Prévu',
+  planned: 'Programmé',
   scheduled: 'Programmé',
   published: 'Publié',
   failed: 'Échec',

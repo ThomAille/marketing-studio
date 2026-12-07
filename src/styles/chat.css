@@ -109,6 +109,17 @@ textarea.req-input { resize: none; }
 
 /* Menu latéral de l'assistant */
 .conv-item .project-dot { margin-left: 1px; }
+.conv-threads { display: grid; gap: 1px; margin: 2px 0 6px 17px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
+.conv-thread { display: flex; align-items: center; gap: 2px; border-radius: 7px; }
+.conv-thread:hover, .conv-thread.active { background: var(--bg-raised); }
+.conv-open { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 5px 8px; background: transparent; border: none; border-radius: 7px; text-align: left; justify-content: stretch; }
+.conv-open .label { font-size: 12.5px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-thread.active .conv-open .label { color: var(--fg); }
+.conv-open .when { font: 450 10.5px var(--font-mono); color: var(--fg-faint); }
+.conv-del { width: 22px; height: 22px; padding: 4px; flex: none; opacity: 0; }
+.conv-thread:hover .conv-del, .conv-del:focus-visible { opacity: 1; }
+.conv-thread.confirm { flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: var(--bg-raised); }
+.conv-thread.confirm .label { flex: 1 1 100%; font-size: 12px; color: var(--fg-muted); line-height: 1.4; }
 .state-badge { font: 500 10.5px var(--font-mono); color: var(--fg-subtle); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 1px 7px; flex: none; }
 .state-badge.waiting { color: var(--watch); border-color: color-mix(in oklch, var(--watch) 45%, transparent); background: var(--watch-soft); }
 .agreement { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 10px 2px 16px; }

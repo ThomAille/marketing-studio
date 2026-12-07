@@ -1,6 +1,6 @@
 import { ALL_NETWORKS, MANUAL_NETWORKS } from './kinds';
 import { api, NETWORKS, SITE_KINDS, type LanguageForm, type LanguageOption, type Project, type Site, type Slot } from './api';
-import { connectControl, isDirect } from './direct';
+import { connectionOf, isDirect } from './direct';
 import { esc, languageLabel } from './format';
 import { icon } from './icons';
 import { app, rerender } from './state';
@@ -104,21 +104,26 @@ function networksBlock(p: Project, f: LanguageForm) {
   const rows = autoFor(f).map((n) => {
     const on = f.platforms.includes(n.id);
     const value = f.socials.find((s) => s.platform === n.id)?.profile ?? '';
-    const control = isDirect(n.id) ? connectControl(app.health, n.id, account, n.id === 'x' ? value : undefined) : '';
+    const c = isDirect(n.id) ? connectionOf(app.health, n.id, account) : null;
+    const status = !isDirect(n.id)
+      ? '<span class="muted">pas encore relié : l’app prépare le post, tu le publies</span>'
+      : c
+        ? `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>`
+        : '<span class="muted">pas relié</span><button type="button" class="link-btn" data-settings-section="networks">Relier dans Réglages</button>';
     return `<div class="net-row ${on ? '' : 'off'}">
       <input type="checkbox" data-lang-platform value="${n.id}" ${on ? 'checked' : ''} title="Publier sur ${esc(n.label)}" />
       <div class="net-name"><strong>${esc(n.label)}</strong></div>
       <input type="text" data-lang-social="${n.id}" value="${esc(value)}" placeholder="${esc(NET_HINT[n.id] ?? '')}" />
-      <div class="net-status">${control || `<span class="muted">${isDirect(n.id) ? 'configure l’app du réseau dans Réglages' : 'pas encore relié : l’app prépare le post, tu le publies'}</span>`}</div>
+      <div class="net-status">${status}</div>
     </div>`;
   }).join('');
   return `<section class="card fieldset"><h3>Compte et réseaux</h3>
     <div class="choice">
-      <label><input type="radio" name="lang-account" value="studio" ${f.ownAccount ? '' : 'checked'} /> Compte du studio${f.studioProfile ? ` (${esc(f.studioProfile)})` : ''}</label>
-      <label><input type="radio" name="lang-account" value="own" ${f.ownAccount ? 'checked' : ''} /> Compte propre :</label>
+      <label class="check"><input type="radio" name="lang-account" value="studio" ${f.ownAccount ? '' : 'checked'} /> Compte du studio${f.studioProfile ? ` (${esc(f.studioProfile)})` : ''}</label>
+      <label class="check"><input type="radio" name="lang-account" value="own" ${f.ownAccount ? 'checked' : ''} /> Compte propre :</label>
       <input data-lang="profile" value="${esc(f.profile ?? '')}" placeholder="identifiant du compte (ex. royal-whodunit)" style="max-width:280px" />
     </div>
-    <p class="hint">Les réseaux se connectent ci-dessous, pour le compte <code>${esc(account)}</code>. Enregistre d’abord si tu viens de changer de compte.</p>
+    <p class="hint">Ce projet publie avec le compte <code>${esc(account)}</code>. Chaque compte se relie une seule fois, dans <button type="button" class="link-btn" data-settings-section="networks">Réglages › Réseaux et comptes</button> : enregistre d’abord si tu viens d’en changer.</p>
     <div class="net-table">${rows}</div>
   </section>`;
 }

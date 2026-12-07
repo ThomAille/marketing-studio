@@ -76,7 +76,7 @@ async function make(p: Project, kind: ContentKind, o: Make) {
   if (kind === 'video' && !makesVideos(p.formats)) return toast('Ce projet ne fait pas de vidéo : choisis un autre format', 'error');
   if (chat.busy && chat.context === creationContext(p.id)) return toast('Attends la fin de la réponse de Claude', 'error');
   K.making = kind;
-  renderCreate();
+  if (createShown()) renderCreate();
   try {
     const made = await carouselApi.createContent(p.id, kind, o);
     // La conversation passe au contenu avant que son éditeur s'ouvre : il la trouve déjà là.
@@ -85,6 +85,8 @@ async function make(p: Project, kind: ContentKind, o: Make) {
     if (kind === 'video') {
       closeCreating(p.id);
       localStorage.setItem(`atelier:${p.id}`, made.id);
+      // Depuis le tableau, l'Atelier est déjà monté : il relit la vidéo ouverte.
+      suspendAtelier();
     } else openCarousel(p.id, made.id);
     K.making = null;
     await hooks.refresh();
@@ -155,6 +157,9 @@ function onClick(t: HTMLElement) {
       return toast('Fiche illisible : demande à Claude de la réécrire', 'error');
     }
   }
+  // Une idée se crée depuis la page de création ou depuis le tableau Contenus.
+  const idea = data('data-create-idea');
+  if (idea) return fromIdea(p, idea);
   if (!t.closest('.cr-work')) return;
   if (t.closest('[data-create-back]')) {
     closeCreating(p.id);
@@ -162,8 +167,6 @@ function onClick(t: HTMLElement) {
   }
   const kind = data('data-create-kind');
   if (kind) return fromFormat(p, kind as ContentKind);
-  const idea = data('data-create-idea');
-  if (idea) return fromIdea(p, idea);
 }
 
 /** Une fiche écrite par Claude ; son bouton « Créer » ne vit que dans la conversation de création. */

@@ -71,7 +71,7 @@ export function suggestFormats(kind: string, nets: string[]): string[] {
   return all;
 }
 
-const VIDEO_NETS = new Set(['tiktok', 'youtube', 'instagram']);
+export const VIDEO_NETS = new Set(['tiktok', 'youtube', 'instagram']);
 const SOCIAL_NETS = new Set(['instagram', 'tiktok', 'youtube', 'facebook', 'threads']);
 
 export type Method = { section: string; title: string; skills: string[]; text: string; on: boolean };

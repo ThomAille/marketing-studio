@@ -183,9 +183,9 @@ pub fn create(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str) 
     };
     let image = kind == "image";
     let (base, title) = match kind {
-        "image" => ("image", "Image · nouvelle"),
-        "story" => ("story", "Story · nouvelle"),
-        _ => ("carrousel", "Carrousel · nouveau"),
+        "image" => ("image", "Nouvelle image"),
+        "story" => ("story", "Nouvelle story"),
+        _ => ("carrousel", "Nouveau carrousel"),
     };
     let id = drafts::free_id(ws, project, base);
     let header = [("channel", channel.as_str()), ("format", kind), ("title", title), ("status", "draft")];

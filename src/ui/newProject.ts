@@ -54,8 +54,8 @@ function aside(f: ProjectForm) {
   const chosen = touched.kind;
   const plan = methodPlan(f.kind, f.platforms);
   const formats = FORMATS.map((x) => `<button type="button" class="chip-btn ${f.formats.includes(x.id) ? 'on' : ''}" data-new-format="${x.id}" ${pressed(f.formats.includes(x.id))}>${esc(x.label)}</button>`).join('');
-  return `<aside class="card new-aside" aria-label="Ce qu’OpenClaudia va préparer">
-    <div class="new-aside-head"><strong>${icon('sparkles', 15)} Ce qu’OpenClaudia va préparer</strong><span class="muted">D’après tes réponses ; ajusté après lecture des sources.</span></div>
+  return `<aside class="card new-aside" aria-label="Ce que Claude va préparer">
+    <div class="new-aside-head"><strong>${icon('sparkles', 15)} Ce que Claude va préparer</strong><span class="muted">D’après tes réponses ; ajusté après lecture des sources.</span></div>
     <div class="new-plan ${chosen ? '' : 'idle'}">${plan
       .map((m) => `<div class="new-method ${m.on ? '' : 'off'}"><span class="new-method-top"><span>${esc(m.title)}</span><code>${esc(m.skills.join(', '))}</code></span><span class="muted">${esc(m.text)}</span></div>`)
       .join('')}</div>
@@ -66,7 +66,7 @@ function aside(f: ProjectForm) {
       <div><span class="new-label">Validation</span><span>${f.validation === 'me' ? 'Tu valides chaque post' : 'L’app publie seule'}</span></div>
     </div>
     <button class="primary" type="submit" ${chosen ? '' : 'disabled'}>${icon('sparkles', 14)} Créer le projet</button>
-    <p class="hint">${chosen ? 'Ensuite, OpenClaudia construit le positionnement avec toi dans l’assistant.' : 'Commence par dire ce que c’est.'}</p>
+    <p class="hint">${chosen ? 'Ensuite, Claude construit le positionnement avec toi.' : 'Commence par dire ce que c’est.'}</p>
   </aside>`;
 }
 
@@ -82,12 +82,12 @@ export function newProjectPage(f: ProjectForm, projects: Project[]) {
       ${on ? `<div class="src-body">${sourceBody(s.id, f, projects)}</div>` : ''}
     </div>`;
   }).join('');
-  const modes = ([['auto', 'L’app publie seule', 'Les posts partent à l’heure prévue.'], ['me', 'Je valide chaque post', 'Rien ne part sans ton accord : chaque post passe par « À valider ».']] as const)
+  const modes = ([['auto', 'L’app publie seule', 'Les posts partent à l’heure prévue.'], ['me', 'Je valide chaque post', 'Rien ne part sans ton accord : chaque post t’attend dans Aujourd’hui.']] as const)
     .map(([id, label, text]) => `<button type="button" role="radio" class="mode-card" data-new-validation="${id}" aria-checked="${f.validation === id}"><span class="mode-title"><span class="mode-dot"></span>${esc(label)}</span><span class="muted">${esc(text)}</span></button>`)
     .join('');
   return `<form class="page form new-project" data-editor-form="new">
     <header class="page-head"><div><p class="eyebrow">Nouveau projet</p><h1>Qu’est-ce qu’on fait connaître ?</h1>
-      <p class="lead">Un jeu, un logiciel, toi, une activité ou une page : dis ce que c’est, où ça se passe et ce que Claude peut lire. OpenClaudia propose le reste, et tu changes ce que tu veux.</p></div></header>
+      <p class="lead">Un jeu, un logiciel, toi, une activité ou une page : dis ce que c’est, où ça se passe et ce que Claude peut lire. Claude propose le reste avec les méthodes OpenClaudia, et tu changes ce que tu veux.</p></div></header>
     <div class="new-grid">
       <div class="new-steps">
         ${step('01', 'Ce que c’est', '', `

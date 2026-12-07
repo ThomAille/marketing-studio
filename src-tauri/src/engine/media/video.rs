@@ -41,7 +41,9 @@ fn tool(ws: &Workspace, name: &str) -> Result<PathBuf> {
 }
 
 fn run(ws: &Workspace, args: Vec<OsString>, what: &str) -> Result<()> {
-    let out = Command::new(tool(ws, "ffmpeg")?).args(["-y", "-v", "error", "-nostdin"]).args(args).output().with_context(|| what.to_string())?;
+    let ffmpeg = tool(ws, "ffmpeg")?;
+    let out =
+        Command::new(&ffmpeg).envs(bins::ffmpeg_env(&ffmpeg)).args(["-y", "-v", "error", "-nostdin"]).args(args).output().with_context(|| what.to_string())?;
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         bail!("{what} : {}", msg.lines().last().unwrap_or("échec de ffmpeg").trim());
@@ -50,7 +52,9 @@ fn run(ws: &Workspace, args: Vec<OsString>, what: &str) -> Result<()> {
 }
 
 pub fn probe(ws: &Workspace, path: &Path) -> Result<Probe> {
-    let out = Command::new(tool(ws, "ffprobe")?)
+    let ffprobe = tool(ws, "ffprobe")?;
+    let out = Command::new(&ffprobe)
+        .envs(bins::ffmpeg_env(&ffprobe))
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
         .output()
@@ -127,7 +131,10 @@ pub fn proxy(ws: &Workspace, src: &Path, dest: &Path) -> Result<()> {
         "-map".into(),
         "0:a:0?".into(),
         "-vf".into(),
-        format!("{},fps=30,format=yuv420p", scale_short(1080)).into(),
+        format!("{},format=yuv420p", scale_short(1080)).into(),
+        // 30 images/s par `-r` : le ffmpeg de Remotion n'a pas le filtre fps.
+        "-r".into(),
+        "30".into(),
         "-c:v".into(),
         "libx264".into(),
         "-preset".into(),
@@ -229,7 +236,8 @@ mod tests {
         assert_eq!(sample_times(30.0).len(), 15);
     }
 
-    /// Un vrai clip fabriqué par ffmpeg : mesure, rotation, copie, image.
+    /// Un vrai clip fabriqué par ffmpeg (l'icône de l'app et un son, ce que sait faire aussi le
+    /// ffmpeg réduit de Remotion, celui de la CI) : mesure, copie, images.
     #[test]
     fn probes_and_prepares_a_clip() {
         let root = std::env::temp_dir().join(format!("clip-test-{}", std::process::id()));
@@ -240,9 +248,16 @@ mod tests {
             return;
         }
         let src = root.join("essai.mov");
-        let args: Vec<OsString> = ["-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=3", "-f", "lavfi", "-i", "sine=duration=3"]
+        let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("icons/128x128.png");
+        let args: Vec<OsString> = ["-loop", "1", "-framerate", "25", "-i"]
             .iter()
             .map(OsString::from)
+            .chain([icon.into()])
+            .chain(
+                ["-f", "lavfi", "-i", "sine=duration=3", "-t", "3", "-vf", "scale=640:360,format=yuv420p", "-c:v", "libx264", "-c:a", "aac"]
+                    .iter()
+                    .map(OsString::from),
+            )
             .chain([OsString::from("-shortest"), src.clone().into()])
             .collect();
         run(&ws, args, "clip d'essai").unwrap();

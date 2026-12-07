@@ -114,6 +114,8 @@ export type Health = {
   lastRun: RunSummary | null;
   configErrors: string[];
   direct: DirectStatus;
+  /** App installée seule : ce qui empêche encore les vidéos (moteur vidéo en cours d'installation…). */
+  videoEngine: string | null;
 };
 
 export type MediaItem = {

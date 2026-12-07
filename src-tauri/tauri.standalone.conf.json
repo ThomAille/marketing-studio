@@ -1,0 +1,29 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "features": [
+      "standalone"
+    ]
+  },
+  "bundle": {
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "resources": {
+      "../config/prompts": "seed/config/prompts",
+      "../config/defaults": "seed/config/defaults",
+      "../config/studio.example.json": "seed/config/studio.example.json",
+      "../scripts/render-video.mjs": "seed/scripts/render-video.mjs",
+      "../src/video": "seed/src/video",
+      "standalone/video-engine.json": "seed/package.json",
+      "../.env.example": "seed/env.example"
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "infoPlist": "standalone/Info.plist",
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

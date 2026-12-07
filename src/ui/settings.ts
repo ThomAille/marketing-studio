@@ -1,4 +1,5 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { claudeView, loadClaudeSettings } from './settingsClaude';
 import { api, NETWORKS, type CommentSettings, type Health, type Profile, type Project, type Skill, type StudioForm } from './api';
 import { DIRECT, networkCard, networkState, networkUses, savedMessage, type DirectNetwork } from './direct';
 import { dateShort, esc } from './format';
@@ -6,12 +7,17 @@ import { dateShort, esc } from './format';
 type Ctx = { health: Health | null; projects: Project[]; section: SettingsSection };
 
 /** Les trois parties des Réglages, chacune sur sa page. */
-export type SettingsSection = 'networks' | 'comments' | 'auto';
+export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto';
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: string }[] = [
   {
     id: 'networks',
     label: 'Réseaux et comptes',
     lead: 'Pour chaque réseau, l’app dit comment elle y publie et avec quels comptes. Le mode choisi vaut pour tous les comptes du réseau.',
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    lead: 'Comment Claude travaille dans toutes les conversations : la page Claude, la création et les éditeurs.',
   },
   { id: 'comments', label: 'Commentaires', lead: 'Les réponses automatiques, projet par projet.' },
   { id: 'auto', label: 'Automatisation', lead: 'Ce qui tourne tout seul sur ce Mac, et quand.' },
@@ -128,7 +134,7 @@ function commentsView(projects: Project[]) {
   const rows = c.projects
     .map((p) => {
       const nets = (projects.find((x) => x.id === p.id)?.platforms ?? []).filter((n) => COMMENT_NETS.includes(n)).map((n) => NET_LABEL[n]);
-      const note = p.autoReplies ? `Claude répond seul sur ${listFr(nets) || 'ses réseaux'}` : 'Réponses automatiques désactivées : tout passe par « À valider »';
+      const note = p.autoReplies ? `Claude répond seul sur ${listFr(nets) || 'ses réseaux'}` : 'Réponses automatiques désactivées : tout passe par Aujourd’hui';
       return `<label class="set-line" style="--project:${esc(p.color)}">
         <span class="project-dot"></span>
         <span class="set-text"><strong>${esc(p.name)}</strong><span>${note}</span></span>
@@ -139,7 +145,7 @@ function commentsView(projects: Project[]) {
   return `${reconnect}
     <section class="card set-list">
       ${rows}
-      <p class="set-foot">L’app lit les commentaires toutes les 30 minutes pendant 48 h, puis une fois par jour jusqu’à J+14 : YouTube et Instagram par leurs API, TikTok par Claude dans ton navigateur (${c.chrome ? 'il est ouvert' : '<span class="warn-text">fermé pour l’instant : les commentaires TikTok attendront</span>'}). Claude classe chaque commentaire et rédige la réponse dans sa langue. Il répond seul à un merci, à un compliment, à une question dont la fiche du projet a la réponse et, pour un jeu à énigmes, à une proposition de solution sans jamais donner de verdict avant la vidéo de solution. ${c.dailyMax} réponses par jour et par compte au plus, rien entre 23 h et 8 h. Le reste arrive dans « À valider » ; spam et insultes sont ignorés et notés au journal.</p>
+      <p class="set-foot">L’app lit les commentaires toutes les 30 minutes pendant 48 h, puis une fois par jour jusqu’à J+14 : YouTube et Instagram par leurs API, TikTok par Claude dans ton navigateur (${c.chrome ? 'il est ouvert' : '<span class="warn-text">fermé pour l’instant : les commentaires TikTok attendront</span>'}). Claude classe chaque commentaire et rédige la réponse dans sa langue. Il répond seul à un merci, à un compliment, à une question dont la fiche du projet a la réponse et, pour un jeu à énigmes, à une proposition de solution sans jamais donner de verdict avant la vidéo de solution. ${c.dailyMax} réponses par jour et par compte au plus, rien entre 23 h et 8 h. Le reste arrive dans Aujourd’hui ; spam et insultes sont ignorés et notés au journal.</p>
     </section>`;
 }
 
@@ -199,7 +205,7 @@ function view() {
   const f = s.form;
   if (!f || !health) return '<p class="muted">Chargement…</p>';
   const meta = SETTINGS_SECTIONS.find((x) => x.id === section) ?? SETTINGS_SECTIONS[0];
-  const body = meta.id === 'comments' ? commentsView(projects) : meta.id === 'auto' ? autoView(health, f) : networksView(health, projects, f);
+  const body = meta.id === 'claude' ? claudeView() : meta.id === 'comments' ? commentsView(projects) : meta.id === 'auto' ? autoView(health, f) : networksView(health, projects, f);
   return `
   <div class="page settings">
     <header class="page-head"><div><p class="eyebrow">Réglages · ce Mac</p><h1>${meta.label}</h1><p class="lead">${meta.lead}</p></div></header>
@@ -265,7 +271,7 @@ export function renderSettings() {
 
 export async function loadSettings() {
   try {
-    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings()]);
+    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings(), loadClaudeSettings()]);
   } catch (e) {
     notify(String(e), 'error');
   }
@@ -352,7 +358,7 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
     if (!box) return;
     try {
       await api.setAutoReplies(box.dataset.autoReplies!, box.checked);
-      notify(box.checked ? 'Réponses automatiques activées' : 'Réponses automatiques coupées : tout passera par « À valider »');
+      notify(box.checked ? 'Réponses automatiques activées' : 'Réponses automatiques coupées : tout passera par Aujourd’hui');
       s.comments = await api.commentSettings();
       renderSettings();
     } catch (e) {

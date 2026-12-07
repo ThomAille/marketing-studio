@@ -49,7 +49,8 @@ pub fn create(ws: &Workspace, project: &str, kind: &str, channel: Option<&str>, 
         bail!("Projet inconnu : {project}");
     }
     let title = title.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
-    let named = |prefix: &str| title.as_deref().map(|t| if t.starts_with(prefix) { t.to_string() } else { format!("{prefix} · {t}") });
+    // Le format se voit déjà dans l'app : un titre « Carrousel · sujet » ne garde que le sujet.
+    let named = |prefix: &str| title.as_deref().map(|t| t.strip_prefix(prefix).and_then(|r| r.trim_start().strip_prefix('·')).map_or(t, str::trim).to_string());
     let (id, context) = match kind {
         "video" => {
             let id = atelier::create(ws, project)?;
@@ -102,7 +103,7 @@ fn text_post(ws: &Workspace, project: &str, channel: Option<&str>, title: Option
     let nets = text_networks(ws, project);
     let channel = channel.filter(|c| TEXT_NETWORKS.contains(c)).map(String::from).unwrap_or_else(|| nets[0].clone());
     let id = drafts::free_id(ws, project, "post");
-    let header = [("channel", channel.as_str()), ("format", "text"), ("title", title.unwrap_or("Post · nouveau")), ("status", "draft")];
+    let header = [("channel", channel.as_str()), ("format", "text"), ("title", title.unwrap_or("Nouveau post")), ("status", "draft")];
     drafts::create(ws, project, &id, &header, "")?;
     Ok(id)
 }
@@ -148,7 +149,7 @@ mod tests {
         let made = create(&ws, &project, "text", None, Some("Mon  sujet"), None).unwrap();
         assert!(made.moved && made.id.starts_with("post-"));
         let d = drafts::one(&ws, &project, &made.id).unwrap();
-        assert_eq!((d.channel.as_str(), d.format.as_str(), d.title.as_str()), ("linkedin", "text", "Post · Mon sujet"));
+        assert_eq!((d.channel.as_str(), d.format.as_str(), d.title.as_str()), ("linkedin", "text", "Mon sujet"));
         assert_eq!(chat::load_store(&ws, &made.context).items.len(), 1);
         assert!(chat::load_store(&ws, &here).items.is_empty());
         chat::check_context(&ws, &made.context).unwrap();
@@ -157,7 +158,7 @@ mod tests {
         let made = create(&ws, &project, "image", Some("instagram"), Some("Image · Le décor"), None).unwrap();
         assert!(!made.moved);
         let d = drafts::list(&ws).unwrap().into_iter().find(|x| x.id == made.id).unwrap();
-        assert_eq!((d.format.as_str(), d.title.as_str(), d.auto), ("image", "Image · Le décor", false));
+        assert_eq!((d.format.as_str(), d.title.as_str(), d.auto), ("image", "Le décor", false));
         let design = carousel::read_design(&ws, &project, &made.id).unwrap();
         assert_eq!((design.slides.len(), design.slides[0].layout.as_str()), (1, "photo"));
         let shown = carousel::detail(&ws, &project, &made.id, "asset://localhost/").unwrap();

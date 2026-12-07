@@ -145,7 +145,7 @@ export const toPublishView = (ov: Overview, today: string, forms: Map<string, st
   const n = rows.length;
   return n
     ? `<section class="handoff" aria-label="Ce qui attend ta main">
-        <div class="handoff-head"><h2><span class="dot"></span>${n > 1 ? `${n} posts attendent ta main` : '1 post attend ta main'}</h2>
+        <div class="handoff-head"><h2><span class="dot"></span>À publier depuis ton téléphone <span class="count">${n}</span></h2>
           <span class="muted">${n > extraRows.length ? 'Ouvre chaque brouillon dans l’app du réseau, ajoute un son si tu veux, colle la légende et publie.' : 'Copie le texte, colle-le sur le réseau et publie.'}${instagram}${extraRows.length && n > extraRows.length ? ' Posts texte : copie le texte, colle-le sur le réseau.' : ''}</span></div>
         <div class="handoff-grid">${rows.join('')}</div>
       </section>`
@@ -180,6 +180,22 @@ const directCount = (health: Health) =>
  */
 export const alertsView = (health: Health, accounts: ProfileAccounts[] | null) => {
   const rows: string[] = [];
+
+  // Prérequis d'un Mac neuf (app installée depuis le .dmg).
+  if (!health.claude && !health.runway.some((r) => r.emptySoon > 0)) {
+    rows.push(
+      alertRow(
+        'error',
+        'Claude Code introuvable : sans lui, rien ne s’écrit (posts, stratégie, assistant). Installe-le et connecte-toi (<code>claude</code> dans le Terminal), puis relance l’app.',
+      ),
+    );
+  }
+  if (!health.node) {
+    rows.push(alertRow('error', 'Node.js introuvable : les vidéos et les carrousels ne peuvent pas se faire. Installe-le depuis nodejs.org (version LTS), puis relance l’app.'));
+  }
+  if (health.videoEngine) {
+    rows.push(alertRow('warn', esc(health.videoEngine)));
+  }
 
   const uploadPostOk = health.apiKey && accounts !== null && accounts.every((p) => !p.error && p.accounts.some((a) => a.connected));
   const checking = health.apiKey && accounts === null;

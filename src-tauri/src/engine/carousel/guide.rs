@@ -80,22 +80,19 @@ pub fn rules(ws: &Workspace, project: &str, id: &str) -> String {
     };
     let (w, h) = model::size(&ratio);
     let network = super::super::publish::label(&channel);
-    let (what, prefix, body) = match kind.as_str() {
+    let (what, body) = match kind.as_str() {
         "image" => (
             format!("POST IMAGE — tu prépares un seul post image, `{id}`, pour {network}, avec l'utilisateur qui le regarde dans l'Atelier pendant \
 que tu le modifies. C'est une maquette d'UNE seule diapositive : l'image du post."),
-            "Image",
             "la LÉGENDE du post",
         ),
         "story" => (
             format!("STORY INSTAGRAM — tu montes une seule story, `{id}`, avec l'utilisateur qui la regarde dans l'Atelier pendant que tu la modifies. \
 C'est une maquette de 1 à {} écrans verticaux, montrés l'un après l'autre.", super::story::MAX_SCREENS),
-            "Story",
             "un corps vide (une story n'a pas de légende)",
         ),
         _ => (
             format!("CARROUSEL — tu montes un seul carrousel, `{id}`, pour {network}, avec l'utilisateur qui le regarde dans l'Atelier pendant que tu le modifies."),
-            "Carrousel",
             "la LÉGENDE du post",
         ),
     };
@@ -114,7 +111,7 @@ C'est une maquette de 1 à {} écrans verticaux, montrés l'un après l'autre.",
 
 {what}
 - Deux fichiers :
-  - config/games/{project}/drafts/{id}.md : l'en-tête puis {body}. Mets dans `title` « {prefix} · <le sujet en quelques mots> » ; \
+  - config/games/{project}/drafts/{id}.md : l'en-tête puis {body}. Mets dans `title` le sujet en quelques mots, sans le format devant (l'app l'affiche déjà) ; \
 garde le reste de l'en-tête tel quel et n'y écris pas d'heure.
   - config/games/{project}/drafts/{id}.slides.json : la maquette. {state}
 - La maquette : {{\"ratio\": \"{ratio}\", \"slides\": [{{\"layout\": …, \"kicker\": …, \"title\": …, \"text\": …}}, …]}}, chaque {unit} en {w} × {h}.

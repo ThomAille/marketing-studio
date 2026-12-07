@@ -24,6 +24,11 @@ pub struct Studio {
     pub daily_run_time: String,
     #[serde(default)]
     pub claude_model: Option<String>,
+    /// Ce que Claude peut faire et sa réflexion, pour les conversations qui n'en ont pas choisi (Réglages › Claude).
+    #[serde(default)]
+    pub claude_mode: Option<crate::engine::chat::rights::Mode>,
+    #[serde(default)]
+    pub claude_effort: Option<String>,
     /// Skills (OpenClaudia, dans ~/.claude/skills) que Claude charge avant d'écrire des posts.
     #[serde(default)]
     pub generation_skills: Vec<String>,

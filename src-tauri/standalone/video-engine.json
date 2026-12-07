@@ -1,0 +1,14 @@
+{
+  "name": "marketing-studio-video-engine",
+  "private": true,
+  "description": "Moteur vidéo de Marketing Studio installé (par npm) dans le dossier de travail de l’app autonome. Mêmes versions que le package.json du dépôt (vérifié par les tests).",
+  "dependencies": {
+    "remotion": "4.0.512",
+    "@remotion/bundler": "4.0.512",
+    "@remotion/renderer": "4.0.512",
+    "@remotion/fonts": "4.0.512",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "@fontsource/geist": "^5.3.0"
+  }
+}

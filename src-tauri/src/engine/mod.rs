@@ -13,6 +13,7 @@ pub mod due;
 pub mod editor;
 pub mod generate;
 pub mod identity;
+pub mod install;
 pub mod instagram;
 pub mod journal;
 pub mod linkedin;

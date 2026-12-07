@@ -3,6 +3,7 @@ import { countsText, esc, languageLabel, shortDay, PLATFORM_LABEL } from './form
 import { icon } from './icons';
 import { extraSkills, hasRelease, skillFor } from './kinds';
 import { templateName } from './templates';
+import { STRATEGY_PAGES, strategyTabs } from './shell';
 
 export const SECTIONS = [
   { id: 'positioning', label: 'Positionnement', skill: 'product-marketing' },
@@ -27,9 +28,19 @@ const list = (items: string[]) => (items.length ? `<ul>${items.map((x) => `<li>$
 const net = (p: string) => PLATFORM_LABEL[p] ?? p;
 
 let projectName = '';
+/** La page est un onglet de la Stratégie : son en-tête passe sous les onglets. */
+let tabbed = false;
 
-/** En-tête commun : méthode utilisée et bouton pour (re)construire la section avec OpenClaudia. */
+/** En-tête commun : méthode utilisée et bouton pour (re)construire la section avec Claude. */
 function head(title: string, skill: string, filled: { skill?: string; updatedAt?: string } | null, section: string, intro: string) {
+  const build = `<button class="${filled ? '' : 'primary'}" data-build="${section}">${icon('sparkles', 15)} ${filled ? 'Mettre à jour avec Claude' : 'Construire avec Claude'}</button>`;
+  const intro2 = filled ? '' : `<div class="card section-intro"><p>${intro}</p><p class="muted" style="margin-top:8px">Claude charge la méthode, te pose ses questions, puis remplit cette page.</p></div>`;
+  if (tabbed)
+    return `<header class="page-head sub">
+      <div><h2>${esc(title)}</h2>
+        <p class="lead">Méthode OpenClaudia <code>${esc(filled?.skill ?? skill)}</code>${filled?.updatedAt ? ` · mise à jour le ${esc(shortDay(filled.updatedAt.slice(0, 10)))}` : ' · pas encore construite'}</p></div>
+      <div class="page-actions">${build}</div>
+    </header>${intro2}`;
   return `
   <header class="page-head">
     <div>
@@ -37,9 +48,9 @@ function head(title: string, skill: string, filled: { skill?: string; updatedAt?
       <h1>${esc(title)}</h1>
       <p class="lead"><code>${esc(filled?.skill ?? skill)}</code>${filled?.updatedAt ? ` · mise à jour le ${esc(shortDay(filled.updatedAt.slice(0, 10)))}` : ' · pas encore construite'}</p>
     </div>
-    <div class="page-actions"><button class="${filled ? '' : 'primary'}" data-build="${section}">${icon('sparkles', 15)} ${filled ? 'Mettre à jour avec OpenClaudia' : 'Construire avec OpenClaudia'}</button></div>
+    <div class="page-actions"><button class="${filled ? '' : 'primary'}" data-build="${section}">${icon('sparkles', 15)} ${filled ? 'Mettre à jour avec Claude' : 'Construire avec Claude'}</button></div>
   </header>
-  ${filled ? '' : `<div class="card section-intro"><p>${intro}</p><p class="muted" style="margin-top:8px">L’assistant charge la méthode, te pose ses questions, puis remplit cette page.</p></div>`}`;
+  ${filled ? '' : `<div class="card section-intro"><p>${intro}</p><p class="muted" style="margin-top:8px">Claude charge la méthode, te pose ses questions, puis remplit cette page.</p></div>`}`;
 }
 
 /** Ce que positioning.json › locales change pour chaque autre langue du projet. */
@@ -109,7 +120,7 @@ function content(s: Strategy) {
 function formatMix(c: NonNullable<Strategy['content']>) {
   const mix = c.formatMix ?? [];
   if (!mix.length)
-    return '<p class="hint">Pas encore de mélange de formats par réseau : « Mettre à jour avec OpenClaudia » l’ajoute (combien de vidéos, carrousels, images, posts texte et stories par semaine sur chaque réseau). La page « Créer un contenu » de l’Atelier s’en sert pour conseiller un format.</p>';
+    return '<p class="hint">Pas encore de mélange de formats par réseau : « Mettre à jour avec Claude » l’ajoute (combien de vidéos, carrousels, images, posts texte et stories par semaine sur chaque réseau). La page « Créer un contenu » de l’Atelier s’en sert pour conseiller un format.</p>';
   const n = (v: number) => (v ? `<strong>${v}</strong>` : '<span class="muted">·</span>');
   return `<h4>Formats par réseau, par semaine</h4>
     <table class="table"><thead><tr><th></th><th>Vidéos</th><th>Carrousels</th><th>Images</th><th>Posts texte</th><th>Stories</th><th></th></tr></thead>
@@ -325,6 +336,7 @@ function review(s: Strategy, stats: ReviewStats | null) {
 
 export function sectionView(id: SectionId, s: Strategy, project: Project, stats: ReviewStats | null, productBlock: string) {
   projectName = project.name;
+  tabbed = STRATEGY_PAGES.has(id);
   const errors = s.errors.length ? `<p class="error-box">Section illisible : ${esc(s.errors.join(' ; '))}</p>` : '';
   const body = {
     positioning: () => positioning(s, productBlock),
@@ -334,7 +346,14 @@ export function sectionView(id: SectionId, s: Strategy, project: Project, stats:
     growth: () => growth(s),
     review: () => review(s, stats),
   }[id as (typeof SECTIONS)[number]['id']];
-  return `<div class="page sec" style="--project:${esc(project.color)}">${errors}${body ? body() : ''}</div>`;
+  const tabs = tabbed
+    ? `<header class="page-head"><div><p class="eyebrow">${esc(project.name)}</p><h1>Stratégie</h1>
+        <p class="lead">Ce que Claude construit avec toi, une méthode par onglet. Contenus et « Créer un contenu » s’en servent.</p></div></header>
+      <nav class="tabs" aria-label="Stratégie">${strategyTabs(project)
+        .map((t) => `<button class="tab ${t.page === id ? 'on' : ''}" data-page="${t.page}">${project.sections.includes(t.section) ? `<span class="tab-ok">${icon('ok', 13)}</span>` : icon('circle', 13)} ${esc(t.label)}</button>`)
+        .join('')}</nav>`
+    : '';
+  return `<div class="page sec" style="--project:${esc(project.color)}">${tabs}${errors}${body ? body() : ''}</div>`;
 }
 
 const LABEL_OF: Record<string, string> = {

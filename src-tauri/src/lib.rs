@@ -1,5 +1,6 @@
 mod atelier_commands;
 mod carousel_commands;
+mod chat_commands;
 mod commands;
 mod comment_commands;
 mod identity_commands;
@@ -25,6 +26,16 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(ws.data(), true)?;
             // Les images générées par Codex (config/games/<jeu>/generated/), montrées dans l'assistant.
             app.asset_protocol_scope().allow_directory(ws.config().join("games"), true)?;
+            // App installée seule : le moteur vidéo s'installe dès le premier lancement, en fond.
+            if engine::install::STANDALONE && engine::bins::node().is_some() {
+                let ws = ws.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut log = Logger::new(&ws);
+                    if let Err(e) = engine::install::ensure_video_engine(&ws, &mut log).await {
+                        log.error(format!("Moteur vidéo : {e:#}"));
+                    }
+                });
+            }
             app.manage(commands::AppState::new(ws));
             Ok(())
         })
@@ -44,10 +55,15 @@ pub fn run() {
             commands::chat_stop,
             commands::chat_attach,
             commands::chat_reset,
+            chat_commands::chat_conversations,
+            chat_commands::chat_new,
+            chat_commands::chat_delete,
             commands::chat_answer,
             commands::chat_status,
             commands::chat_set_mode,
             commands::chat_set_choice,
+            commands::claude_defaults,
+            commands::claude_defaults_save,
             commands::chat_agreements,
             commands::chat_agreement_remove,
             commands::projects,

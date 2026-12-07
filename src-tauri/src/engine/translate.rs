@@ -250,6 +250,8 @@ mod tests {
             generate_batch: 7,
             daily_run_time: "09:00".into(),
             claude_model: None,
+            claude_mode: None,
+            claude_effort: None,
             generation_skills: vec![],
             studio_profile: None,
             studio_pillars: vec![],

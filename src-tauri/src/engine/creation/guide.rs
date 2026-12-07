@@ -94,8 +94,8 @@ pub fn text(ws: &Workspace, project: &str, id: &str) -> String {
         "
 
 POST TEXTE — tu écris un seul post texte, `{id}`, pour {network}, avec l'utilisateur qui le voit dans l'Atelier pendant que tu l'écris.
-- Son fichier : config/games/{project}/drafts/{id}.md, l'en-tête puis le TEXTE du post. Mets dans `title` « Post · <le sujet en quelques \
-mots> » ; garde le reste de l'en-tête tel quel et n'y écris pas d'heure. {state}
+- Son fichier : config/games/{project}/drafts/{id}.md, l'en-tête puis le TEXTE du post. Mets dans `title` le sujet en quelques \
+mots, sans « Post » devant (l'app affiche déjà le format) ; garde le reste de l'en-tête tel quel et n'y écris pas d'heure. {state}
 - Méthode : le skill OpenClaudia {skill} (charge-le). {network} : {rule}.
 - Texte brut : le réseau n'affiche pas le Markdown (ni **gras**, ni titres #, ni listes à cases) ; les retours à la ligne, si.
 - Ce qu'il faut dire : {strategy}.

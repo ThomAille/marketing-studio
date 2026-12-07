@@ -15,6 +15,7 @@ import './styles/carousel.css';
 import './styles/create.css';
 import './styles/identity.css';
 import './styles/voice.css';
+import './styles/editor.css';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from './ui/api';
@@ -23,12 +24,15 @@ import { carouselRouteChanged, carouselShown, renderCarousel } from './ui/carous
 import { initCarousel } from './ui/carouselEvents';
 import { identityRouteChanged, initIdentity, renderIdentity } from './ui/identity';
 import { focusChat, initChat, prefillChat, setChatContext, setChatSkill } from './ui/chat';
+import { freshContext } from './ui/chatThreads';
 import { initDirect } from './ui/direct';
 import { draftList, initDrafts, loadDrafts, renderDrafts } from './ui/drafts';
 import { makesVideos } from './ui/kinds';
 import { initPosts } from './ui/posts';
 import { createRouteChanged, createShown, initCreate, renderCreate } from './ui/create';
-import { postHome } from './ui/createView';
+import { boardView, initBoard } from './ui/board';
+import { initEdMenus } from './ui/editorBar';
+import { initClaudeSettings } from './ui/settingsClaude';
 import { initTextPost, renderTextPost, textRouteChanged, textShown } from './ui/textPost';
 import { initEditor } from './ui/editor';
 import { initLanguages, languageDone } from './ui/languages';
@@ -39,7 +43,7 @@ import { buildPrompt, buildSkill } from './ui/sections';
 import { initSettings, loadSettings, renderSettings } from './ui/settings';
 import { loadTemplates } from './ui/templates';
 import { initVoice, voiceRouteChanged } from './ui/voice';
-import { renderShell } from './ui/shell';
+import { renderShell, STRATEGY_PAGES } from './ui/shell';
 import {
   app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage,
 } from './ui/state';
@@ -68,13 +72,13 @@ function renderAtelierPage() {
   else if (p && !makesVideos(p.formats)) {
     const root = document.querySelector('#view-atelier') as HTMLElement;
     document.body.classList.remove('atelier-open');
-    root.innerHTML = postHome(p, draftList());
+    root.innerHTML = boardView(p, draftList(), null, app.strategyFor === p.id ? app.strategy : null, false);
   } else renderAtelier();
 }
 
 async function refresh(withAccounts = false) {
   await Promise.all([loadCore(), loadDrafts()]);
-  if (app.route.view === 'project' && !currentProject()) app.route = { view: 'planning' };
+  if (app.route.view === 'project' && !currentProject()) app.route = { view: 'drafts' };
   renderAll();
   if (withAccounts) {
     await loadAccounts();
@@ -99,13 +103,16 @@ function onRoute() {
 
 setRenderer(renderAll, onRoute);
 
-/** Ouvre l'assistant sur un projet, avec un message prêt à envoyer (et la méthode OpenClaudia à suivre). */
+/** Ouvre l'assistant sur une conversation neuve du projet, avec un message prêt à envoyer (et la
+ *  méthode OpenClaudia à suivre) : la demande ne se mêle pas à une conversation en cours. */
 function askAssistant(gameId: string | null, prompt: string, skill?: string) {
   go({ view: 'assistant' });
-  void setChatContext(gameId ?? 'studio').then(() => {
-    if (skill) setChatSkill(skill);
-    prefillChat(prompt);
-  });
+  void freshContext(gameId ?? 'studio')
+    .then(setChatContext)
+    .then(() => {
+      if (skill) setChatSkill(skill);
+      prefillChat(prompt);
+    });
 }
 
 document.addEventListener('click', async (ev) => {
@@ -132,12 +139,13 @@ document.addEventListener('click', async (ev) => {
   const p = currentProject();
   if (page && p) {
     localStorage.setItem(`page:${p.id}`, page.dataset.page!);
+    if (STRATEGY_PAGES.has(page.dataset.page!)) localStorage.setItem(`strategy:${p.id}`, page.dataset.page!);
     goProject(p.id, page.dataset.page as ProjectPage);
     return;
   }
   const section = t.closest<HTMLElement>('[data-settings-section]');
   if (section) {
-    go({ view: 'settings', section: section.dataset.settingsSection as 'networks' });
+    go({ view: 'settings', section: section.dataset.settingsSection as 'networks' | 'claude' });
     return;
   }
   const scroll = t.closest<HTMLElement>('[data-scroll]');
@@ -296,7 +304,7 @@ initDirect(toast, async () => {
 }, rerender);
 initEditor(async (id, isNew) => {
   await refresh(true);
-  if (!id) go({ view: 'planning' });
+  if (!id) go({ view: 'drafts' });
   else if (isNew) goProject(id, 'overview');
   else rerender();
 }, toast);
@@ -307,28 +315,27 @@ initSettings(
 );
 initLanguages(toast, () => refresh());
 initDrafts(
-  () => app.projects,
   toast,
-  askAssistant,
   (gameId) => (app.projects.find((x) => x.id === gameId)?.sites ?? []).filter((s) => s.kind === 'blog'),
   () => rerender(),
 );
 initPosts({
   drafts: draftList,
-  projects: () => app.projects,
   toast,
   changed: async () => {
     await loadDrafts();
     renderAll();
   },
   rerender: renderAll,
-  ask: askAssistant,
   openAtelier: (id) => goProject(id, 'atelier'),
 });
 void initAtelier(() => refresh());
 void initCarousel(() => refresh(), renderAll);
 void initTextPost(() => refresh(), renderAll);
 initCreate(() => refresh(), renderAll);
+initBoard(renderAll);
+initClaudeSettings(renderAll, toast);
+initEdMenus();
 void initMedia(() => refresh());
 initIdentity();
 initVoice();

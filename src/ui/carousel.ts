@@ -294,13 +294,16 @@ export async function exportAs(kind: 'pdf' | 'png') {
   }
 }
 
-export async function status(to: 'ready' | 'draft') {
+/** Valide (à son heure, ou à `slot`, « 2026-12-08T18:00 »), repasse en brouillon, ou marque publié. */
+export async function status(to: 'ready' | 'draft' | 'done', slot?: string) {
   const d = C.detail;
   if (!d) return;
   try {
-    await api.draftStatus(d.gameId, d.id, to, to === 'ready' ? d.slot : null, null);
-    const at = d.localDate ? ` ${shortDay(d.localDate)} à ${d.localTime ?? ''}` : '';
+    await api.draftStatus(d.gameId, d.id, to, to === 'ready' ? (slot ?? d.slot) : null, null);
+    const [day, time] = slot ? slot.split('T') : [d.localDate, d.localTime];
+    const at = day ? ` ${shortDay(day)} à ${time ?? ''}` : '';
     if (to === 'ready') toast(d.auto ? `Validé : part tout seul sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`);
+    if (to === 'done') toast(`« ${d.title} » est publié sur ${netName(d.channel)}`);
     await hooks.refresh();
     await load();
   } catch (e) {

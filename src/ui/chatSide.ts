@@ -1,6 +1,7 @@
 import type { Project } from './api';
-import { chat, hooks } from './chatState';
-import { esc } from './format';
+import { chat, hooks, ui } from './chatState';
+import { projectOf, type Conversation } from './chatThreads';
+import { dateShort, esc } from './format';
 import { icon } from './icons';
 
 export const suggestions = (project: Project | undefined) =>
@@ -18,26 +19,41 @@ export const suggestions = (project: Project | undefined) =>
         'Propose un plan de lancement pour mon prochain jeu',
       ];
 
-/** Menu latéral : une conversation par projet, et les accords « Toujours » donnés aux commandes. */
+/** Une conversation du projet ouvert : l'ouvrir, ou la supprimer (après confirmation). */
+const threadRow = (c: Conversation) => {
+  const active = c.context === chat.context;
+  if (ui.deleting === c.context) {
+    return `<div class="conv-thread confirm"><span class="label">Supprimer « ${esc(c.title)} » ?</span>
+      <button class="ghost small" data-chat-delete="">Garder</button><button class="small danger" data-chat-delete-confirm="${esc(c.context)}">Supprimer</button></div>`;
+  }
+  const busy = chat.busy ? 'disabled' : '';
+  return `<div class="conv-thread ${active ? 'active' : ''}">
+    <button class="conv-open" data-chat-context="${esc(c.context)}" title="${esc(c.title)}" ${busy}><span class="label">${esc(c.title)}</span>${c.updated ? `<span class="when">${esc(dateShort(c.updated))}</span>` : ''}</button>
+    ${c.updated ? `<button class="ghost icon-btn conv-del" data-chat-delete="${esc(c.context)}" title="Supprimer cette conversation" aria-label="Supprimer cette conversation" ${busy}>${icon('x', 12)}</button>` : ''}
+  </div>`;
+};
+
+/** Menu latéral : les projets, les conversations de celui qui est ouvert, les réglages de Claude. */
 export function chatSidebar() {
   const projects = hooks.projects();
-  if (chat.context !== 'studio' && !chat.context.includes('/') && !projects.some((p) => p.id === chat.context)) chat.context = 'studio';
+  const current = projectOf(chat.context);
+  if (current !== 'studio' && !chat.context.includes('/') && !projects.some((p) => p.id === current)) chat.context = 'studio';
   const badge = (id: string) =>
-    chat.busy && chat.context === id ? `<span class="state-badge ${chat.requests.length ? 'waiting' : ''}">${chat.requests.length ? 'T’attend' : 'En cours'}</span>` : '';
+    chat.busy && projectOf(chat.context) === id ? `<span class="state-badge ${chat.requests.length ? 'waiting' : ''}">${chat.requests.length ? 'T’attend' : 'En cours'}</span>` : '';
+  // La conversation ouverte figure dans la liste même avant son premier message.
+  const threads = chat.conversations.some((c) => c.context === chat.context) || chat.context.includes('/')
+    ? chat.conversations
+    : [{ context: chat.context, title: 'Nouvelle conversation', updated: null }, ...chat.conversations];
   const conv = (id: string, name: string, color: string) =>
-    `<button class="side-item conv-item ${chat.context === id ? 'active' : ''}" data-chat-context="${esc(id)}" style="--project:${esc(color)}" ${chat.busy ? 'disabled' : ''}><span class="project-dot"></span><span class="label">${esc(name)}</span>${badge(id)}</button>`;
-  const agreements = chat.agreements.length
-    ? chat.agreements
-        .map((a) => `<div class="agreement"><code title="${esc(a.pattern)}">${esc(a.pattern)}</code><button class="ghost icon-btn" data-agreement-remove="${esc(a.pattern)}" title="Retirer l’accord">${icon('x', 12)}</button></div>`)
-        .join('')
-    : '<p class="side-hint">Aucun. « Toujours… » sur une demande de commande en ajoute un.</p>';
+    `<button class="side-item conv-item ${projectOf(chat.context) === id ? 'active' : ''}" data-chat-project="${esc(id)}" style="--project:${esc(color)}" ${chat.busy ? 'disabled' : ''}><span class="project-dot"></span><span class="label">${esc(name)}</span>${badge(id)}</button>
+    ${projectOf(chat.context) === id && !chat.context.includes('/') ? `<div class="conv-threads">${threads.map(threadRow).join('')}</div>` : ''}`;
   return `
-    <div class="side-head"><h2>${icon('sparkles', 16)} Assistant</h2><p>Claude avec les méthodes OpenClaudia. Une conversation par projet.</p></div>
+    <div class="side-head"><h2>${icon('sparkles', 16)} Claude</h2><p>Avec les méthodes marketing OpenClaudia. Autant de conversations que tu veux par projet.</p></div>
     <div class="side-group"><div class="side-label">Conversations</div>
       ${conv('studio', 'Tout le studio', 'var(--accent)')}
       ${projects.map((p) => conv(p.id, p.name, p.color)).join('')}
     </div>
-    <div class="side-group"><div class="side-label">${icon('shieldCheck', 12)} Commandes toujours autorisées</div>${agreements}</div>
-    <div class="side-foot"><button class="small" data-chat-reset ${chat.busy || !chat.items.length ? 'disabled' : ''}>${icon('plus', 14)} Nouvelle conversation</button></div>`;
+    <div class="side-group"><div class="side-label">Réglages</div>
+      <button class="side-item" data-settings-section="claude">${icon('sliders', 15)}<span class="label">Modèle, droits et commandes</span><span class="count">${chat.agreements.length || ''}</span></button></div>
+    <div class="side-foot"><button class="small" data-chat-new ${chat.busy || !chat.items.length ? 'disabled' : ''}>${icon('plus', 14)} Nouvelle conversation</button></div>`;
 }
-

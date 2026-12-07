@@ -231,7 +231,7 @@ export async function initMedia(refresh: () => Promise<void>) {
       const p = dropTarget();
       if (p && e.paths.length) void addFiles(p.id, e.paths);
       else if (toChat && e.paths.length) void attachToChat(e.paths);
-      else if (e.paths.length) toast('Ouvre la médiathèque ou l’atelier d’un projet pour y ajouter des fichiers, ou l’assistant pour les joindre à la conversation.', 'error');
+      else if (e.paths.length) toast('Ouvre la médiathèque ou l’atelier d’un projet pour y ajouter des fichiers, ou Claude pour les joindre à la conversation.', 'error');
     }
   });
 }

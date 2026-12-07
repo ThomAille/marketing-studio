@@ -1,6 +1,6 @@
 [package]
 name = "tool-marketing"
-version = "0.1.0"
+version = "0.2.2"
 description = "Marketing Studio : vidéos courtes générées et programmées automatiquement"
 edition = "2021"
 default-run = "tool-marketing"
@@ -8,6 +8,11 @@ default-run = "tool-marketing"
 [lib]
 name = "tool_marketing_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# App installée seule (.dmg de la CI) : dossier de travail dans ~/Library/Application Support,
+# préparé depuis les fichiers livrés dans l'app (voir src/engine/install.rs).
+standalone = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

@@ -255,7 +255,7 @@ async fn run(
     let studio = config::load_studio(ws)?;
     let human = Item::Text { author: Author::Human, text: text.to_string(), at: Utc::now(), skill: skill.map(String::from), files: files.clone() };
     let store = update_store(ws, context, |s| s.items.push(human))?;
-    let mode = store.mode.unwrap_or_default();
+    let mode = store.mode.or(studio.claude_mode).unwrap_or_default();
     let before = snapshot(ws, &studio);
     let project = project_of(context);
     for id in studio.games.iter().filter(|g| project == "studio" || *g == project) {
@@ -268,7 +268,7 @@ async fn run(
         mode,
         readable: &readable,
         model: model.as_deref(),
-        effort: store.effort.as_deref(),
+        effort: store.effort.as_deref().or(studio.claude_effort.as_deref()),
         instructions: &instructions,
         resume: store.session_id.as_deref(),
     });
