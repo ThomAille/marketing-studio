@@ -14,7 +14,7 @@ pub mod model;
 pub mod render;
 pub mod story;
 
-pub use export::{export, for_post, images, story_images};
+pub use export::{export, for_post, images, post_image, story_images};
 pub use model::{Design, Layout, Problem};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -91,6 +91,10 @@ pub fn load(ws: &Workspace, project: &str, id: &str) -> Result<(Design, bool)> {
 /// garde ensuite que sa légende dans le brouillon.
 fn write(ws: &Workspace, project: &str, id: &str, design: &Design, caption: Option<&str>) -> Result<(Design, String)> {
     let draft = drafts::one(ws, project, id)?;
+    // Devenu post texte (creation::convert) : une retouche partie avant ne lui redonne pas de diapositives.
+    if draft.format == "text" {
+        bail!("Ce contenu est devenu un post texte");
+    }
     let mut d = design.clone();
     model::normalize(&mut d);
     if draft.format == "story" {
@@ -250,13 +254,18 @@ pub fn after_turn(ws: &Workspace, context: &str) -> Option<String> {
 
 /// Le carrousel quitte l'Atelier (le brouillon part à la corbeille avec drafts::remove).
 pub fn remove(ws: &Workspace, project: &str, id: &str) {
+    shelve(ws, project, id);
+    history::remove(ws, project, id);
+}
+
+/// La maquette part à la corbeille, ses versions restent (le brouillon devient un post texte).
+pub fn shelve(ws: &Workspace, project: &str, id: &str) {
     let path = design_file(ws, project, id);
     if path.is_file() {
         let trash = ws.data().join("trash");
         let _ = fs::create_dir_all(&trash);
         let _ = fs::rename(&path, trash.join(format!("{project}-{id}.slides.json")));
     }
-    history::remove(ws, project, id);
 }
 
 // ------------------------------------------------------------------ l'Atelier

@@ -6,6 +6,7 @@
 //! conversation le suit : elle devient celle du contenu, dans son éditeur, et celle de création
 //! repart de zéro pour le suivant.
 
+pub mod convert;
 pub mod guide;
 
 use anyhow::{bail, Result};

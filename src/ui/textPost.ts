@@ -1,4 +1,5 @@
 import { listen } from '@tauri-apps/api/event';
+import { open as chooseFiles } from '@tauri-apps/plugin-dialog';
 import { api, type Draft } from './api';
 import { attachChat, detachChat, suspendAtelier } from './atelier';
 import { $, paint, painted } from './atelierState';
@@ -7,16 +8,19 @@ import { creatingIn, forgetCarousel, openCarouselOf } from './carouselState';
 import { setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { draftList } from './drafts';
+import { beforeFormatChange } from './formatSwitch';
+import { addFiles, EXTENSIONS, onMediaDropped, refreshWaiting } from './media';
 import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { app, currentProject, toast } from './state';
 import { shortDay } from './format';
 import { textPublishTab } from './publishTab';
-import { checks, checksHint, preview, textBar, textEmptyChat, textTab, textTabs, textWork } from './textPostView';
+import { checks, checksHint, pickItems, preview, textBar, textEmptyChat, textTab, textTabs, textWork } from './textPostView';
 
 /**
  * L'éditeur d'un post texte, dans l'Atelier : sa conversation avec Claude (contexte « <projet>/post/<id> »),
- * l'aperçu comme sur le réseau avec ses vérifications, et le texte retouchable à la main (enregistré tout seul).
+ * l'aperçu comme sur le réseau avec ses vérifications, le texte retouchable à la main (enregistré tout seul)
+ * et son image, facultative (un visuel de la médiathèque, ou un fichier importé ou glissé sur l'app).
  */
 
 const T = {
@@ -26,6 +30,9 @@ const T = {
   more: false,
   confirmRemove: false,
   tab: 'text' as 'text' | 'pub',
+  /** Le choix de l'image est ouvert, et sa recherche. */
+  picking: false,
+  filter: '',
 };
 const hooks = { refresh: async () => {}, rerender: () => {} };
 const fail = (e: unknown) => toast(String(e), 'error');
@@ -81,7 +88,7 @@ export function renderTextPost() {
     suspendAtelier();
     painted.delete(root);
     root.innerHTML = textWork(p);
-    Object.assign(T, { mounted: key, buffer: null, more: false, confirmRemove: false, tab: d.body.trim() ? T.tab : 'text' });
+    Object.assign(T, { mounted: key, buffer: null, more: false, confirmRemove: false, tab: d.body.trim() ? T.tab : 'text', picking: false, filter: '' });
     document.body.classList.add('atelier-open');
     attachChat();
   }
@@ -90,7 +97,7 @@ export function renderTextPost() {
   paint($('#tp-bar'), textBar(p, d, T.confirmRemove));
   paintPreview(d, text);
   const side = $('#tp-side');
-  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? textPublishTab(p, d, text, makesVideos(p.formats)) : textTab(d, text)}`);
+  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? textPublishTab(p, d, text, makesVideos(p.formats)) : textTab(p, d, text, T.picking, T.filter)}`);
   else if (T.buffer === null) {
     // Claude a réécrit le post pendant que le champ avait la main : le nouveau texte s'y met.
     const area = side!.querySelector<HTMLTextAreaElement>('[data-tp-text]');
@@ -100,7 +107,7 @@ export function renderTextPost() {
 
 function paintPreview(d: Draft, text: string) {
   const p = currentProject();
-  if (p) paint($('#tp-preview'), `<div class="tp-preview">${preview(p, d, text, T.more)}${checksHint(checks(d.channel, text))}</div>`);
+  if (p) paint($('#tp-preview'), `<div class="tp-preview">${preview(p, d, text, T.more)}${checksHint(checks(d.channel, text, d))}</div>`);
 }
 
 // ---------------------------------------------------------------- retouches
@@ -143,6 +150,31 @@ async function setting(d: Draft, field: 'title' | 'channel' | 'slot', value: str
   }
 }
 
+/** L'image du post : un visuel de la médiathèque, `@medias/…`, ou null pour la retirer. */
+async function setImage(d: Draft, image: string | null) {
+  try {
+    if (T.buffer !== null) await persist(d);
+    await api.postImage(d.gameId, d.id, image);
+    T.picking = false;
+    toast(image ? 'Image ajoutée au post' : 'Image retirée');
+    await hooks.refresh();
+  } catch (e) {
+    fail(e);
+  }
+}
+
+const isImage = (file: string) => EXTENSIONS.includes(file.split('.').pop()?.toLowerCase() ?? '');
+
+/** Un fichier du Mac : il entre dans la médiathèque du projet, puis devient l'image du post. */
+async function importImage(d: Draft) {
+  const chosen = await chooseFiles({ multiple: false, title: 'Image du post', filters: [{ name: 'Images', extensions: EXTENSIONS }] });
+  const path = Array.isArray(chosen) ? chosen[0] : chosen;
+  if (!path) return;
+  const files = await addFiles(d.gameId, [path]);
+  const file = files.find(isImage);
+  if (file) await setImage(d, file);
+}
+
 // ---------------------------------------------------------------- événements
 
 async function onClick(t: HTMLElement) {
@@ -164,6 +196,16 @@ async function onClick(t: HTMLElement) {
     return renderTextPost();
   }
   if (t.closest('[data-tp-slot-free]')) return void setting(d, 'slot', '');
+  if (t.closest('[data-tp-pick]')) {
+    T.picking = T.tab !== 'text' || !T.picking;
+    T.tab = 'text';
+    if (T.picking) refreshWaiting(d.gameId);
+    return renderTextPost();
+  }
+  const use = t.closest<HTMLElement>('[data-tp-use]')?.dataset.tpUse;
+  if (use) return void setImage(d, use);
+  if (t.closest('[data-tp-noimage]')) return void setImage(d, null);
+  if (t.closest('[data-tp-import]')) return void importImage(d).catch(fail);
   if (t.closest('[data-tp-more]')) {
     T.more = !T.more;
     return paintPreview(d, T.buffer ?? d.body);
@@ -221,6 +263,26 @@ export async function initTextPost(refresh: () => Promise<void>, rerender: () =>
     const t = ev.target as HTMLTextAreaElement;
     const d = openDraft();
     if (d && t.matches('.tp-work [data-tp-text]')) typed(d, t.value);
+    const p = currentProject();
+    if (d && p && t.matches('.tp-work [data-tp-filter]')) {
+      T.filter = t.value;
+      const grid = $('#tp-pick-grid');
+      if (grid) grid.innerHTML = pickItems(p, d, T.filter);
+    }
+  });
+  // Changer de format : le texte en cours de frappe s'enregistre d'abord.
+  beforeFormatChange(async () => {
+    const d = openDraft();
+    if (d && T.buffer !== null) {
+      window.clearTimeout(saveTimer);
+      await persist(d);
+    }
+  });
+  // Une image glissée sur l'app pendant que le post est ouvert devient son image.
+  onMediaDropped((project, files) => {
+    const d = openDraft();
+    const file = files.find(isImage);
+    if (d && d.gameId === project && d.status !== 'done' && file) void setImage(d, file);
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;

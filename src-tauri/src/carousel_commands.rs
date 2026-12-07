@@ -1,5 +1,5 @@
-//! Commandes de l'Atelier : créer un contenu, puis les carrousels (et posts image) : créer, lire,
-//! retoucher, revenir à une version, exporter. La conversation de chaque carrousel passe par les
+//! Commandes de l'Atelier : créer un contenu, en changer le format, l'image d'un post texte, puis les
+//! carrousels (et posts image) : créer, lire, retoucher, revenir à une version, exporter. La conversation de chaque carrousel passe par les
 //! commandes du chat (contexte « <projet>/post/<id> »).
 
 use tauri::{AppHandle, Manager, State};
@@ -80,6 +80,18 @@ pub fn carousel_settings(
     slot: Option<String>,
 ) -> CmdResult<()> {
     carousel::settings(&state.ws, &game_id, &id, title.as_deref(), channel.as_deref(), slot.as_deref()).map_err(err)
+}
+
+/// Change le format d'un post (post texte, image, carrousel, story) : son texte, sa photo et sa conversation le suivent.
+#[tauri::command]
+pub fn post_format(state: State<'_, AppState>, game_id: String, id: String, format: String) -> CmdResult<()> {
+    creation::convert::change_format(&state.ws, &game_id, &id, &format).map_err(err)
+}
+
+/// L'image d'un post texte (un visuel de la médiathèque, ou `@medias/…`) ; `None` la retire.
+#[tauri::command]
+pub fn post_image(state: State<'_, AppState>, game_id: String, id: String, image: Option<String>) -> CmdResult<()> {
+    creation::convert::set_image(&state.ws, &game_id, &id, image.as_deref()).map_err(err)
 }
 
 /// Une image PNG par diapositive dans ~/Downloads ; renvoie le dossier.

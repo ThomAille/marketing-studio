@@ -2,6 +2,7 @@
 //! et propose des cadrages pour la vidéo verticale. Le résultat va dans media.json.
 
 mod clips;
+pub mod download;
 mod import;
 pub use clips::{remove_moment, set_moment};
 pub mod video;

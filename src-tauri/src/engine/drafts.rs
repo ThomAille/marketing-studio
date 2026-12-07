@@ -66,6 +66,10 @@ pub struct Draft {
     pub slides: Vec<super::textposts::Slide>,
     /// Story : les stickers à poser dans Instagram, un par ligne (« Écran 2 : sondage … ») ; s'il y en a, elle se publie à la main.
     pub stickers: Vec<String>,
+    /// Post texte : son image, facultative (en-tête `image` : un visuel de la médiathèque, `@medias/…` ou `@generated/…`),
+    /// et le fichier, s'il existe.
+    pub image: Option<String>,
+    pub image_src: Option<String>,
     /// Validé, il part tout seul à son heure (réseau relié, projet actif) ; sinon l'utilisateur le publie.
     pub auto: bool,
     /// Envoi commencé et pas terminé (en-tête `sending`).
@@ -146,6 +150,7 @@ fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
         (None, "carousel") => textposts::split_slides(&body),
         _ => (body.clone(), Vec::new()),
     };
+    let image = get(&header, "image").filter(|_| format == "text").map(String::from);
     let draft = Draft {
         game_id: game.id.clone(),
         game_name: game.name.clone(),
@@ -173,6 +178,8 @@ fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
         local_date: None,
         local_time: None,
         planned: false,
+        image,
+        image_src: None,
         caption,
         slides,
         stickers,
@@ -212,6 +219,10 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
         for s in d.slides.iter_mut() {
             s.image_src = s.image.as_deref().and_then(|f| super::carousel::render::image_file(ws, &game, f)).map(|p| p.to_string_lossy().into_owned());
         }
+    }
+    for d in out.iter_mut().filter(|d| d.image.is_some()) {
+        let Ok(game) = config::load_game(ws, &d.game_id) else { continue };
+        d.image_src = d.image.as_deref().and_then(|f| super::carousel::render::image_file(ws, &game, f)).map(|p| p.to_string_lossy().into_owned());
     }
     let mut sends: HashMap<(String, String, String), bool> = HashMap::new();
     for d in out.iter_mut().filter(|d| d.post) {

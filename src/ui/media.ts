@@ -1,6 +1,7 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open as chooseFiles } from '@tauri-apps/plugin-dialog';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { attachToChat, chatDropHint } from './chatFiles';
 import { clipTime, esc } from './format';
 import { icon } from './icons';
@@ -19,9 +20,10 @@ const mediaApi = {
   importFiles: (gameId: string, paths: string[]) => invoke<Imported>('media_import', { gameId, paths }),
   candidates: (gameId: string) => invoke<Waiting[]>('media_candidates', { gameId }),
   scan: (gameId: string, files: string[] | null) => invoke<void>('scan_media', { gameId, files }),
+  download: (gameId: string, file: string) => invoke<string>('media_download', { gameId, file }),
 };
 
-const EXTENSIONS = ['png', 'jpg', 'jpeg', 'heic', 'heif', 'webp', 'tif', 'tiff', 'avif', 'gif', 'bmp'];
+export const EXTENSIONS = ['png', 'jpg', 'jpeg', 'heic', 'heif', 'webp', 'tif', 'tiff', 'avif', 'gif', 'bmp'];
 const VIDEOS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi'];
 
 const M = {
@@ -60,9 +62,55 @@ function waitingOf(project: string): Waiting[] | null {
   return list ?? null;
 }
 
+/**
+ * Les images pas encore analysées qu'un post peut déjà prendre : celles de Codex (`@generated/…`) et les
+ * fichiers ajoutés (`@medias/…`). Null pendant le premier chargement.
+ */
+export function pickableWaiting(project: string): Waiting[] | null {
+  const list = waitingOf(project);
+  return list && list.filter((w) => w.duration == null && /^@(generated|medias)\//.test(w.file));
+}
+
+/**
+ * Les vignettes à choisir des images pas encore analysées, pour un éditeur (`attr` : data-tp-use, data-cs-use) ;
+ * `selected` : l'image déjà choisie. Vide s'il n'y en a pas.
+ */
+export function waitingPicks(project: string, attr: string, selected: string | null | undefined, filter: string) {
+  const list = pickableWaiting(project);
+  if (!list) return '<p class="pick-label">Recherche des nouvelles images…</p>';
+  const q = filter.trim().toLowerCase();
+  const label = (w: Waiting) => (w.file.startsWith('@generated/') ? `Codex · ${shortName(w.file)}` : shortName(w.file));
+  const shown = list.filter((w) => !q || label(w).toLowerCase().includes(q));
+  if (!shown.length) return '';
+  return `<p class="pick-label">Nouvelles · pas encore analysées</p>${shown
+    .map(
+      (w) => `<button class="pick ${selected === w.file ? 'on' : ''}" ${attr}="${esc(w.file)}" title="${esc(label(w))} · ${w.width}×${w.height}">
+        <span class="atelier-thumb cs-pick-thumb"><img src="${convertFileSrc(w.path)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(label(w))}</span></button>`,
+    )
+    .join('')}`;
+}
+
+/** Une copie du fichier dans Téléchargements, montrée dans le Finder. */
+export async function downloadMedia(project: string, file: string) {
+  try {
+    const path = await mediaApi.download(project, file);
+    void revealItemInDir(path);
+    toast(`Copié dans Téléchargements : ${path.split('/').pop()}`);
+  } catch (e) {
+    toast(String(e), 'error');
+  }
+}
+
+/** Le bouton « Télécharger » d'un élément de la médiathèque (son id, ou son fichier s'il attend l'analyse). */
+export const downloadButton = (project: string, file: string, compact = false) =>
+  `<button class="${compact ? 'icon-btn media-dl' : 'ghost small'}" data-media-download="${esc(project)}|${esc(file)}" title="Une copie dans Téléchargements">${icon('download', compact ? 12 : 13)}${compact ? '' : ' Télécharger'}</button>`;
+
 const forget = (project: string) => {
   M.waiting.delete(project);
 };
+
+/** Relit les fichiers en attente au prochain affichage (une image de Codex vient peut-être d'arriver). */
+export const refreshWaiting = (project: string) => forget(project);
 
 /** Claude regarde ces fichiers (tous les nouveaux si `files` est null). */
 export async function analyse(project: string, files: string[] | null) {
@@ -88,12 +136,14 @@ export function mediaFinished(r: { gameId: string; files?: string[] | null }) {
   forget(r.gameId);
 }
 
-/** Copie des fichiers dans la médiathèque du projet ; Claude les analyse aussitôt. */
-export async function addFiles(project: string, paths: string[]) {
-  if (!paths.length) return;
+/** Copie des fichiers dans la médiathèque du projet ; Claude les analyse aussitôt. Renvoie les fichiers ajoutés (`@medias/…`). */
+export async function addFiles(project: string, paths: string[]): Promise<string[]> {
+  if (!paths.length) return [];
+  let files: string[] = [];
   toast(`Ajout de ${paths.length > 1 ? `${paths.length} éléments` : 'l’élément'}…`);
   try {
     const r = await mediaApi.importFiles(project, paths);
+    files = r.files;
     r.files.forEach((f) => analysingOf(project).add(f));
     const added = r.files.length;
     const skipped = r.skipped.map((s) => `${s.name} : ${s.reason}`);
@@ -104,6 +154,7 @@ export async function addFiles(project: string, paths: string[]) {
   }
   forget(project);
   await M.refresh();
+  return files;
 }
 
 async function pickAndAdd(project: string) {
@@ -147,7 +198,7 @@ export function waitingBlock(project: string) {
         <div class="wait-grid">${rest
           .map((w) => {
             const on = M.checked.has(`${project}|${w.file}`);
-            return `<label class="wait-item ${on ? 'on' : ''}" title="${esc(shortName(w.file))} · ${w.width}×${w.height}">${waitThumb(w, `<input type="checkbox" data-media-check="${esc(project)}|${esc(w.file)}" ${on ? 'checked' : ''} />`)}</label>`;
+            return `<label class="wait-item ${on ? 'on' : ''}" title="${esc(shortName(w.file))} · ${w.width}×${w.height}">${waitThumb(w, `<input type="checkbox" data-media-check="${esc(project)}|${esc(w.file)}" ${on ? 'checked' : ''} />${downloadButton(project, w.file, true)}`)}</label>`;
           })
           .join('')}</div>
         <div class="row">
@@ -180,12 +231,23 @@ function dropOverlay(show: boolean) {
   el.classList.add('show');
 }
 
+const dropped: ((project: string, files: string[]) => void)[] = [];
+/** Après un dépôt de fichiers dans la médiathèque : l'éditeur ouvert peut s'en servir (l'image d'un post texte). */
+export const onMediaDropped = (fn: (project: string, files: string[]) => void) => dropped.push(fn);
+
 export async function initMedia(refresh: () => Promise<void>) {
   M.refresh = refresh;
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement;
     const p = currentProject();
     if (t.closest('[data-media-add]') && p) return void pickAndAdd(p.id).catch((e) => toast(String(e), 'error'));
+    const dl = t.closest<HTMLElement>('[data-media-download]');
+    if (dl) {
+      // Dans une vignette à cocher : le clic télécharge, il ne coche pas.
+      ev.preventDefault();
+      const [project, ...file] = dl.dataset.mediaDownload!.split('|');
+      return void downloadMedia(project, file.join('|'));
+    }
     const go = t.closest<HTMLElement>('[data-media-analyse]');
     if (go) {
       const project = go.dataset.mediaAnalyse!;
@@ -229,7 +291,7 @@ export async function initMedia(refresh: () => Promise<void>) {
       dropOverlay(false);
       chatDropHint(false);
       const p = dropTarget();
-      if (p && e.paths.length) void addFiles(p.id, e.paths);
+      if (p && e.paths.length) void addFiles(p.id, e.paths).then((files) => dropped.forEach((fn) => fn(p.id, files)));
       else if (toChat && e.paths.length) void attachToChat(e.paths);
       else if (e.paths.length) toast('Ouvre la médiathèque ou l’atelier d’un projet pour y ajouter des fichiers, ou Claude pour les joindre à la conversation.', 'error');
     }

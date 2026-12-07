@@ -303,6 +303,9 @@ export type Draft = {
   slides: { kicker: string; title: string; body: string; image: string | null; imagePrompt: string; imageSrc: string | null }[];
   /** Story : les stickers à poser dans Instagram, un par ligne (« Écran 2 : sondage … ») ; s'il y en a, elle se publie à la main. */
   stickers: string[];
+  /** Post texte : son image, facultative (un visuel de la médiathèque ou `@medias/…`), et le fichier s'il existe. */
+  image: string | null;
+  imageSrc: string | null;
   /** Validé, il part tout seul à son heure (réseau relié, projet actif). */
   auto: boolean;
   /** Envoi commencé, pas encore terminé. */
@@ -446,6 +449,10 @@ export const api = {
     invoke<void>('draft_status', { gameId, id, status, slot, url }),
   draftSave: (gameId: string, id: string, title: string, body: string, slot: string | null) => invoke<void>('draft_save', { gameId, id, title, body, slot }),
   draftCarouselPdf: (gameId: string, id: string) => invoke<string>('draft_carousel_pdf', { gameId, id }),
+  /** Change le format d'un post (text, image, carousel, story) : son texte, sa photo et sa conversation le suivent. */
+  postFormat: (gameId: string, id: string, format: string) => invoke<void>('post_format', { gameId, id, format }),
+  /** L'image d'un post texte ; null la retire. */
+  postImage: (gameId: string, id: string, image: string | null) => invoke<void>('post_image', { gameId, id, image }),
   /** Codex dessine l'image d'une diapositive (index 0 = la première) ; renvoie `@generated/…`. */
   draftSlideImage: (gameId: string, id: string, index: number, wish: string, references: string[]) =>
     invoke<string>('draft_slide_image', { gameId, id, index, wish, references }),

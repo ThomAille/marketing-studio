@@ -100,10 +100,18 @@ mots, sans « Post » devant (l'app affiche déjà le format) ; garde le reste d
 - Texte brut : le réseau n'affiche pas le Markdown (ni **gras**, ni titres #, ni listes à cases) ; les retours à la ligne, si.
 - Ce qu'il faut dire : {strategy}.
 - Pour écrire ou changer le post, écris ce fichier (Write la première fois, Edit ensuite) : l'app recharge l'aperçu dès que tu as écrit.
-- Si le sujet se raconte mieux en carrousel ou en image, dis-le : l'utilisateur en créera un depuis « Créer un contenu ».
+- Image, facultative : l'en-tête `image` désigne un visuel de la médiathèque (son id, une clé `images` de \
+config/games/{project}/media.json, choisie par sa `description` ; ou un fichier `@medias/…`). L'app la montre sous le texte \
+et l'envoie avec le post. Proposes-en une quand elle sert le post ; n'invente jamais d'id d'image. {image}
+- Si le sujet se raconte mieux en carrousel, en image ou en story, dis-le : l'utilisateur change le format depuis le menu \
+du format, en haut de l'éditeur ; le texte devient la légende, l'image la photo de la diapositive, et cette conversation suit.
 - Les retours de l'utilisateur : applique chacun, puis réponds par une ligne par retour (ce que tu as changé), sans recopier le post.
 - Demande vague : propose l'angle en une phrase et écris directement une première version ; l'utilisateur corrigera en la lisant.",
         network = publish::label(&draft.channel),
+        image = match &draft.image {
+            Some(i) => format!("Le post a pour image « {i} »."),
+            None => "Le post n'a pas d'image.".into(),
+        },
         state = if draft.body.trim().is_empty() { "Le texte est encore vide : c'est à toi de l'écrire." } else { "Le post a déjà un texte : relis le fichier avant de le modifier." },
     )
 }

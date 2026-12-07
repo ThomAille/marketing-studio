@@ -1,7 +1,7 @@
 import type { MediaItem, Project } from './api';
 import { clipTime, esc, fileUrl } from './format';
 import { icon } from './icons';
-import { addBox, clipBadge, waitingBlock } from './media';
+import { addBox, clipBadge, downloadButton, waitingBlock } from './media';
 
 /** L'onglet Médiathèque de l'Atelier : ajouter, choisir un visuel, voir sa fiche et ses cadrages. */
 
@@ -89,7 +89,7 @@ function sheetView(p: Project, m: MediaItem, o: Opts) {
     ${clip ? momentsBlock(clip, o.moment) : ''}
     ${use}
     <label class="toggle"><input type="checkbox" data-usable="${esc(p.id)}|${esc(m.id)}" ${m.usable ? 'checked' : ''} ${zones.length ? '' : 'disabled'} /> Utilisable en vidéo</label>
-    <button class="ghost small" data-media-cite="${esc(m.id)}">${icon('message', 13)} Citer à Claude</button>`;
+    <div class="row"><button class="ghost small" data-media-cite="${esc(m.id)}">${icon('message', 13)} Citer à Claude</button>${downloadButton(p.id, m.id)}</div>`;
 }
 
 export function mediaTab(p: Project, o: Opts) {

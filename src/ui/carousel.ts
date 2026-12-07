@@ -133,11 +133,21 @@ export function save(delay: number, label: string | null) {
   edits += 1;
   if (label) pendingLabel = label;
   window.clearTimeout(saveTimer);
+  pendingSave = true;
   if (delay) saveTimer = window.setTimeout(() => void persist(), delay);
   else void persist();
 }
 
+/** Enregistre tout de suite une retouche en attente (avant un changement de format). */
+export async function flush() {
+  window.clearTimeout(saveTimer);
+  if (pendingSave && C.detail) await persist();
+}
+
+let pendingSave = false;
+
 async function persist() {
+  pendingSave = false;
   const d = C.detail;
   if (!d) return;
   const mark = edits;
