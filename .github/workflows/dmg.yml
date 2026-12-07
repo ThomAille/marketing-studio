@@ -1,0 +1,104 @@
+# Construit Marketing Studio en .dmg pour l'installer sur un autre Mac (app autonome : son dossier
+# de travail vit dans ~/Library/Application Support/Marketing Studio, voir src-tauri/src/engine/install.rs).
+#
+# - Lancement à la main (onglet Actions › DMG macOS › Run workflow) : le .dmg est dans les
+#   artefacts de l'exécution.
+# - Tag vX.Y.Z poussé : en plus, un brouillon de release GitHub avec le .dmg, à publier ou non.
+#
+# Le .dmg est universel (Apple Silicon et Intel) et signé ad hoc : au premier lancement, macOS
+# demande de l'autoriser dans Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
+name: DMG macOS
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dmg-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version du tag = version de l'app
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          app=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if [ "v$app" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Le tag ${GITHUB_REF_NAME} ne correspond pas à la version de l'app ($app, src-tauri/tauri.conf.json)"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust (version de rust-toolchain.toml) et cibles Apple Silicon + Intel
+        working-directory: src-tauri
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Tests
+        run: |
+          npm run build
+          npm test
+
+      - name: App autonome et .dmg
+        run: npx tauri build --target universal-apple-darwin --config src-tauri/tauri.standalone.conf.json
+
+      - name: Contrôle du paquet
+        run: |
+          app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Marketing Studio.app"
+          lipo -archs "$app/Contents/MacOS/tool-marketing"
+          for f in config/prompts/generate-posts.md config/defaults config/studio.example.json scripts/render-video.mjs src/video/index.ts package.json env.example; do
+            test -e "$app/Contents/Resources/seed/$f" || { echo "::error::$f manque dans le paquet"; exit 1; }
+          done
+          codesign --verify --deep --strict "$app"
+          ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marketing-studio-dmg
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Brouillon de release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'EOF'
+          Marketing Studio en .dmg (Apple Silicon et Intel), pour un Mac sans le dépôt.
+
+          **Installer**
+          1. Ouvre le .dmg et glisse Marketing Studio dans Applications.
+          2. Premier lancement : macOS le bloque (app non notarisée). Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
+          3. L'app crée son dossier vide dans ~/Library/Application Support/Marketing Studio : aucun projet, aucun historique, un .env sans secret (droits 600). Les identifiants des réseaux se collent dans Réglages.
+
+          **À installer sur le Mac**
+          - Claude Code, connecté (`claude` dans le Terminal), et les skills OpenClaudia dans ~/.claude/skills.
+          - Node.js LTS (nodejs.org) : l'app installe elle-même son moteur vidéo au premier lancement (quelques minutes, une seule fois).
+          - Facultatif : cloudflared (Instagram), Codex (images), ffmpeg.
+
+          L'écran Aujourd'hui signale ce qui manque.
+          EOF
+          gh release create "${GITHUB_REF_NAME}" src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            --draft --title "Marketing Studio ${GITHUB_REF_NAME}" --notes-file notes.md

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -176,9 +176,7 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
         return Ok(Vec::new());
     }
     let node = bins::node().ok_or_else(|| anyhow!("Node.js introuvable : installe-le ou définis NODE_BINARY"))?;
-    if !ws.root.join("node_modules/@remotion/renderer").exists() {
-        bail!("Dépendances Node absentes : lance « npm install » dans {}", ws.root.display());
-    }
+    super::install::ensure_video_engine(ws, log).await?;
     fs::create_dir_all(ws.tmp())?;
     let jobs_file = ws.tmp().join(format!("render-{}.json", Utc::now().timestamp_millis()));
     let payload = json!({

@@ -28,6 +28,7 @@ L'agent vérifie les prérequis, installe, lance les tests et te guide pour la c
 npm install
 npm run app         # app en mode développement
 npm run app:build   # app construite (src-tauri/target/release/bundle/macos/)
+npm run app:dmg     # app autonome en .dmg, pour un Mac sans le dépôt (aussi construite par la CI sur un tag vX.Y.Z)
 npm run build       # vérification des types + interface
 npm test            # tests Rust
 ```

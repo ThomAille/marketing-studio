@@ -1,6 +1,8 @@
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
+use super::install;
+
 /// Dossier de travail : config/ (jeux, posts, prompts), data/ (assets, rendus, état, journaux).
 #[derive(Debug, Clone)]
 pub struct Workspace {
@@ -8,10 +10,18 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// `MARKETING_HOME` si défini, sinon le dossier du projet (parent de src-tauri).
+    /// `MARKETING_HOME` si défini ; sinon, pour l'app installée seule (.dmg), son dossier dans
+    /// ~/Library/Application Support, préparé au passage ; sinon le dossier du projet (parent de src-tauri).
     pub fn locate() -> Result<Self> {
-        let root = std::env::var_os("MARKETING_HOME").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
-        Self::at(&root)
+        if let Some(root) = std::env::var_os("MARKETING_HOME") {
+            return Self::at(Path::new(&root));
+        }
+        if install::STANDALONE && !cfg!(test) {
+            let root = install::home_dir();
+            install::prepare(&root, &install::seed_dir()?).with_context(|| format!("Préparation de {}", root.display()))?;
+            return Self::at(&root);
+        }
+        Self::at(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".."))
     }
 
     pub fn at(root: &Path) -> Result<Self> {

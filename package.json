@@ -1,12 +1,13 @@
 {
   "name": "tool-marketing",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Studio marketing autopilot : vidéos courtes générées depuis les captures des jeux, programmées sur les réseaux, suivies dans une app Tauri.",
   "scripts": {
     "app": "tauri dev",
     "app:build": "tauri build",
+    "app:dmg": "tauri build --config src-tauri/tauri.standalone.conf.json",
     "tauri": "tauri",
     "vite": "vite",
     "video:studio": "remotion studio src/video/index.ts --public-dir data/assets",

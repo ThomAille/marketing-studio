@@ -181,6 +181,22 @@ const directCount = (health: Health) =>
 export const alertsView = (health: Health, accounts: ProfileAccounts[] | null) => {
   const rows: string[] = [];
 
+  // Prérequis d'un Mac neuf (app installée depuis le .dmg).
+  if (!health.claude && !health.runway.some((r) => r.emptySoon > 0)) {
+    rows.push(
+      alertRow(
+        'error',
+        'Claude Code introuvable : sans lui, rien ne s’écrit (posts, stratégie, assistant). Installe-le et connecte-toi (<code>claude</code> dans le Terminal), puis relance l’app.',
+      ),
+    );
+  }
+  if (!health.node) {
+    rows.push(alertRow('error', 'Node.js introuvable : les vidéos et les carrousels ne peuvent pas se faire. Installe-le depuis nodejs.org (version LTS), puis relance l’app.'));
+  }
+  if (health.videoEngine) {
+    rows.push(alertRow('warn', esc(health.videoEngine)));
+  }
+
   const uploadPostOk = health.apiKey && accounts !== null && accounts.every((p) => !p.error && p.accounts.some((a) => a.connected));
   const checking = health.apiKey && accounts === null;
   if (directCount(health) === 0 && !uploadPostOk && !checking) {

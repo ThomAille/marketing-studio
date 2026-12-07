@@ -25,6 +25,16 @@ pub fn run() {
             app.asset_protocol_scope().allow_directory(ws.data(), true)?;
             // Les images générées par Codex (config/games/<jeu>/generated/), montrées dans l'assistant.
             app.asset_protocol_scope().allow_directory(ws.config().join("games"), true)?;
+            // App installée seule : le moteur vidéo s'installe dès le premier lancement, en fond.
+            if engine::install::STANDALONE && engine::bins::node().is_some() {
+                let ws = ws.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut log = Logger::new(&ws);
+                    if let Err(e) = engine::install::ensure_video_engine(&ws, &mut log).await {
+                        log.error(format!("Moteur vidéo : {e:#}"));
+                    }
+                });
+            }
             app.manage(commands::AppState::new(ws));
             Ok(())
         })

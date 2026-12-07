@@ -287,6 +287,8 @@ pub struct Health {
     pub config_errors: Vec<String>,
     /// Publication directe : apps Google et TikTok configurées, comptes connectés.
     pub direct: DirectStatus,
+    /// App installée seule : ce qui empêche encore les vidéos (moteur en cours d'installation…).
+    pub video_engine: Option<String>,
 }
 
 pub fn health(ws: &Workspace) -> Result<Health> {
@@ -334,5 +336,6 @@ pub fn health(ws: &Workspace) -> Result<Health> {
         last_run: st.last_run.clone(),
         config_errors: ctx.errors.clone(),
         direct: connections::status(ws),
+        video_engine: super::install::video_engine_problem(ws),
     })
 }

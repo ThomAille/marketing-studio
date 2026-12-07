@@ -34,6 +34,11 @@ pub fn node() -> Option<PathBuf> {
     nvm.pop().or_else(|| first_existing([PathBuf::from("/opt/homebrew/bin/node"), PathBuf::from("/usr/local/bin/node")]))
 }
 
+/// npm, livré avec Node.js (installe le moteur vidéo de l'app autonome).
+pub fn npm() -> Option<PathBuf> {
+    node().and_then(|n| n.parent().map(|d| d.join("npm"))).filter(|p| p.is_file()).or_else(|| in_path("npm"))
+}
+
 pub fn claude() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("CLAUDE_BINARY").map(PathBuf::from).filter(|p| p.is_file()) {
         return Some(p);
