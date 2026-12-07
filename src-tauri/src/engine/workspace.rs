@@ -29,8 +29,13 @@ impl Workspace {
         let studio = root.join("config/studio.json");
         let example = root.join("config/studio.example.json");
         if !studio.exists() && example.exists() {
-            // Premier lancement d'un clone : réglages neutres, que l'utilisateur complète dans l'app.
-            std::fs::copy(&example, &studio).with_context(|| format!("Copie de {}", example.display()))?;
+            // Premier lancement : réglages neutres, que l'utilisateur complète dans l'app. Copie puis
+            // renommage, pour qu'un autre processus ne lise jamais un studio.json à moitié écrit.
+            static COPIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let n = COPIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let tmp = root.join(format!("config/studio.json.{}-{n}.tmp", std::process::id()));
+            std::fs::copy(&example, &tmp).with_context(|| format!("Copie de {}", example.display()))?;
+            std::fs::rename(&tmp, &studio).with_context(|| format!("Création de {}", studio.display()))?;
         }
         if !studio.exists() {
             bail!("{} ne contient pas config/studio.json", root.display());

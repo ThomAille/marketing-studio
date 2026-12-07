@@ -51,10 +51,16 @@ async fn light_video(ws: &Workspace, video: &Path, dir: &Path) -> Result<PathBuf
     }
     let ffprobe = bins::ffmpeg_tool("ffprobe", &ws.root).ok_or_else(|| anyhow!("ffprobe introuvable (brew install ffmpeg)"))?;
     let ffmpeg = bins::ffmpeg_tool("ffmpeg", &ws.root).ok_or_else(|| anyhow!("ffmpeg introuvable (brew install ffmpeg)"))?;
-    let probe = Command::new(ffprobe).args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]).arg(video).output().await?;
+    let probe = Command::new(&ffprobe)
+        .envs(bins::ffmpeg_env(&ffprobe))
+        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+        .arg(video)
+        .output()
+        .await?;
     let seconds: f64 = String::from_utf8_lossy(&probe.stdout).trim().parse().map_err(|_| anyhow!("durée de la vidéo illisible"))?;
     let kbps = ((TARGET_BYTES * 8.0 / seconds.max(1.0)) / 1000.0 - 128.0).max(300.0) as u64;
-    let status = Command::new(ffmpeg)
+    let status = Command::new(&ffmpeg)
+        .envs(bins::ffmpeg_env(&ffmpeg))
         .args(["-y", "-v", "error", "-i"])
         .arg(video)
         .args(["-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p"])
