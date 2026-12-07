@@ -26,7 +26,7 @@ export const postKey = (d: Draft) => `${d.gameId}|${d.id}`;
 const kindLabel = (d: Draft) =>
   d.format === 'carousel' ? `carrousel de ${d.slides.length} image${d.slides.length > 1 ? 's' : ''}`
   : d.format === 'story' ? `story de ${d.slides.length} écran${d.slides.length > 1 ? 's' : ''}`
-  : d.format === 'image' ? 'post image' : 'post texte';
+  : d.format === 'image' ? 'post image' : d.image ? 'post texte avec image' : 'post texte';
 /** Ce qu'on colle sur le réseau : le texte, la légende d'un carrousel ou d'une image, les stickers d'une story. */
 const textOf = (d: Draft) => (d.format === 'text' ? d.body : d.format === 'story' ? d.stickers.join('\n') : d.caption);
 const copyLabel = (d: Draft) => (d.format === 'text' ? 'Copier le texte' : d.format === 'story' ? 'Copier les stickers' : 'Copier la légende');
@@ -74,7 +74,8 @@ const doneForm = (k: string) => `<form class="todo-done" data-post-done-form="${
 /** Petite vignette d'un post : sa première image, sinon l'icône de son format. */
 export function postThumb(d: Draft) {
   const first = d.slides[0];
-  if (d.format === 'text') return `<span class="kc-thumb text">${icon('file', 14)}</span>`;
+  if (d.format === 'text')
+    return d.imageSrc ? `<span class="kc-thumb"><img src="${fileUrl(d.imageSrc)}" alt="" loading="lazy" /></span>` : `<span class="kc-thumb text">${icon('file', 14)}</span>`;
   return `<span class="kc-thumb" style="--project:${esc(d.gameColor)}">${first?.imageSrc ? `<img src="${fileUrl(first.imageSrc)}" alt="" loading="lazy" />` : icon(FORMAT_CHIP[d.format]?.[0] ?? 'image', 14)}</span>`;
 }
 
@@ -141,6 +142,7 @@ export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now())
           ${copyButton(d, k)}
           ${d.format === 'carousel' ? `<button class="small" data-post="${d.channel === 'linkedin' ? 'pdf' : 'images'}|${k}">${icon('download', 13)} ${d.channel === 'linkedin' ? 'PDF' : 'Images'}</button>` : ''}
           ${d.format === 'image' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Image</button>` : ''}
+          ${d.format === 'text' && d.imageSrc ? `<button class="small" data-post="photo|${k}" title="Montre l’image dans le Finder, à joindre au post">${icon('image', 13)} Image</button>` : ''}
           ${d.format === 'story' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Images</button>` : ''}
           ${COMPOSE[d.channel] ? `<button class="small" data-post="open|${k}">Ouvrir ${esc(netName(d.channel))}</button>` : ''}
           <button class="primary small" data-post="done|${k}">C’est publié</button>
@@ -185,6 +187,7 @@ export function initPosts(deps: Deps) {
         return;
       }
       if (action === 'open') return void openUrl(COMPOSE[d.channel]);
+      if (action === 'photo' && d.imageSrc) return void revealItemInDir(d.imageSrc);
       if (action === 'pdf') {
         S.busy.add(k);
         deps.rerender();

@@ -1,5 +1,5 @@
-//! LinkedIn : posts texte et carrousels (documents PDF) du membre connecté, publiés par l'app à
-//! l'heure prévue. L'API ne programme pas : à la création, `lifecycleState` n'accepte que PUBLISHED.
+//! LinkedIn : posts texte (avec ou sans image), posts image et carrousels (documents PDF) du membre
+//! connecté, publiés par l'app à l'heure prévue. L'API ne programme pas : à la création, `lifecycleState` n'accepte que PUBLISHED.
 //!
 //! Connexion OAuth (produits « Share on LinkedIn » et « Sign In with LinkedIn using OpenID Connect »
 //! de l'app de l'utilisateur) : LinkedIn veut une adresse de retour https déclarée dans l'app, la page
@@ -32,6 +32,8 @@ pub const POST_SCOPE: &str = "w_member_social";
 pub const REDIRECT_VAR: &str = "LINKEDIN_REDIRECT_URI";
 /// En dessous, l'app demande de reconnecter.
 pub const RENEW_DAYS: i64 = 7;
+/// Les images que LinkedIn accepte.
+pub const IMAGE_TYPES: &[&str] = &["jpg", "jpeg", "png", "gif"];
 /// Caractères réservés du « little text format » des posts.
 const RESERVED: &str = "|{}@[]()<>#\\*_~";
 
@@ -108,8 +110,14 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-/// Corps de la création d'un post public du membre, avec un document (carrousel) si donné.
-pub fn post_body(author: &str, text: &str, document: Option<(&str, &str)>) -> Value {
+/// Ce qui accompagne le texte d'un post : un document (le PDF d'un carrousel) ou une image.
+pub enum Media<'a> {
+    Document { id: &'a str, title: &'a str },
+    Image { id: &'a str, alt: &'a str },
+}
+
+/// Corps de la création d'un post public du membre, avec son document ou son image si donnés.
+pub fn post_body(author: &str, text: &str, media: Option<Media>) -> Value {
     let mut body = json!({
         "author": author,
         "commentary": escape(text.trim()),
@@ -118,8 +126,15 @@ pub fn post_body(author: &str, text: &str, document: Option<(&str, &str)>) -> Va
         "lifecycleState": "PUBLISHED",
         "isReshareDisabledByAuthor": false,
     });
-    if let Some((id, title)) = document {
-        body["content"] = json!({ "media": { "title": title, "id": id } });
+    match media {
+        Some(Media::Document { id, title }) => body["content"] = json!({ "media": { "title": title, "id": id } }),
+        Some(Media::Image { id, alt }) => {
+            body["content"] = json!({ "media": { "id": id } });
+            if !alt.trim().is_empty() {
+                body["content"]["media"]["altText"] = json!(alt.chars().take(4000).collect::<String>());
+            }
+        }
+        None => {}
     }
     body
 }
@@ -224,12 +239,39 @@ impl Client {
         Err(Failure::Retry("le PDF est encore en traitement chez LinkedIn".into()))
     }
 
+    /// Envoie une image (JPG, PNG ou GIF) ; renvoie son URN.
+    pub async fn upload_image(&self, file: &Path) -> Result<String, Failure> {
+        let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !IMAGE_TYPES.contains(&ext.as_str()) {
+            return Err(Failure::Refused(format!("LinkedIn n'accepte que les images JPG, PNG ou GIF (celle-ci est en .{ext}) : choisis-en une autre")));
+        }
+        let bytes = std::fs::read(file).map_err(|e| Failure::Refused(format!("Image illisible ({}) : {e}", file.display())))?;
+        let retry = |e: reqwest::Error| Failure::Retry(format!("LinkedIn injoignable : {e}"));
+        let init = json!({ "initializeUploadRequest": { "owner": self.author } });
+        let resp = self.req(Method::POST, &format!("{API}/images?action=initializeUpload")).json(&init).send().await.map_err(retry)?;
+        let (status, v) = read(resp).await;
+        if !(200..300).contains(&status) {
+            return Err(before_post(status, &v));
+        }
+        let (Some(upload), Some(urn)) = (v.pointer("/value/uploadUrl").and_then(Value::as_str), v.pointer("/value/image").and_then(Value::as_str)) else {
+            return Err(Failure::Refused(format!("Réponse de LinkedIn inattendue : {}", oauth::error_message(&v))));
+        };
+        let resp = self.http.put(upload).bearer_auth(&self.token).body(bytes).send().await.map_err(retry)?;
+        let (status, v) = read(resp).await;
+        if !(200..300).contains(&status) {
+            return Err(before_post(status, &v));
+        }
+        // Le droit « w_member_social » ne lit pas l'état d'une image : on laisse à LinkedIn le temps de la recevoir.
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        Ok(urn.to_string())
+    }
+
     /// Publie le post ; renvoie son adresse.
-    pub async fn publish(&self, text: &str, document: Option<(&str, &str)>) -> Result<String, Failure> {
-        if text.trim().is_empty() && document.is_none() {
+    pub async fn publish(&self, text: &str, media: Option<Media<'_>>) -> Result<String, Failure> {
+        if text.trim().is_empty() && media.is_none() {
             return Err(Failure::Refused("post vide".into()));
         }
-        let body = post_body(&self.author, text, document);
+        let body = post_body(&self.author, text, media);
         let resp = match self.req(Method::POST, &format!("{API}/posts")).json(&body).send().await {
             Ok(r) => r,
             // La demande a pu partir avant la coupure.
@@ -268,9 +310,14 @@ mod tests {
         assert_eq!(b["visibility"], "PUBLIC");
         assert_eq!(b["distribution"]["feedDistribution"], "MAIN_FEED");
         assert!(b.get("content").is_none());
-        let d = post_body("urn:li:person:abc", "Légende", Some(("urn:li:document:D1", "Bilan")));
+        let d = post_body("urn:li:person:abc", "Légende", Some(Media::Document { id: "urn:li:document:D1", title: "Bilan" }));
         assert_eq!(d["content"]["media"]["id"], "urn:li:document:D1");
         assert_eq!(d["content"]["media"]["title"], "Bilan");
+        let i = post_body("urn:li:person:abc", "Texte", Some(Media::Image { id: "urn:li:image:I1", alt: "Le décor du jeu" }));
+        assert_eq!(i["content"]["media"]["id"], "urn:li:image:I1");
+        assert_eq!(i["content"]["media"]["altText"], "Le décor du jeu");
+        let bare = post_body("urn:li:person:abc", "Texte", Some(Media::Image { id: "urn:li:image:I1", alt: " " }));
+        assert!(bare["content"]["media"].get("altText").is_none());
     }
 
     #[test]

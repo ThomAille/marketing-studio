@@ -1,6 +1,8 @@
 import type { Draft, Project } from './api';
 import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
-import { esc, shortDay } from './format';
+import { esc, fileUrl, shortDay } from './format';
+import { formatMenu } from './formatSwitch';
+import { waitingPicks } from './media';
 import { icon } from './icons';
 import { cleanTitle, postStep, whenOf } from './lexicon';
 import { COMPOSE, netName } from './posts';
@@ -14,9 +16,15 @@ export const MAX: Record<string, number> = { linkedin: 3000, x: 280, threads: 50
 export const TEXT_NETWORKS = ['linkedin', 'x', 'threads', 'bluesky', 'facebook'];
 
 type Check = { ok: boolean; label: string; text: string };
+/** L'image d'un post texte, telle que le brouillon la désigne, et son fichier s'il existe. */
+type Pic = { image: string | null; imageSrc: string | null };
 
-/** Ce que l'app vérifie avant publication : règles du réseau, puis celles de la fiche (LinkedIn). */
-export function checks(channel: string, text: string): Check[] {
+/** Les images que LinkedIn reçoit par son API (comme le moteur, linkedin::IMAGE_TYPES). */
+const LINKEDIN_IMAGES = ['jpg', 'jpeg', 'png', 'gif'];
+const extOf = (path: string) => path.split('.').pop()?.toLowerCase() ?? '';
+
+/** Ce que l'app vérifie avant publication : règles du réseau, puis celles de la fiche (LinkedIn), puis l'image. */
+export function checks(channel: string, text: string, pic: Pic = { image: null, imageSrc: null }): Check[] {
   const max = MAX[channel];
   const n = [...text].length;
   const out: Check[] = [];
@@ -28,6 +36,9 @@ export function checks(channel: string, text: string): Check[] {
     out.push({ ok: !/https?:\/\//.test(text), label: 'Lien', text: 'aucun lien dans le post : il va dans le premier commentaire' });
     out.push({ ok: /\?\s*$/.test(text.trim()), label: 'Question', text: 'le post finit par une vraie question' });
   }
+  if (pic.image && !pic.imageSrc) out.push({ ok: false, label: 'Image', text: `introuvable dans la médiathèque (${pic.image}) : choisis-en une autre ou retire-la` });
+  else if (pic.imageSrc && channel === 'linkedin' && !LINKEDIN_IMAGES.includes(extOf(pic.imageSrc)))
+    out.push({ ok: false, label: 'Image', text: `LinkedIn n’accepte que JPG, PNG ou GIF (celle-ci est en .${extOf(pic.imageSrc)})` });
   return out;
 }
 
@@ -45,9 +56,17 @@ export function preview(p: Project, d: Draft, text: string, more: boolean) {
       <div class="li-head"><span class="li-avatar" style="--project:${esc(p.color)}">${esc(initials(p.name))}</span>
         <span><strong>${esc(p.name)}</strong><span class="muted">${esc(d.localDate ? `${shortDay(d.localDate)} ${d.localTime ?? ''}` : 'Pas encore d’heure')} · visible par tous</span></span></div>
       <div class="li-text">${text.trim() ? esc(shown) : '<span class="muted">Le texte du post s’écrit ici : demande-le à Claude, ou écris-le à droite.</span>'}${long ? ` <button class="link-btn" data-tp-more>${more ? 'voir moins' : 'voir plus'}</button>` : ''}</div>
+      ${previewImage(d)}
       <div class="li-actions"><span>J’aime</span><span>Commenter</span><span>Republier</span><span>Envoyer</span></div>
     </article>
     <p class="hint">Aperçu approché de ${esc(netName(d.channel))} : ce qui est au-dessus de « voir plus » est ce que tout le monde lit.</p>`;
+}
+
+/** L'image sous le texte, comme sur le réseau ; sans image, de quoi en ajouter une. */
+function previewImage(d: Draft) {
+  if (d.imageSrc) return `<img class="li-image" src="${fileUrl(d.imageSrc)}" alt="" />`;
+  if (d.image) return `<button class="li-image-add missing" data-tp-pick>${icon('alert', 14)} Image introuvable : en choisir une autre</button>`;
+  return d.status === 'done' ? '' : `<button class="li-image-add" data-tp-pick>${icon('image', 14)} Ajouter une image</button>`;
 }
 
 /** Squelette posé une fois par post ouvert : le chat y reste monté. */
@@ -67,6 +86,7 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
   const step = postStep(d);
   const more = `${item(`data-post="copy|${k}" ${empty ? 'disabled' : ''}`, 'copy', 'Copier le texte')}
     ${COMPOSE[d.channel] ? item(`data-post="open|${k}"`, 'external', `Ouvrir ${netName(d.channel)}`) : ''}
+    ${d.imageSrc ? item(`data-post="photo|${k}"`, 'image', 'Montrer l’image dans le Finder') : ''}
     ${d.status === 'ready' && (!d.auto || d.error) ? item('data-tp-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
     ${item('data-tp-remove', 'trash', confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
   const options = d.slot ? whenOption(`data-post="validate|${k}"`, d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
@@ -79,6 +99,7 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
     titleAttr: 'data-tp-set="title"',
     title: cleanTitle(d.title, d.format),
     format: 'text',
+    formatMenu: formatMenu(d),
     nets: [d.channel],
     step,
     stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
@@ -88,16 +109,53 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
   });
 }
 
-/** L'onglet Texte : le post tel qu'il partira. */
-export function textTab(d: Draft, text: string) {
+/** L'onglet Texte : le post tel qu'il partira, et son image. */
+export function textTab(p: Project, d: Draft, text: string, picking: boolean, filter: string) {
   const max = MAX[d.channel];
   const n = [...text].length;
   return `<div class="side-body">
     <label>Texte du post ${max ? `<span class="counter ${n > max ? 'over' : ''}">${n}/${max}</span>` : ''}
-      <textarea data-tp-text rows="18" placeholder="Le texte du post, tel qu’il partira" ${d.status === 'done' ? 'readonly' : ''}>${esc(text)}</textarea></label>
+      <textarea data-tp-text rows="14" placeholder="Le texte du post, tel qu’il partira" ${d.status === 'done' ? 'readonly' : ''}>${esc(text)}</textarea></label>
     <p class="muted small-text">Texte brut : ${esc(netName(d.channel))} n’affiche pas le Markdown. Tes retouches s’enregistrent toutes seules ; Claude relit le fichier avant de le changer.</p>
+    ${imageGroup(p, d, picking, filter)}
   </div>`;
 }
+
+/** L'image du post, facultative : un visuel de la médiathèque, ou un fichier importé. */
+function imageGroup(p: Project, d: Draft, picking: boolean, filter: string) {
+  const done = d.status === 'done';
+  const current = d.image
+    ? `<div class="cs-imgrow"><span class="cs-imgthumb">${d.imageSrc ? `<img src="${fileUrl(d.imageSrc)}" alt="" />` : icon('alert', 18)}</span>
+        <span class="cs-imgacts">${done ? '' : `<button class="small" data-tp-pick>${picking ? 'Fermer' : 'Changer'}</button><button class="ghost small" data-tp-noimage>Retirer</button>`}</span></div>`
+    : done ? '<p class="muted small-text">Pas d’image.</p>'
+    : `<div class="cs-row"><button class="small" data-tp-pick>${icon('image', 13)} ${picking ? 'Fermer' : 'Ajouter une image'}</button></div>`;
+  const how = d.channel === 'linkedin' ? 'Elle part avec le post.' : `Sur ${esc(netName(d.channel))}, tu la joins en publiant.`;
+  return `<div class="pub-group tp-image"><span class="new-label">Image · facultative</span>${current}
+    ${!done && picking ? picker(p, d, filter) : ''}
+    <p class="muted small-text">Sous le texte, comme sur le réseau. ${how} Pour une image travaillée (titre, couleurs), passe le post en format Image.</p></div>`;
+}
+
+/** Les visuels de la médiathèque du projet, filtrés par leur description. */
+export function pickItems(p: Project, d: Draft, filter: string) {
+  const q = filter.trim().toLowerCase();
+  const items = p.media.filter((m) => !m.video && m.thumb && (!q || m.id.includes(q) || m.description.toLowerCase().includes(q)));
+  // Les images de Codex et les fichiers ajoutés se choisissent avant même l'analyse de Claude.
+  const fresh = waitingPicks(p.id, 'data-tp-use', d.image, filter);
+  const known = items
+    .map(
+      (m) => `<button class="pick ${d.image === m.id || d.image === m.file ? 'on' : ''}" data-tp-use="${esc(m.id)}" title="${esc(m.description || m.id)}">
+        <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb!)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
+    )
+    .join('');
+  if (fresh) return `${fresh}${known ? `<p class="pick-label">Médiathèque</p>${known}` : ''}`;
+  return known || `<p class="muted">${q ? 'Aucun visuel ne correspond.' : 'Pas encore de visuel : importe un fichier.'}</p>`;
+}
+
+const picker = (p: Project, d: Draft, filter: string) => `<div class="tp-picker">
+    <div class="cs-row"><div class="media-search">${icon('search', 14)}<input type="search" data-tp-filter placeholder="Chercher dans la médiathèque" value="${esc(filter)}" /></div>
+      <button class="small" data-tp-import title="Un fichier du Mac : il entre dans la médiathèque du projet">${icon('plus', 13)} Importer…</button></div>
+    <div class="pick-grid" id="tp-pick-grid">${pickItems(p, d, filter)}</div>
+  </div>`;
 
 export const textTabs = (tab: 'text' | 'pub') =>
   `<div class="side-tabs">${([['text', 'Texte'], ['pub', 'Publication']] as const)

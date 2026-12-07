@@ -2,6 +2,8 @@ import type { Project } from './api';
 import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { C } from './carouselState';
 import { dateShort, esc, fileUrl } from './format';
+import { formatMenu } from './formatSwitch';
+import { waitingPicks } from './media';
 import { icon } from './icons';
 import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
 import { cleanTitle, postStep, whenOf } from './lexicon';
@@ -70,6 +72,7 @@ export function barView(_p: Project, d: CarouselDetail) {
     titleAttr: 'data-cs-set="title"',
     title: cleanTitle(d.title, d.format),
     format: d.format,
+    formatMenu: formatMenu(d),
     nets: [d.channel],
     step,
     stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
@@ -297,17 +300,18 @@ function mediaTab(p: Project, d: CarouselDetail) {
   const items = p.media.filter((m) => !m.video && m.thumb);
   const q = C.filter.trim().toLowerCase();
   const shown = q ? items.filter((m) => m.id.includes(q) || m.description.toLowerCase().includes(q)) : items;
+  // Les images de Codex et les fichiers ajoutés se choisissent avant même l'analyse de Claude.
+  const fresh = waitingPicks(p.id, 'data-cs-use', s.image, C.filter);
+  const known = shown
+    .map(
+      (m) => `<button class="pick ${m.usable ? '' : 'off'} ${s.image === m.id ? 'on' : ''}" data-cs-use="${esc(m.id)}" title="${esc(m.description || m.id)}${m.usable ? '' : ' (exclu des vidéos)'}">
+        <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
+    )
+    .join('');
   return `<div class="side-body">
     <p class="muted small-text">L’image choisie va sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${layoutOf(d, s).blocks.includes('image') ? '' : ' (elle passe en « Image en haut »)'}.</p>
     <div class="media-search">${icon('search', 14)}<input type="search" data-cs-filter placeholder="Chercher dans les descriptions" value="${esc(C.filter)}" /></div>
-    <div class="pick-grid">${
-      shown
-        .map(
-          (m) => `<button class="pick ${m.usable ? '' : 'off'} ${s.image === m.id ? 'on' : ''}" data-cs-use="${esc(m.id)}" title="${esc(m.description || m.id)}${m.usable ? '' : ' (exclu des vidéos)'}">
-            <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
-        )
-        .join('') || '<p class="muted">Pas de visuel : ajoute des fichiers dans la médiathèque du projet.</p>'
-    }</div>
+    <div class="pick-grid">${fresh}${fresh && known ? '<p class="pick-label">Médiathèque</p>' : ''}${known || (fresh ? '' : '<p class="muted">Pas de visuel : ajoute des fichiers dans la médiathèque du projet.</p>')}</div>
   </div>`;
 }
 

@@ -75,6 +75,12 @@ pub async fn media_candidates(app: AppHandle, state: State<'_, AppState>, game_i
         .collect())
 }
 
+/// Une copie d'un fichier de la médiathèque dans ~/Downloads (son id, ou son fichier s'il attend l'analyse) ; renvoie son chemin.
+#[tauri::command]
+pub fn media_download(state: State<'_, AppState>, game_id: String, file: String) -> CmdResult<String> {
+    media::download::download(&state.ws, &game_id, &file).map(|p| p.to_string_lossy().into_owned()).map_err(err)
+}
+
 /// Règle (ou crée, sans `name`) un passage d'un clip ; renvoie son nom.
 #[tauri::command]
 pub fn media_set_moment(state: State<'_, AppState>, game_id: String, image_id: String, name: Option<String>, start: f64, end: f64) -> CmdResult<String> {

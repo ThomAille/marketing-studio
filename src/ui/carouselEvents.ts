@@ -2,12 +2,14 @@ import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
 import { $ } from './atelierState';
 import {
-  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, hooks, load, moveSlide, reloadSoon,
+  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, hooks, load, moveSlide, reloadSoon,
   renderCarousel, save, settings, snapshot, status, take, undoRedo,
 } from './carousel';
 import { carouselApi, type CarouselDetail } from './carouselApi';
 import { bindCanvas, blockSize, nudge, pinMessage, place } from './carouselCanvas';
 import { C, openCarousel, type SideTab } from './carouselState';
+import { beforeFormatChange } from './formatSwitch';
+import { refreshWaiting } from './media';
 import { emptyChat, layoutOf } from './carouselView';
 import { MAX_SCREENS, isStory } from './storyView';
 import { prefillChat } from './chat';
@@ -67,6 +69,7 @@ function onClick(t: HTMLElement) {
   const tab = data('data-cs-tab');
   if (tab) {
     C.tab = tab as SideTab;
+    if (tab === 'media') refreshWaiting(d.gameId);
     return renderCarousel();
   }
   return onSlideClick(t, data, d);
@@ -152,6 +155,8 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
 }
 
 export async function initCarousel(refresh: () => Promise<void>, rerender: () => void) {
+  // Changer de format : une retouche en attente s'enregistre d'abord.
+  beforeFormatChange(flush);
   hooks.refresh = refresh;
   hooks.rerender = rerender;
   bindCanvas(changeSlide, (stale) => renderCarousel(stale));

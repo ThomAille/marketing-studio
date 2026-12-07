@@ -41,7 +41,7 @@ function postCard(p: Project, d: Draft): Card {
   const col: Col = step === 'echec' ? 'programme' : step;
   const first = d.slides[0];
   const thumb = d.format === 'text'
-    ? `<span class="kc-thumb text">${icon('file', 14)}</span>`
+    ? d.imageSrc ? `<span class="kc-thumb"><img src="${fileUrl(d.imageSrc)}" alt="" loading="lazy" /></span>` : `<span class="kc-thumb text">${icon('file', 14)}</span>`
     : `<span class="kc-thumb" style="--project:${esc(p.color)}">${first?.imageSrc ? `<img src="${fileUrl(first.imageSrc)}" alt="" loading="lazy" />` : icon(FORMAT_CHIP[d.format]?.[0] ?? 'image', 14)}</span>`;
   const foot =
     step === 'publie' ? `<span class="mono">${esc(whenOf(d))}</span>`

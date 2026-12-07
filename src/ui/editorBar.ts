@@ -20,6 +20,8 @@ export type Bar = {
   titleAttr: string | null;
   title: string;
   format: string;
+  /** Les entrées du menu du format (formatSwitch.ts) : la puce devient un menu pour changer de format. */
+  formatMenu?: string;
   nets: string[];
   step: Step;
   stepDetail?: string;
@@ -42,7 +44,11 @@ export function edBar(b: Bar) {
   return `
     <button class="ghost small" ${b.back} title="Tous les contenus du projet">${icon('left', 15)} Contenus</button>
     ${title}
-    <span class="chip fmt-chip">${icon(ic, 12)} ${esc(label)}</span>
+    ${
+      b.formatMenu
+        ? menu('format', `<span class="chip fmt-chip ed-fmt" title="Changer de format">${icon(ic, 12)} ${esc(label)} ${icon('chevronDown', 11)}</span>`, b.formatMenu, 'left')
+        : `<span class="chip fmt-chip">${icon(ic, 12)} ${esc(label)}</span>`
+    }
     ${b.nets.map((n) => `<span class="chip net-chip">${esc(netName(n))}</span>`).join('')}
     ${stepChip(b.step, b.stepDetail)}
     <span class="bar-spacer"></span>

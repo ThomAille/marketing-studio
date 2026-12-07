@@ -4,7 +4,7 @@ import type { MediaItem, Project } from './api';
 import { KIND_LABEL } from './atelierMedia';
 import { editorPage, ensureForm } from './editor';
 import { languagesSection } from './languages';
-import { addBox, clipBadge, waitingBlock } from './media';
+import { addBox, clipBadge, downloadButton, waitingBlock } from './media';
 import { esc, fileUrl } from './format';
 import { icon } from './icons';
 import { overviewPage } from './overview';
@@ -26,6 +26,7 @@ const mediaCard = (p: Project, m: MediaItem) => {
       <div class="media-meta"><span class="kind">${esc(kind)}</span>${m.usedBy ? `<span class="muted">${m.usedBy} post${m.usedBy > 1 ? 's' : ''}</span>` : ''}</div>
       <p>${esc(m.description)}</p>
       ${m.endCard && !m.zones.length ? '' : `<label class="toggle"><input type="checkbox" data-usable="${esc(p.id)}|${esc(m.id)}" ${m.usable ? 'checked' : ''} ${m.zones.length ? '' : 'disabled'} /> Utilisable en vidéo</label>`}
+      ${downloadButton(p.id, m.id)}
     </figcaption>
   </figure>`;
 };

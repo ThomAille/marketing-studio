@@ -127,6 +127,12 @@ pub async fn story_images(ws: &Workspace, game_id: &str, draft_id: &str) -> Resu
     Ok(files)
 }
 
+/// L'image d'un post image, en PNG, dans data/carousels/<projet>-<id>-image/ (celle qui part avec le post).
+pub async fn post_image(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
+    let out = ws.data().join("carousels").join(format!("{}-image", file_name(game_id, draft_id)));
+    shots(ws, game_id, draft_id, &out).await?.into_iter().next().ok_or_else(|| anyhow!("Ce post image n'a pas d'image"))
+}
+
 /// Capture chaque diapositive en PNG dans `out` (vidé de ses anciennes images) ; renvoie les fichiers.
 async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path) -> Result<Vec<PathBuf>> {
     let (design, _) = super::load(ws, game_id, draft_id)?;

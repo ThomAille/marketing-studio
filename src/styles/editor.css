@@ -61,6 +61,13 @@ button.ed-when:hover:not(:disabled) { border-color: var(--accent-line, var(--bor
 .ed-when-row { display: flex; gap: 6px; width: 100%; margin-top: 4px; }
 .ed-when-row input { flex: 1; min-width: 0; font-size: 12.5px; padding: 4px 8px; }
 .ed-blocked { padding: 6px 8px; font-size: 12.5px; color: var(--fg-muted); }
+/* Menu du format : la puce s'ouvre sous elle, à gauche. */
+.ed-menu > summary > .fmt-chip.ed-fmt { height: 22px; padding: 0 8px; font-size: 11.5px; gap: 5px; border: 1px solid var(--border-default); border-radius: 999px; color: var(--fg-muted); }
+.ed-menu > summary > .fmt-chip.ed-fmt:hover, .ed-menu[open] > summary > .fmt-chip.ed-fmt { color: var(--fg); border-color: var(--border-strong); background: var(--bg-raised); }
+.ed-menu.left .ed-pop { left: 0; right: auto; width: 290px; gap: 6px; padding: 8px; }
+.ed-fmt-item strong { display: inline-flex; align-items: center; gap: 6px; }
+.ed-fmt-item.on { border-color: var(--accent-line, var(--border-strong)); background: var(--accent-soft, var(--bg-raised)); opacity: 1; }
+.ed-pop-note { margin: 2px 4px 0; font-size: 11.5px; line-height: 1.4; color: var(--fg-subtle); }
 .ed-blocked .link-btn { font-size: 12.5px; }
 
 /* ---------- onglet Publication */

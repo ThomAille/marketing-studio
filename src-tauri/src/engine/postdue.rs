@@ -1,5 +1,5 @@
-//! Posts validés, publiés par l'app à leur heure sur les réseaux reliés : posts texte et carrousels
-//! sur LinkedIn, stories sans sticker sur Instagram. Sans compte relié, ou quand le projet est en
+//! Posts validés, publiés par l'app à leur heure sur les réseaux reliés : posts texte (avec leur
+//! image s'ils en ont une), posts image et carrousels sur LinkedIn, stories sans sticker sur Instagram. Sans compte relié, ou quand le projet est en
 //! pause, le post reste « à publier » dans le Planning : l'utilisateur le publie lui-même.
 //!
 //! Un seul passage à la fois (verrou du passage) ; l'en-tête du brouillon garde la trace de l'envoi :
@@ -16,13 +16,13 @@ use super::connections;
 use super::drafts::{self, Draft};
 use super::instagram;
 use super::journal::Logger;
-use super::linkedin::{self, Failure};
+use super::linkedin::{self, Failure, Media};
 use super::publish::{label, local};
 use super::textposts;
 use super::workspace::Workspace;
 
 /// Ce que l'app publie elle-même une fois validé : (réseau, format).
-pub const ROUTES: &[(&str, &str)] = &[("linkedin", "text"), ("linkedin", "carousel"), ("instagram", "story")];
+pub const ROUTES: &[(&str, &str)] = &[("linkedin", "text"), ("linkedin", "image"), ("linkedin", "carousel"), ("instagram", "story")];
 /// Au-delà, le créneau est manqué (Mac éteint ou en veille) : on ne publie pas des heures après.
 const LATE_HOURS: i64 = 6;
 
@@ -63,13 +63,29 @@ async fn send(ws: &Workspace, account: &str, d: &Draft) -> Result<String, Failur
     }
     let client = linkedin::Client::for_account(ws, account).map_err(|e| Failure::Refused(format!("{e:#}")))?;
     match d.format.as_str() {
-        "text" => return client.publish(&d.body, None).await,
-        "carousel" => {}
-        _ => return Err(Failure::Refused("un post image se publie à la main pour l'instant".into())),
+        "text" => {
+            let Some(reference) = d.image.as_deref() else {
+                return client.publish(&d.body, None).await;
+            };
+            let game = config::load_game(ws, &d.game_id).map_err(|e| Failure::Refused(format!("{e:#}")))?;
+            let file = carousel::render::image_file(ws, &game, reference)
+                .ok_or_else(|| Failure::Refused(format!("l'image du post ({reference}) n'est plus dans la médiathèque : choisis-en une autre ou retire-la")))?;
+            let alt = game.images.get(reference).or_else(|| game.images.values().find(|i| i.file == reference)).map(|i| i.description.as_str()).unwrap_or("");
+            let image = client.upload_image(&file).await?;
+            client.publish(&d.body, Some(Media::Image { id: &image, alt })).await
+        }
+        "image" => {
+            let file = carousel::post_image(ws, &d.game_id, &d.id).await.map_err(|e| Failure::Refused(format!("Image du post : {e:#}")))?;
+            let image = client.upload_image(&file).await?;
+            client.publish(&d.caption, Some(Media::Image { id: &image, alt: "" })).await
+        }
+        "carousel" => {
+            let pdf = carousel::for_post(ws, &d.game_id, &d.id).await.map_err(|e| Failure::Refused(format!("PDF du carrousel : {e:#}")))?;
+            let document = client.upload_document(&pdf).await?;
+            client.publish(&d.caption, Some(Media::Document { id: &document, title: &d.title })).await
+        }
+        other => Err(Failure::Refused(format!("format inconnu : {other}"))),
     }
-    let pdf = carousel::for_post(ws, &d.game_id, &d.id).await.map_err(|e| Failure::Refused(format!("PDF du carrousel : {e:#}")))?;
-    let document = client.upload_document(&pdf).await?;
-    client.publish(&d.caption, Some((&document, &d.title))).await
 }
 
 /// Publie les posts validés dont l'heure est venue ; renvoie vrai si l'un d'eux a changé d'état.
