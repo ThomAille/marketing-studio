@@ -1,5 +1,6 @@
 import type { Project, Skill } from './api';
 import type { Menu } from './chatComposer';
+import type { Conversation } from './chatThreads';
 import type { CardState, Item, Mode, Request } from './chatView';
 
 /** L'état du chat de l'assistant, partagé par son menu latéral et sa page. */
@@ -31,11 +32,14 @@ export const chat = {
   /** Fichiers joints au prochain message (copies déjà rangées dans data/chat/files). */
   files: [] as string[],
   agreements: [] as Agreement[],
+  /** Les conversations commencées du projet ouvert, la plus récente d'abord. */
+  conversations: [] as Conversation[],
 };
 export const cards = new Map<string, CardState>();
-/** Le texte de « Modifier le plan », quand il est ouvert, le menu ouvert de la zone de saisie et les
- *  volets d'étapes dépliés (par position du premier élément du tour). */
-export const ui = { revising: null as string | null, menu: null as Menu, openSteps: new Set<number>() };
+/** Le texte de « Modifier le plan », quand il est ouvert, le menu ouvert de la zone de saisie, les
+ *  volets d'étapes dépliés (par position du premier élément du tour) et la conversation dont la
+ *  suppression attend confirmation. */
+export const ui = { revising: null as string | null, menu: null as Menu, openSteps: new Set<number>(), deleting: null as string | null };
 export const hooks = {
   projects: (() => []) as () => Project[],
   changed: (() => {}) as () => void,

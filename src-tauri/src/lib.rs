@@ -1,5 +1,6 @@
 mod atelier_commands;
 mod carousel_commands;
+mod chat_commands;
 mod commands;
 mod comment_commands;
 mod identity_commands;
@@ -54,6 +55,9 @@ pub fn run() {
             commands::chat_stop,
             commands::chat_attach,
             commands::chat_reset,
+            chat_commands::chat_conversations,
+            chat_commands::chat_new,
+            chat_commands::chat_delete,
             commands::chat_answer,
             commands::chat_status,
             commands::chat_set_mode,

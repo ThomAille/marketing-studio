@@ -1,14 +1,16 @@
 //! Assistant marketing de l'app : Claude Code (`claude -p`) avec les skills OpenClaudia, comme
 //! les discussions de nakiros-app. Claude demande l'accord de l'utilisateur pour ce que son mode
 //! ne laisse pas passer, pose ses questions à choix et propose ses plans ; l'app les montre et
-//! renvoie les réponses sur l'entrée standard de Claude. Une conversation par contexte (« studio »
-//! ou l'id d'un projet), reprise d'un message à l'autre (`--resume`).
+//! renvoie les réponses sur l'entrée standard de Claude. Une conversation par contexte (« studio »,
+//! un projet et ses autres conversations `projet#id`, un contenu), reprise d'un message à l'autre
+//! (`--resume`).
 
 mod claude;
 mod defaults;
 pub mod files;
 mod prompt;
 pub mod rights;
+pub mod threads;
 mod turn;
 
 use anyhow::{anyhow, bail, Result};
@@ -211,10 +213,14 @@ pub struct ChatStore {
     messages: Vec<LegacyMessage>,
 }
 
-/// Fichier de la conversation : data/chat/<contexte>.json, data/chat/atelier/<projet>/<id>.json
-/// pour une vidéo de l'atelier, data/chat/posts/<projet>/<id>.json pour un carrousel ou un post,
-/// data/chat/creer/<projet>.json pour la conversation de création.
+/// Fichier de la conversation : data/chat/<contexte>.json, data/chat/conversations/<projet>/<id>.json
+/// pour les suivantes d'un projet, data/chat/atelier/<projet>/<id>.json pour une vidéo de l'atelier,
+/// data/chat/posts/<projet>/<id>.json pour un carrousel ou un post, data/chat/creer/<projet>.json
+/// pour la conversation de création.
 pub fn store_file(ws: &Workspace, context: &str) -> PathBuf {
+    if let Some((project, id)) = threads::split(context) {
+        return threads::file(ws, project, id);
+    }
     if let Some(project) = creation::split_context(context) {
         return ws.data().join("chat").join("creer").join(format!("{project}.json"));
     }
@@ -227,8 +233,12 @@ pub fn store_file(ws: &Workspace, context: &str) -> PathBuf {
     }
 }
 
-/// Le projet d'un contexte : « studio », un projet, ou le projet d'une vidéo ou d'un carrousel de l'atelier.
+/// Le projet d'un contexte : « studio », un projet, ou le projet d'une conversation, d'une vidéo ou
+/// d'un carrousel de l'atelier.
 pub fn project_of(context: &str) -> &str {
+    if let Some((project, _)) = threads::split(context) {
+        return project;
+    }
     if let Some(project) = creation::split_context(context) {
         return project;
     }
@@ -257,10 +267,11 @@ pub fn check_context(ws: &Workspace, context: &str) -> Result<()> {
         }
         bail!("Vidéo inconnue : {context}");
     }
-    if context == "studio" || config::load_studio(ws)?.games.iter().any(|g| g == context) {
+    let project = threads::split(context).map_or(context, |(project, _)| project);
+    if project == "studio" || config::load_studio(ws)?.games.iter().any(|g| g == project) {
         Ok(())
     } else {
-        bail!("Projet inconnu : {context}")
+        bail!("Projet inconnu : {project}")
     }
 }
 
@@ -287,7 +298,7 @@ pub fn load_store(ws: &Workspace, context: &str) -> ChatStore {
     store
 }
 
-fn save_store(ws: &Workspace, context: &str, store: &ChatStore) -> Result<()> {
+pub(crate) fn save_store(ws: &Workspace, context: &str, store: &ChatStore) -> Result<()> {
     let path = store_file(ws, context);
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;

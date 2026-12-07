@@ -6,6 +6,7 @@ import { matchingSkills, menuView, toolsBar } from './chatComposer';
 import { onAttached, pickChatFiles, removeChatFile } from './chatFiles';
 import { suggestions } from './chatSide';
 import { cardOf, cards, chat, hooks, ui, type Agreement, type ChatEvent, type Status, type Store } from './chatState';
+import { initConversations, loadConversations, projectOf } from './chatThreads';
 import { answerOf, fileChip, itemsView, liveView, modeOf, requestView, type Mode } from './chatView';
 import { esc } from './format';
 import { icon } from './icons';
@@ -34,7 +35,7 @@ function renderItems() {
   if (!chat.items.length && !chat.busy) {
     el.innerHTML = `<div class="chat-empty">
       <p>Pose une question marketing ou demande une tâche : Claude choisit la bonne méthode OpenClaudia, lit la config de tes projets et te demande ton accord pour ce que son mode ne laisse pas passer.</p>
-      <div class="suggestions">${suggestions(hooks.projects().find((p) => p.id === chat.context)).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+      <div class="suggestions">${suggestions(hooks.projects().find((p) => p.id === projectOf(chat.context))).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     </div>`;
     return;
   }
@@ -82,7 +83,7 @@ function render() {
   renderLive();
   renderRequests();
   renderComposer();
-  const project = hooks.projects().find((p) => p.id === chat.context);
+  const project = hooks.projects().find((p) => p.id === projectOf(chat.context));
   $('#chat-title').textContent = project ? project.name : 'Tout le studio';
   if (stick || chat.busy) scrollDown();
 }
@@ -99,6 +100,8 @@ async function loadHistory() {
   }
   ui.revising = null;
   ui.openSteps.clear();
+  ui.deleting = null;
+  await loadConversations();
 }
 
 async function loadAgreements() {
@@ -135,6 +138,7 @@ async function send(text: string, skill: string | null = null, files: string[] =
   scrollDown();
   try {
     await invoke('chat_send', { text, context: chat.context, skill, files });
+    void loadConversations().then(hooks.changed);
   } catch (e) {
     notice(String(e), true);
     chat.busy = false;
@@ -152,7 +156,7 @@ function finishTurn(edited: boolean) {
     notice('✓ Configuration mise à jour : les changements sont visibles dans l’app.');
     hooks.edited();
   }
-  void loadAgreements().then(hooks.changed);
+  void Promise.all([loadAgreements(), loadConversations()]).then(hooks.changed);
   render();
   hooks.changed();
   const next = chat.queue.shift();
@@ -211,7 +215,7 @@ function pickSkill(name: string) {
 export async function setChatContext(context: string) {
   if (chat.busy || context === chat.context) return;
   chat.context = context;
-  // La conversation d'une vidéo de l'atelier (« projet/vidéo ») ne devient pas celle de l'assistant.
+  // La conversation d'un contenu (« projet/… ») ne devient pas celle de l'assistant.
   if (!context.includes('/')) localStorage.setItem('chat-context', context);
   await loadHistory();
   hooks.changed();
@@ -371,6 +375,7 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
   await Promise.all([loadHistory(), loadAgreements()]);
   hooks.changed();
   render();
+  initConversations(setChatContext);
 
   await listen<ChatEvent>('chat-event', (ev) => {
     const e = ev.payload;
@@ -407,19 +412,6 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
       await invoke('chat_agreement_remove', { pattern: remove.dataset.agreementRemove }).catch((e) => notice(String(e), true));
       await loadAgreements();
       return hooks.changed();
-    }
-    if (t.closest('[data-chat-reset]')) {
-      try {
-        await invoke('chat_reset', { context: chat.context });
-        chat.items = [];
-        ui.revising = null;
-        ui.openSteps.clear();
-      } catch (e) {
-        notice(String(e), true);
-      }
-      render();
-      hooks.changed();
-      return;
     }
     // Un bouton redessiné par le clic n'est plus dans la page : ce n'est pas un clic à côté.
     if (ui.menu && t.isConnected && !t.closest('#chat-form')) {

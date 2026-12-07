@@ -24,6 +24,7 @@ import { carouselRouteChanged, carouselShown, renderCarousel } from './ui/carous
 import { initCarousel } from './ui/carouselEvents';
 import { identityRouteChanged, initIdentity, renderIdentity } from './ui/identity';
 import { focusChat, initChat, prefillChat, setChatContext, setChatSkill } from './ui/chat';
+import { freshContext } from './ui/chatThreads';
 import { initDirect } from './ui/direct';
 import { draftList, initDrafts, loadDrafts, renderDrafts } from './ui/drafts';
 import { makesVideos } from './ui/kinds';
@@ -102,13 +103,16 @@ function onRoute() {
 
 setRenderer(renderAll, onRoute);
 
-/** Ouvre l'assistant sur un projet, avec un message prêt à envoyer (et la méthode OpenClaudia à suivre). */
+/** Ouvre l'assistant sur une conversation neuve du projet, avec un message prêt à envoyer (et la
+ *  méthode OpenClaudia à suivre) : la demande ne se mêle pas à une conversation en cours. */
 function askAssistant(gameId: string | null, prompt: string, skill?: string) {
   go({ view: 'assistant' });
-  void setChatContext(gameId ?? 'studio').then(() => {
-    if (skill) setChatSkill(skill);
-    prefillChat(prompt);
-  });
+  void freshContext(gameId ?? 'studio')
+    .then(setChatContext)
+    .then(() => {
+      if (skill) setChatSkill(skill);
+      prefillChat(prompt);
+    });
 }
 
 document.addEventListener('click', async (ev) => {
