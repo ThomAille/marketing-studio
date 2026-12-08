@@ -1,12 +1,10 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
-import type { MediaItem, Project } from './api';
-import { KIND_LABEL } from './atelierMedia';
+import type { Project } from './api';
 import { editorPage, ensureForm } from './editor';
 import { languagesSection } from './languages';
-import { addBox, clipBadge, downloadButton, waitingBlock } from './media';
-import { esc, fileUrl } from './format';
-import { icon } from './icons';
+import { libraryPage } from './libraryView';
+import { esc } from './format';
 import { overviewPage } from './overview';
 import { sectionView, type SectionId } from './sections';
 import { app } from './state';
@@ -15,38 +13,6 @@ import { voicePage } from './voice';
 
 
 const md = (text: string) => DOMPurify.sanitize(marked.parse(text, { async: false }) as string);
-
-const mediaCard = (p: Project, m: MediaItem) => {
-  const img = fileUrl(m.thumb);
-  const base = KIND_LABEL[m.kind ?? ''] ?? 'Capture';
-  const kind = m.video ? `Clip · ${base}` : m.endCard ? (m.zones.length ? `${base} · écran de fin` : 'Écran de fin') : base;
-  return `
-  <figure class="card media-item ${m.usable ? '' : 'off'}" title="${esc(m.description)}">
-    <div class="media-thumb">${img ? `<img src="${img}" alt="" loading="lazy" />` : '<span class="muted">pas encore converti</span>'}${m.video ? clipBadge(m.video.duration) : ''}</div>
-    <figcaption>
-      <div class="media-meta"><span class="kind">${esc(kind)}</span>${m.usedBy ? `<span class="muted">${m.usedBy} post${m.usedBy > 1 ? 's' : ''}</span>` : ''}</div>
-      <p>${esc(m.description)}</p>
-      ${m.endCard && !m.zones.length ? '' : `<label class="toggle"><input type="checkbox" data-usable="${esc(p.id)}|${esc(m.id)}" ${m.usable ? 'checked' : ''} ${m.zones.length ? '' : 'disabled'} /> Utilisable en vidéo</label>`}
-      ${downloadButton(p.id, m.id)}
-    </figcaption>
-  </figure>`;
-};
-
-const mediaPage = (p: Project, scanning: boolean) => {
-  const usable = p.media.filter((m) => m.usable).length;
-  return `<div class="page" style="--project:${esc(p.color)}">
-    <header class="page-head">
-      <div><p class="eyebrow">${esc(p.name)}</p><h1>Médiathèque</h1>
-        <p class="lead">${usable} visuel${usable > 1 ? 's' : ''} utilisable${usable > 1 ? 's' : ''} sur ${p.media.length}. Claude regarde chaque visuel et chaque clip vidéo, le classe (capture, photo, illustration, maquette…), propose des cadrages pour la vidéo verticale et, dans les clips, les passages à monter.</p></div>
-      <div class="page-actions">
-        ${p.pendingMedia ? `<span class="muted">${p.pendingMedia} nouveau${p.pendingMedia > 1 ? 'x' : ''}</span>` : ''}
-        <button class="${p.pendingMedia ? 'primary' : ''}" data-scan="${esc(p.id)}" ${scanning || !p.pendingMedia ? 'disabled' : ''}>${icon('sparkles', 15)} ${scanning ? 'Claude regarde les visuels…' : 'Analyser tous les nouveaux'}</button>
-      </div>
-    </header>
-    <div class="media-intake">${addBox(false)}${waitingBlock(p.id)}</div>
-    <div class="media-grid">${p.media.map((m) => mediaCard(p, m)).join('')}</div>
-  </div>`;
-};
 
 /** Fiche produit libre (product.md), sous le positionnement. */
 export const productBlock = (p: Project, editing: boolean) => {
@@ -63,7 +29,12 @@ export const productBlock = (p: Project, editing: boolean) => {
 export const askPrompt = (kind: string, project: Project | undefined) => {
   if (!project) return '';
   if (kind === 'identity') {
-    return `Propose une identité visuelle pour les vidéos de ${project.name} : regarde son logo ou son icône et ses meilleurs visuels (config/games/${project.id}/media.json et game.json), relis product.md, puis propose 5 couleurs qui s’accordent — couleur vive (brand.gold : mots en couleur de l’accroche, bordures), mise en avant (brand.accent : mots en couleur des cartes), encre (brand.ink : contours, texte des cartes claires), papier (brand.parchment : fond des cartes claires), fond sombre (brand.shade : voile et fond de l’écran de fin) — et le style des cartes (brand.cardStyle : light ou dark). Montre-moi la palette et explique tes choix ; ne modifie game.json qu’après mon accord, et seulement ces champs de brand.`;
+    return `Propose la charte de ${project.name} (page Identité), pour tout ce qu’il publie : regarde son logo ou son icône et ses meilleurs visuels (config/games/${project.id}/media.json et game.json), relis product.md et la stratégie, puis propose :
+- 5 couleurs qui s’accordent : couleur vive (brand.gold : mots en couleur, bandeau des diapositives, bordures, accroche des vidéos), mise en avant (brand.accent : fonds de couleur des diapositives et des stories), encre (brand.ink : texte sur fond clair), papier (brand.parchment : fonds clairs), fond sombre (brand.shade : fonds sombres et voile sur les photos) ;
+- où va le logo (brand.logoOn : "fin" dernière diapositive, "coin" coin des diapositives et des images, "video" écran de fin) et la signature des diapositives (brand.handle, vide pour le compte de chaque réseau) ;
+- le style des visuels (brand.style : refs = 3 à 6 ids d’images de la médiathèque qui ressemblent au projet, text = ce qui lui ressemble, avoid = ce qu’il faut éviter) ;
+- le ton (tone en une ou deux phrases ; toneRules : address "tu" ou "vous", emojis 0, 1 ou 2, words = ses mots, avoid = les mots à ne jamais écrire) et les hashtags de chaque post (hashtags.core).
+Montre-moi la proposition section par section et explique tes choix ; ne modifie game.json qu’après mon accord, et seulement ces champs.`;
   }
   return project.product
     ? `Relis la fiche produit de ${project.name} (config/games/${project.id}/product.md) et les documents du jeu, puis propose-moi des améliorations concrètes avant de modifier le fichier.`
@@ -72,15 +43,10 @@ export const askPrompt = (kind: string, project: Project | undefined) => {
 
 const SECTION_PAGES = new Set(['positioning', 'content', 'calendar', 'launch', 'growth', 'review']);
 
-/** Page du projet ouverte dans le menu (ou formulaire de nouveau projet). */
+/** Page du projet ouverte dans le menu. */
 export function renderProjectPage() {
   const root = document.querySelector('#view-project') as HTMLElement;
   const r = app.route;
-  if (r.view === 'new-project') {
-    void ensureForm(null);
-    root.innerHTML = editorPage('new', null);
-    return;
-  }
   if (r.view !== 'project') return;
   const p = app.projects.find((x) => x.id === r.id);
   if (!p) {
@@ -93,10 +59,13 @@ export function renderProjectPage() {
       <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Réglages du projet</h1>
         <p class="lead">Ses langues, et pour chacune son compte, ses réseaux, ses horaires et ses liens ; puis ce qui vaut pour tout le projet. Ce qu’il faut dire du projet, c’est Claude qui le construit avec toi, dans la Stratégie.</p></div></header>
       ${languagesSection(p)}
-      ${editorPage('settings', p.id)}
+      ${editorPage(p.id)}
     </div>`;
   } else if (r.page === 'media') {
-    root.innerHTML = mediaPage(p, app.scanning.has(p.id));
+    // La fiche ouverte garde sa position quand la page se redessine.
+    const keep = root.querySelector('.lib-panel')?.scrollTop ?? 0;
+    root.innerHTML = libraryPage(p);
+    root.querySelector('.lib-panel')?.scrollTo(0, keep);
   } else if (r.page === 'voice') {
     root.innerHTML = voicePage(p);
   } else if (r.page === 'music') {

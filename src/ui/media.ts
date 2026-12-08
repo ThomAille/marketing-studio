@@ -5,6 +5,7 @@ import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { attachToChat, chatDropHint } from './chatFiles';
 import { clipTime, esc } from './format';
 import { icon } from './icons';
+import { importFolder } from './library';
 import { app, currentProject, rerender, toast } from './state';
 
 /**
@@ -13,11 +14,11 @@ import { app, currentProject, rerender, toast } from './state';
  */
 
 /** `poster` et `duration` : seulement pour un clip vidéo. */
-export type Waiting = { file: string; path: string; width: number; height: number; poster: string | null; duration: number | null };
+export type Waiting = { file: string; path: string; width: number; height: number; poster: string | null; duration: number | null; folder: string | null };
 type Imported = { files: string[]; skipped: { name: string; reason: string }[] };
 
 const mediaApi = {
-  importFiles: (gameId: string, paths: string[]) => invoke<Imported>('media_import', { gameId, paths }),
+  importFiles: (gameId: string, paths: string[], folder: string | null) => invoke<Imported>('media_import', { gameId, paths, folder }),
   candidates: (gameId: string) => invoke<Waiting[]>('media_candidates', { gameId }),
   scan: (gameId: string, files: string[] | null) => invoke<void>('scan_media', { gameId, files }),
   download: (gameId: string, file: string) => invoke<string>('media_download', { gameId, file }),
@@ -36,7 +37,8 @@ const M = {
   refresh: (async () => {}) as () => Promise<void>,
 };
 
-const analysingOf = (project: string) => {
+/** Les fichiers que Claude regarde en ce moment. */
+export const analysingOf = (project: string) => {
   let set = M.analysing.get(project);
   if (!set) M.analysing.set(project, (set = new Set()));
   return set;
@@ -56,7 +58,7 @@ async function loadWaiting(project: string) {
 }
 
 /** Les fichiers en attente du projet ; null pendant le premier chargement. */
-function waitingOf(project: string): Waiting[] | null {
+export function waitingOf(project: string): Waiting[] | null {
   const list = M.waiting.get(project);
   if (!list) void loadWaiting(project);
   return list ?? null;
@@ -136,13 +138,17 @@ export function mediaFinished(r: { gameId: string; files?: string[] | null }) {
   forget(r.gameId);
 }
 
-/** Copie des fichiers dans la médiathèque du projet ; Claude les analyse aussitôt. Renvoie les fichiers ajoutés (`@medias/…`). */
+/**
+ * Copie des fichiers dans la médiathèque du projet, rangés dans le dossier ouvert ; Claude les analyse
+ * aussitôt. Renvoie les fichiers ajoutés (`@medias/…`).
+ */
 export async function addFiles(project: string, paths: string[]): Promise<string[]> {
   if (!paths.length) return [];
   let files: string[] = [];
-  toast(`Ajout de ${paths.length > 1 ? `${paths.length} éléments` : 'l’élément'}…`);
+  const folder = importFolder(project);
+  toast(`Ajout de ${paths.length > 1 ? `${paths.length} éléments` : 'l’élément'}${folder ? ` dans « ${folder.name} »` : ''}…`);
   try {
-    const r = await mediaApi.importFiles(project, paths);
+    const r = await mediaApi.importFiles(project, paths, folder?.id ?? null);
     files = r.files;
     r.files.forEach((f) => analysingOf(project).add(f));
     const added = r.files.length;
@@ -164,9 +170,9 @@ async function pickAndAdd(project: string) {
 
 // ---------------------------------------------------------------- vues
 
-/** Bouton d'ajout et rappel du glisser-déposer. */
-export const addBox = (compact: boolean) => `<div class="media-add ${compact ? 'compact' : ''}">
-    <button class="small" data-media-add>${icon('plus', 14)} Ajouter des fichiers</button>
+/** Bouton d'ajout et rappel du glisser-déposer ; `folder` : le dossier qui les reçoit. */
+export const addBox = (compact: boolean, folder?: string) => `<div class="media-add ${compact ? 'compact' : ''}">
+    <button class="small" data-media-add>${icon('plus', 14)} ${folder ? `Ajouter dans « ${esc(folder)} »` : 'Ajouter des fichiers'}</button>
     <span class="muted">ou glisse-les ici depuis le Finder (images, photos d’iPhone, clips vidéo)</span>
   </div>`;
 
@@ -227,7 +233,8 @@ function dropOverlay(show: boolean) {
     el.id = 'media-drop';
     document.body.appendChild(el);
   }
-  el.innerHTML = `<div>${icon('image', 30)}<p>Dépose pour ajouter à la médiathèque de <strong>${esc(p.name)}</strong></p><span>Claude regarde chaque image ou clip et propose ses cadrages</span></div>`;
+  const folder = importFolder(p.id);
+  el.innerHTML = `<div>${icon('image', 30)}<p>Dépose pour ajouter à la médiathèque de <strong>${esc(p.name)}</strong>${folder ? `, dans « ${esc(folder.name)} »` : ''}</p><span>Claude regarde chaque image ou clip et propose ses cadrages</span></div>`;
   el.classList.add('show');
 }
 

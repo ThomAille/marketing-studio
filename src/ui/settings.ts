@@ -3,7 +3,8 @@ import { claudeView, loadClaudeSettings } from './settingsClaude';
 import { api, NETWORKS, type CommentSettings, type Health, type Profile, type Project, type Skill, type StudioForm } from './api';
 import { DIRECT, networkCard, networkState, networkUses, savedMessage, type DirectNetwork } from './direct';
 import { dateShort, esc } from './format';
-import { loadModels, modelsView } from './models';
+import { modelsView } from './models';
+import { loadInstall, setupView } from './setup';
 import type { SettingsSection } from './state';
 
 type Ctx = { health: Health | null; projects: Project[]; section: SettingsSection };
@@ -23,8 +24,8 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: stri
   { id: 'auto', label: 'Automatisation', lead: 'Ce qui tourne tout seul sur ce Mac, et quand.' },
   {
     id: 'models',
-    label: 'Modèles IA',
-    lead: 'Les modèles d’IA qui tournent sur ce Mac, sans abonnement : la voix off, la musique et les clips animés des vidéos. Chacun s’installe à la demande.',
+    label: 'Installation',
+    lead: 'Ce dont l’app a besoin sur ce Mac : les outils, le moteur vidéo, et les modèles d’IA qui tournent ici sans abonnement (voix off, musique, clips animés), chacun installé à la demande.',
   },
 ];
 
@@ -214,7 +215,7 @@ function view() {
     meta.id === 'claude' ? claudeView()
     : meta.id === 'comments' ? commentsView(projects)
     : meta.id === 'auto' ? autoView(health, f)
-    : meta.id === 'models' ? modelsView()
+    : meta.id === 'models' ? `<h2 class="su-title">Les outils</h2>${setupView()}<h2 class="su-title">Les modèles d’IA</h2>${modelsView()}`
     : networksView(health, projects, f);
   return `
   <div class="page settings">
@@ -281,7 +282,7 @@ export function renderSettings() {
 
 export async function loadSettings() {
   try {
-    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings(), loadClaudeSettings(), loadModels()]);
+    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings(), loadClaudeSettings(), loadInstall()]);
   } catch (e) {
     notify(String(e), 'error');
   }

@@ -93,6 +93,7 @@ Ce que l'image montre : {wish}\n\
 {refs}Pour le contexte, la diapositive dit : « {said} ».\n\
 {shape}\n\
 Style net et sobre, aux couleurs du projet : {color} en couleur principale, {ink} pour les ombres, {parchment} pour les fonds clairs.\n\
+{style}\
 Aucun texte, chiffre, logo ni interface dans l'image. Pas de marque ni de personnage appartenant à d'autres, pas de visage de personne réelle.\n\
 Enregistre le fichier final dans le dossier courant sous le nom {file}, puis réponds seulement avec son chemin.",
         name = game.name,
@@ -100,6 +101,7 @@ Enregistre le fichier final dans le dossier courant sous le nom {file}, puis ré
         ink = game.brand.ink,
         parchment = game.brand.parchment,
         shape = shape(layout),
+        style = Some(game.style_text()).filter(|s| !s.is_empty()).map(|s| s + "\n").unwrap_or_default(),
     )
 }
 
@@ -137,7 +139,12 @@ pub async fn generate(ws: &Workspace, game_id: &str, draft_id: &str, index: usiz
     if wish.is_empty() {
         bail!("Décris d'abord ce que l'image doit montrer");
     }
-    let refs = references(ws, &game, picked)?;
+    // Sans référence choisie : celles du style des visuels (page Identité), pour dessiner dans le style du projet.
+    let style_refs: Vec<String> = game.brand.style.as_ref().map(|s| s.refs.clone()).unwrap_or_default().into_iter()
+        .filter(|r| game.images.get(r).is_some_and(|d| d.video.is_none() && config::image_path(ws, &game, &d.file).is_file()))
+        .take(MAX_REFERENCES)
+        .collect();
+    let refs = references(ws, &game, if picked.is_empty() { &style_refs } else { picked })?;
     let dir = config::generated_dir(ws, game_id);
     std::fs::create_dir_all(&dir)?;
     let file = format!("{}-{}-{}.png", safe(draft_id), index + 1, Utc::now().format("%Y%m%d-%H%M%S"));

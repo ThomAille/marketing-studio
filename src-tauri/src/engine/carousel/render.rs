@@ -107,8 +107,9 @@ pub struct Look {
     pub handle: String,
     /// « Glisse », dans la langue du projet.
     pub swipe: &'static str,
-    /// Logo du projet (celui de l'écran de fin des vidéos).
+    /// Logo de la dernière diapositive, et logo du coin de chaque diapositive, selon la charte.
     pub logo: Option<PathBuf>,
+    pub corner: Option<PathBuf>,
 }
 
 impl Look {
@@ -143,7 +144,7 @@ fn swipe(lang: &str) -> &'static str {
 }
 
 /// Le compte du projet sur ce réseau, en « @nom » ; sinon le nom du projet.
-fn handle(game: &Game, channel: &str) -> String {
+pub fn handle(game: &Game, channel: &str) -> String {
     let profile = game.socials.iter().find(|s| s.platform == channel).map(|s| s.profile.trim()).filter(|p| !p.is_empty());
     let Some(p) = profile else {
         return game.name.clone();
@@ -178,12 +179,16 @@ fn existing(path: &Path) -> Option<PathBuf> {
     path.canonicalize().ok().filter(|p| p.is_file())
 }
 
+/// Le fichier d'une police, désignée comme `assets.fonts` (voir `config::font_path`), s'il existe.
+pub fn font_file(ws: &Workspace, game: &Game, source: &str) -> Option<PathBuf> {
+    existing(&config::font_path(ws, game, source))
+}
+
 pub fn look(ws: &Workspace, game: &Game, channel: &str) -> Look {
     let b = &game.brand;
-    let font = |published: &str| {
-        let source = game.assets.fonts.get(published).cloned().unwrap_or_else(|| published.to_string());
-        existing(&config::font_path(ws, game, &source))
-    };
+    let font = |published: &str| font_file(ws, game, &game.assets.fonts.get(published).cloned().unwrap_or_else(|| published.to_string()));
+    let logo = game.end_card.icon.as_deref().and_then(|r| image_file(ws, game, r));
+    let signature = b.handle.as_deref().map(str::trim).filter(|h| !h.is_empty());
     Look {
         ink: b.ink.clone(),
         paper: b.parchment.clone(),
@@ -192,9 +197,10 @@ pub fn look(ws: &Workspace, game: &Game, channel: &str) -> Look {
         shade: b.shade.clone().unwrap_or_else(|| b.ink.clone()),
         title_font: font(&b.title_font),
         text_font: font(&b.font),
-        handle: handle(game, channel),
+        handle: signature.map(String::from).unwrap_or_else(|| handle(game, channel)),
         swipe: swipe(&game.language),
-        logo: game.end_card.icon.as_deref().and_then(|r| image_file(ws, game, r)),
+        corner: logo.clone().filter(|_| b.logo_on("coin")),
+        logo: logo.filter(|_| b.logo_on("fin")),
     }
 }
 
@@ -342,6 +348,9 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize) -> String {
         }
         blocks += r#"<i class="safe top"></i><i class="safe bottom"></i>"#;
     }
+    if let (Some(p), false, false) = (&ctx.look.corner, ctx.story, lay.id == "fin") {
+        blocks += &format!(r#"<img class="corner" src="{}" alt="">"#, esc(&ctx.urls.of(p)));
+    }
     let back = match &backdrop {
         Some(p) if lay.id == "photo" => format!(r#"<img class="bgimg" src="{}" alt="" style="{focus}">"#, esc(&ctx.urls.of(p))),
         Some(p) => format!(
@@ -386,6 +395,7 @@ mod tests {
             handle: "@roi".into(),
             swipe: "Glisse",
             logo: Some("/img/logo.png".into()),
+            corner: None,
         }
     }
 

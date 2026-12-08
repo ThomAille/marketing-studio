@@ -112,7 +112,6 @@
 body[data-view='planning'] #view-planning,
 body[data-view='drafts'] #view-drafts,
 body[data-view='project'] #view-project,
-body[data-view='new-project'] #view-project,
 body[data-view='settings'] #view-settings { display: block; }
 body[data-view='assistant'] #view-assistant { display: flex; }
 body[data-view='atelier'] #view-atelier,

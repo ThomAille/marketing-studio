@@ -26,6 +26,7 @@
 .cs .veil.even { background: rgba(0, 0, 0, 0.55); }
 .cs .foot { position: absolute; left: 96px; right: 96px; bottom: 70px; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 24px; font-size: 28px; font-weight: 600; color: var(--fg2); }
 .cs .foot .swipe { color: var(--hi); }
+.cs .corner { position: absolute; top: 52px; right: 52px; z-index: 3; height: 104px; width: auto; max-width: 260px; object-fit: contain; border-radius: 18px; }
 .cs.full .b, .cs.full .foot { text-shadow: 0 2px 22px rgba(0, 0, 0, 0.55); }
 
 /* Mises en page */

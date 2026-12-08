@@ -1,9 +1,15 @@
-//! Identité visuelle d'un projet : les couleurs, les polices, le style des cartes de texte et les
-//! images de l'écran de fin de toutes ses vidéos (`brand`, `assets.fonts` et `endCard` de game.json),
-//! avec un aperçu joué dans l'app.
+//! Identité d'un projet : la charte de tout ce qu'il publie. Couleurs, polices, style des cartes de texte
+//! et écran de fin (`brand`, `assets.fonts` et `endCard` de game.json), avec l'aperçu vidéo joué dans
+//! l'app ; puis signature, logo, style des visuels et ton (charter.rs), et l'aperçu des autres formats (samples.rs).
 
+pub mod charter;
 mod fonts;
+mod palette;
+mod samples;
+pub use charter::Charter;
 pub use fonts::{add_font, FontChoice};
+pub use palette::Palette;
+pub use samples::Samples;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -52,6 +58,9 @@ pub struct Identity {
     pub fonts: Vec<FontChoice>,
     pub preview: Option<Preview>,
     pub preview_error: Option<String>,
+    pub charter: Charter,
+    /// La signature quand le projet n'en choisit pas.
+    pub default_handle: String,
 }
 
 /// Après un enregistrement : ce qui a été retenu, et l'aperçu refait.
@@ -97,7 +106,22 @@ pub fn load(ws: &Workspace, project: &str) -> Result<Identity> {
         fonts: fonts::choices(ws, &game),
         preview,
         preview_error,
+        charter: charter::of(&game),
+        default_handle: charter::default_handle(&game),
     })
+}
+
+/// L'aperçu des diapositives, posts et stories avec des réglages pas encore enregistrés.
+pub fn samples(ws: &Workspace, project: &str, look: &Look, charter: &Charter, asset_base: &str) -> Result<Samples> {
+    let game = config::load_game(ws, project)?;
+    Ok(samples::build(ws, &game, look, charter, asset_base))
+}
+
+/// Les couleurs d'un visuel de la médiathèque, rangées par usage.
+pub fn palette(ws: &Workspace, project: &str, image: &str) -> Result<Palette> {
+    let game = config::load_game(ws, project)?;
+    let path = crate::engine::carousel::render::image_file(ws, &game, image).with_context(|| format!("Visuel introuvable : {image}"))?;
+    palette::from_file(&path)
 }
 
 /// « #ABC », « abc123 » → « #aabbcc », « #abc123 ».

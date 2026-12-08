@@ -3,7 +3,7 @@ import { attachChat, detachChat, suspendAtelier } from './atelier';
 import { $, paint, painted } from './atelierState';
 import { carouselApi, type ContentKind } from './carouselApi';
 import { closeCreating, creatingIn, openCarousel, openCreating } from './carouselState';
-import { sendChat, setChatContext } from './chat';
+import { prefillChat, sendChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks } from './chatState';
 import { fences } from './chatView';
 import { KIND_OF, bestNetwork, createEmptyChat, createSide, createWork, ficheView, kindOf, type Fiche } from './createView';
@@ -17,10 +17,16 @@ import { app, currentProject, loadStrategy, toast } from './state';
  * format) crée le contenu, l'ouvre dans son éditeur, et la conversation l'y suit.
  */
 
-const K = { mounted: '', making: null as ContentKind | null };
+const K = { mounted: '', making: null as ContentKind | null, prefill: null as string | null };
 const hooks = { refresh: async () => {}, rerender: () => {} };
 
 export const creationContext = (project: string) => `${project}/creer/contenu`;
+
+/** Ouvre « Créer un contenu » avec une demande déjà écrite (des visuels de la médiathèque) ; le projet doit passer à l'Atelier. */
+export function createWith(project: string, text: string) {
+  openCreating(project);
+  K.prefill = text;
+}
 
 export const createShown = () => {
   const p = currentProject();
@@ -44,6 +50,10 @@ export function createRouteChanged() {
 async function ensureChat(p: Project) {
   const context = creationContext(p.id);
   if (chat.context !== context) await setChatContext(context);
+  if (K.prefill && chat.context === context) {
+    prefillChat(K.prefill);
+    K.prefill = null;
+  }
   paint(
     $('#atelier-chat-note'),
     chat.context === context ? '' : '<p class="chat-elsewhere">Claude répond dans une autre conversation : celle de création s’ouvrira à la fin de sa réponse.</p>',

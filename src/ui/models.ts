@@ -4,14 +4,14 @@ import { icon } from './icons';
 import { app, rerender, toast } from './state';
 
 /**
- * Réglages › Modèles IA : les modèles qui tournent sur ce Mac (voix, musique, clips animés). Chacun
- * montre son poids, sa licence et la mémoire qu'il demande ; on l'installe ou le retire d'ici, et la
- * page suit le téléchargement.
+ * Réglages › Installation, les modèles qui tournent sur ce Mac (voix, musique, clips animés). Chacun
+ * montre son poids, sa licence et la mémoire qu'il demande ; on l'installe ou le retire d'ici. Le suivi
+ * des téléchargements (la page et la pastille d'installation) est dans setup.ts.
  */
 
 export type ModelId = 'voice' | 'music' | 'video';
 
-type Job = { running: boolean; step: string; index: number; steps: number; doneBytes: number | null; totalBytes: number | null; error: string | null };
+export type Job = { running: boolean; step: string; index: number; steps: number; doneBytes: number | null; totalBytes: number | null; error: string | null };
 
 type Model = {
   id: ModelId;
@@ -39,8 +39,10 @@ const M = {
   /** Modèle dont l'installation ou la suppression attend sa confirmation. */
   confirm: null as { id: ModelId; what: 'install' | 'remove' } | null,
   busy: null as ModelId | null,
-  timer: 0,
 };
+/** Une installation vient de commencer : setup.ts la suit. */
+let started: () => void = () => {};
+export const onModelStarted = (fn: () => void) => (started = fn);
 
 const gb = (n: number) => `${n.toLocaleString('fr-FR', { maximumFractionDigits: n < 10 ? 1 : 0 })} Go`;
 const bytesGb = (b: number) => gb(b / 1e9);
@@ -54,23 +56,22 @@ export async function loadModels() {
   } catch (e) {
     M.error = String(e);
   }
-  follow();
 }
 
-/** Pendant une installation, la page se met à jour toutes les deux secondes. */
-function follow() {
-  window.clearTimeout(M.timer);
-  if (!M.data?.models.some((m) => m.job?.running)) return;
-  M.timer = window.setTimeout(async () => {
-    if (!onPage()) return;
-    const before = M.data?.models.filter((m) => m.job?.running).map((m) => m.id) ?? [];
-    await loadModels();
-    for (const id of before) {
-      const m = M.data?.models.find((x) => x.id === id);
-      if (m && !m.job?.running) toast(m.job?.error ? `${m.name} : l’installation a échoué` : `${m.name} est installé`, m.job?.error ? 'error' : 'info');
-    }
-    rerender();
-  }, 2000);
+/** Les modèles en cours d'installation, avec leur progression (pour la pastille). */
+export const modelsRunning = () => (M.data?.models ?? []).filter((m) => m.job?.running);
+
+/** Prévient de la fin des installations qui tournaient avant la dernière lecture. */
+export function modelsFinished(before: ModelId[]) {
+  for (const id of before) {
+    const m = M.data?.models.find((x) => x.id === id);
+    if (m && !m.job?.running) toast(m.job?.error ? `${m.name} : l’installation a échoué` : `${m.name} est installé`, m.job?.error ? 'error' : 'info');
+  }
+}
+
+/** Où en est le téléchargement : un pourcentage, s'il est connu. */
+export function modelPercent(j: Job) {
+  return j.doneBytes !== null && j.totalBytes ? Math.min(99, Math.round((j.doneBytes / j.totalBytes) * 100)) : null;
 }
 
 function warnings(m: Model, o: Overview) {
@@ -84,7 +85,7 @@ function warnings(m: Model, o: Overview) {
 }
 
 function progress(j: Job) {
-  const pct = j.doneBytes !== null && j.totalBytes ? Math.min(99, Math.round((j.doneBytes / j.totalBytes) * 100)) : null;
+  const pct = modelPercent(j);
   const bytes = j.doneBytes !== null && j.totalBytes ? ` · ${bytesGb(j.doneBytes)} sur ${bytesGb(j.totalBytes)}` : '';
   return `<div class="md-progress">
     <div class="md-step">${icon('download', 13)} Étape ${j.index || 1} sur ${j.steps || '…'} : ${esc(j.step)}${bytes}</div>
@@ -166,7 +167,7 @@ async function act(id: ModelId, command: 'models_install' | 'models_uninstall') 
     toast(String(e), 'error');
   }
   M.busy = null;
-  follow();
+  started();
   rerender();
 }
 

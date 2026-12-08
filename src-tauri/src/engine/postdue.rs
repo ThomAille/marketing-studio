@@ -34,9 +34,10 @@ pub fn account_of(ws: &Workspace, game: &Game) -> String {
         .unwrap_or_else(|| game.id.clone())
 }
 
-/// Un post validé de ce projet, dans ce format, part tout seul sur ce réseau.
+/// Un post validé de ce projet, dans ce format, part tout seul sur ce réseau (jamais pour un projet
+/// que l'utilisateur publie lui-même).
 pub fn sends_itself(ws: &Workspace, game: &Game, channel: &str, format: &str) -> bool {
-    ROUTES.contains(&(channel, format)) && game.active && connections::get(ws, channel, &account_of(ws, game)).is_some()
+    ROUTES.contains(&(channel, format)) && game.active && !game.publishes_by_hand() && connections::get(ws, channel, &account_of(ws, game)).is_some()
 }
 
 fn slot_of(d: &Draft) -> Option<DateTime<Utc>> {

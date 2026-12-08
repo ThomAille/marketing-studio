@@ -84,6 +84,7 @@ pub fn text(ws: &Workspace, project: &str, id: &str) -> String {
         return String::new();
     };
     let (skill, rule) = method(&draft.channel);
+    let charter = crate::engine::identity::charter::brief(ws, project);
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
         format!("config/games/{project}/strategy/content.json (piliers, ton) et config/games/{project}/product.md")
@@ -98,7 +99,7 @@ POST TEXTE — tu écris un seul post texte, `{id}`, pour {network}, avec l'util
 mots, sans « Post » devant (l'app affiche déjà le format) ; garde le reste de l'en-tête tel quel et n'y écris pas d'heure. {state}
 - Méthode : le skill OpenClaudia {skill} (charge-le). {network} : {rule}.
 - Texte brut : le réseau n'affiche pas le Markdown (ni **gras**, ni titres #, ni listes à cases) ; les retours à la ligne, si.
-- Ce qu'il faut dire : {strategy}.
+- Ce qu'il faut dire : {strategy}.{charter}
 - Pour écrire ou changer le post, écris ce fichier (Write la première fois, Edit ensuite) : l'app recharge l'aperçu dès que tu as écrit.
 - Image, facultative : l'en-tête `image` désigne un visuel de la médiathèque (son id, une clé `images` de \
 config/games/{project}/media.json, choisie par sa `description` ; ou un fichier `@medias/…`). L'app la montre sous le texte \

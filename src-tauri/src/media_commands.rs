@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::commands::{err, logger, AppState, CmdResult};
-use crate::engine::config::{self, Studio};
-use crate::engine::media::{self, Imported};
+use crate::engine::config::{self, LibraryFolder, Studio};
+use crate::engine::media::{self, library, Imported};
 use crate::engine::workspace::Workspace;
 
 /// Lance l'analyse en tâche de fond ; "media-finished" donne le projet, les fichiers demandés et le résultat.
@@ -25,15 +25,19 @@ pub fn spawn_scan(app: AppHandle, ws: Workspace, studio: Studio, game_id: String
     });
 }
 
-/// Copie des fichiers (glissés ou choisis) dans la médiathèque du projet, puis lance leur analyse.
+/// Copie des fichiers (glissés ou choisis) dans la médiathèque du projet, rangés dans `folder` s'il est
+/// donné, puis lance leur analyse.
 #[tauri::command]
-pub async fn media_import(app: AppHandle, state: State<'_, AppState>, game_id: String, paths: Vec<String>) -> CmdResult<Imported> {
+pub async fn media_import(app: AppHandle, state: State<'_, AppState>, game_id: String, paths: Vec<String>, folder: Option<String>) -> CmdResult<Imported> {
     let ws = state.ws.clone();
     config::load_game(&ws, &game_id).map_err(err)?;
     let studio = config::load_studio(&ws).map_err(err)?;
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let (ws_copy, id) = (ws.clone(), game_id.clone());
     let imported = tauri::async_runtime::spawn_blocking(move || media::import(&ws_copy, &id, &paths)).await.map_err(|e| e.to_string())?.map_err(err)?;
+    if let (Some(f), false) = (&folder, imported.files.is_empty()) {
+        library::move_to(&ws, &game_id, &imported.files, Some(f)).map_err(err)?;
+    }
     if !imported.files.is_empty() {
         spawn_scan(app, ws, studio, game_id, Some(imported.files.clone()));
     }
@@ -51,6 +55,8 @@ pub struct Waiting {
     /// Clip vidéo : son affiche (data/assets/_clips) et sa durée.
     pub poster: Option<String>,
     pub duration: Option<f64>,
+    /// Le dossier où il est déjà rangé.
+    pub folder: Option<String>,
 }
 
 /// Les visuels et clips pas encore analysés du projet (dossiers du projet, images générées, fichiers ajoutés).
@@ -59,6 +65,7 @@ pub struct Waiting {
 pub async fn media_candidates(app: AppHandle, state: State<'_, AppState>, game_id: String) -> CmdResult<Vec<Waiting>> {
     let ws = state.ws.clone();
     let game = config::load_game(&ws, &game_id).map_err(err)?;
+    let cards = game.cards.clone();
     let found = tauri::async_runtime::spawn_blocking(move || media::candidates(&ws, &game)).await.map_err(|e| e.to_string())?;
     let scope = app.asset_protocol_scope();
     Ok(found
@@ -70,7 +77,8 @@ pub async fn media_candidates(app: AppHandle, state: State<'_, AppState>, game_i
                 Some((p, poster)) => (Some(poster.to_string_lossy().into_owned()), Some(p.duration)),
                 None => (None, None),
             };
-            Waiting { file: c.file, path: c.abs.to_string_lossy().into_owned(), width: c.width, height: c.height, poster, duration }
+            let folder = cards.get(&c.file).and_then(|k| k.folder.clone());
+            Waiting { file: c.file, path: c.abs.to_string_lossy().into_owned(), width: c.width, height: c.height, poster, duration, folder }
         })
         .collect())
 }
@@ -90,4 +98,34 @@ pub fn media_set_moment(state: State<'_, AppState>, game_id: String, image_id: S
 #[tauri::command]
 pub fn media_remove_moment(state: State<'_, AppState>, game_id: String, image_id: String, name: String) -> CmdResult<()> {
     media::remove_moment(&state.ws, &game_id, &image_id, &name).map_err(err)
+}
+
+/// Crée un dossier de la médiathèque (sans `id`), ou change son nom et sa note.
+#[tauri::command]
+pub fn media_folder_save(state: State<'_, AppState>, game_id: String, id: Option<String>, name: String, note: String) -> CmdResult<LibraryFolder> {
+    library::save_folder(&state.ws, &game_id, id.as_deref(), &name, &note).map_err(err)
+}
+
+/// Supprime un dossier ; ses visuels restent dans la médiathèque, sans dossier.
+#[tauri::command]
+pub fn media_folder_delete(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<()> {
+    library::delete_folder(&state.ws, &game_id, &id).map_err(err)
+}
+
+/// La couverture d'un dossier (None : l'app en choisit une).
+#[tauri::command]
+pub fn media_folder_cover(state: State<'_, AppState>, game_id: String, id: String, cover: Option<String>) -> CmdResult<()> {
+    library::set_cover(&state.ws, &game_id, &id, cover.as_deref()).map_err(err)
+}
+
+/// Range des visuels (ids, ou fichiers en attente d'analyse) dans un dossier (None : hors dossier).
+#[tauri::command]
+pub fn media_move(state: State<'_, AppState>, game_id: String, keys: Vec<String>, folder: Option<String>) -> CmdResult<()> {
+    library::move_to(&state.ws, &game_id, &keys, folder.as_deref()).map_err(err)
+}
+
+/// La fiche d'un visuel : ses étiquettes et sa description (None : celle de Claude).
+#[tauri::command]
+pub fn media_card(state: State<'_, AppState>, game_id: String, key: String, description: Option<String>, tags: Vec<String>) -> CmdResult<()> {
+    library::set_card(&state.ws, &game_id, &key, description.as_deref(), &tags).map_err(err)
 }

@@ -190,6 +190,11 @@ function view() {
   </header>
   <div class="today-grid">
     <div class="today-main">
+      ${app.projects.length ? '' : `<section class="card first-card">
+        <span class="wz-ic">${icon('plus', 22)}</span>
+        <div><h2>Crée ton premier projet</h2><p>Quatre questions : ce que c’est, où tu publies, ce que tu publies, ce que Claude peut lire. Deux minutes.</p></div>
+        <button class="primary" data-new-project>${icon('sparkles', 14)} Commencer</button>
+      </section>`}
       <section class="today-block"><h2>À valider <span class="count">${n}</span></h2>
         ${n ? `<div class="today-list">${rows}</div>` : '<p class="kcol-empty">Rien n’attend ta relecture.</p>'}</section>
       ${handSection()}

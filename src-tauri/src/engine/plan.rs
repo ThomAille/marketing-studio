@@ -124,6 +124,7 @@ pub(crate) mod tests {
             features: vec![],
             audience: String::new(),
             tone: String::new(),
+            tone_rules: None,
             stores: None,
             sites: vec![Site {
                 id: "app-store".into(),
@@ -147,6 +148,9 @@ pub(crate) mod tests {
                 title_font: "t.ttf".into(),
                 card_style: None,
                 shade: None,
+                handle: None,
+                logo_on: None,
+                style: None,
             },
             assets: Assets { source: ".".into(), fonts: BTreeMap::new() },
             images: BTreeMap::new(),
@@ -165,6 +169,8 @@ pub(crate) mod tests {
             locales: BTreeMap::new(),
             locale: None,
             main_language: "fr".into(),
+            folders: Vec::new(),
+            cards: BTreeMap::new(),
         }
     }
 

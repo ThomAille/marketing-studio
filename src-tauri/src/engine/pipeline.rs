@@ -181,6 +181,10 @@ async fn daily(ws: &Workspace, log: &mut Logger) -> Result<()> {
                 let Some((game, post)) = ctx.find(&item.unit, &item.post_id) else {
                     continue;
                 };
+                // Projet publié à la main : la vidéo est prête, l'utilisateur la publie lui-même.
+                if game.publishes_by_hand() {
+                    continue;
+                }
                 let k = key(&item.unit, &post.id);
                 let Some(render) = current.posts.get(&k).and_then(|e| e.render.clone()) else {
                     log.error(format!("{k} : pas de vidéo, programmation reportée"));

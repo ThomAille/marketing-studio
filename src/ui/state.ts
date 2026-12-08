@@ -14,13 +14,13 @@ export type Route =
   | { view: 'drafts' }
   | { view: 'assistant' }
   | { view: 'settings'; section?: SettingsSection }
-  | { view: 'new-project' }
   | { view: 'project'; id: string; page: ProjectPage };
 
 function savedRoute(): Route {
   try {
     const r = JSON.parse(localStorage.getItem('route') ?? '');
-    if (r && typeof r.view === 'string') return r as Route;
+    // L'ancien écran de bienvenue et la page Nouveau projet n'existent plus : on arrive sur Aujourd'hui.
+    if (r && typeof r.view === 'string' && r.view !== 'welcome' && r.view !== 'new-project') return r as Route;
   } catch {
     /* première ouverture */
   }
@@ -44,7 +44,6 @@ export const app = {
   rendering: new Set<string>(),
   running: false,
   liveLog: [] as string[],
-  scanning: new Set<string>(),
   /** Langues en cours de traduction : « jeu@lang ». */
   translating: new Set<string>(),
   editingProduct: null as string | null,

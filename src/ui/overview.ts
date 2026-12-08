@@ -130,7 +130,9 @@ function todoBlock(p: Project) {
 function publication(p: Project): [string, string, string][] {
   const videos = makesVideos(p.formats);
   return [
-    p.validation === 'me'
+    p.validation === 'hand'
+      ? ['Qui publie', 'Tu publies toi-même', 'l’app prépare le texte et les images, tu les colles']
+      : p.validation === 'me'
       ? ['Validation', 'Tu valides chaque post', 'rien ne part sans ton accord']
       : ['Validation', 'Publie seul', p.platforms.includes('tiktok') ? 'sauf les brouillons TikTok, à finir sur le téléphone' : 'à l’heure prévue'],
     ['Formats', p.formats.map(formatLabel).join(' · '), videos ? (p.formats.length > 1 ? 'vidéos montées par l’app, tout se valide dans Contenus' : 'montées par l’app, modèle choisi par pilier') : 'écrits par Claude, validés dans Contenus'],

@@ -33,9 +33,15 @@ pub struct MediaView {
     pub height: Option<u32>,
     /// Nombre de posts de la réserve qui l'utilisent.
     pub used_by: usize,
+    /// L'accroche des posts qui le montrent (cinq au plus).
+    pub used_in: Vec<String>,
     pub end_card: bool,
     /// Clip vidéo : sa copie lisible, sa durée, son son et ses passages.
     pub video: Option<ClipView>,
+    /// Rangement fait à la main : son dossier, ses étiquettes, et si sa description a été corrigée.
+    pub folder: Option<String>,
+    pub tags: Vec<String>,
+    pub edited: bool,
 }
 
 #[derive(Serialize)]
@@ -83,6 +89,8 @@ pub struct ProjectView {
     pub queued: usize,
     pub until: Option<String>,
     pub media: Vec<MediaView>,
+    /// Dossiers de la médiathèque, dans leur ordre.
+    pub folders: Vec<crate::engine::config::LibraryFolder>,
     pub pending_media: usize,
     pub sites: Vec<Site>,
     pub platforms: Vec<String>,
@@ -185,7 +193,11 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
                 width: manifest.get(id).map(|e| e.width),
                 height: manifest.get(id).map(|e| e.height),
                 used_by: all_posts.iter().filter(|p| p.scenes.iter().any(|s| &s.image == id)).count(),
+                used_in: all_posts.iter().filter(|p| p.scenes.iter().any(|s| &s.image == id)).take(5).map(|p| p.hook.clone()).collect(),
                 end_card: Some(id) == game.end_card.icon.as_ref() || Some(id) == game.end_card.backdrop.as_ref(),
+                folder: game.cards.get(id).and_then(|c| c.folder.clone()),
+                tags: game.cards.get(id).map(|c| c.tags.clone()).unwrap_or_default(),
+                edited: game.cards.get(id).is_some_and(|c| c.description.is_some()),
                 video: def.video.as_ref().map(|v| ClipView {
                     src: manifest.get(id).map(|e| ws.assets().join(&e.path).to_string_lossy().into_owned()),
                     duration: v.duration,
@@ -214,6 +226,7 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
             posts_total: posts.len(),
             queued: planned.len(),
             until: planned.last().map(|i| local_date(ctx.tz, i.slot).to_string()),
+            folders: game.folders.clone(),
             pending_media: media::candidates(ws, game).len(),
             media,
             socials: game

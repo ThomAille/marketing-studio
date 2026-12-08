@@ -309,8 +309,8 @@ fn check(form: &ProjectForm) -> Result<()> {
     if let Some(f) = form.formats.iter().find(|f| !FORMATS.contains(&f.as_str())) {
         bail!("Format inconnu : {f}");
     }
-    if !["auto", "me"].contains(&form.validation.as_str()) {
-        bail!("Validation : « auto » ou « me »");
+    if !["auto", "me", "hand"].contains(&form.validation.as_str()) {
+        bail!("Publication : « auto », « me » ou « hand »");
     }
     Ok(())
 }
@@ -369,6 +369,8 @@ pub fn save(ws: &Workspace, form: &ProjectForm) -> Result<String> {
         g["slots"] = json!([{ "days": form.days, "time": form.time.trim() }]);
         g["sites"] = json!(sites);
         g["rules"] = json!(clean(&form.rules));
+        // Ensuite, le ton se règle dans la page Identité (charter.rs) : le formulaire ne le montre pas.
+        g["tone"] = json!(form.tone.trim());
         g["hashtags"]["core"] = json!(core);
         g["hashtags"]["pool"] = json!(pool);
         g["ctaLines"]["instagram"] = json!(form.cta_instagram.trim());
@@ -397,7 +399,6 @@ pub fn save(ws: &Workspace, form: &ProjectForm) -> Result<String> {
     g["chatContext"] = json!(clean(&form.chat_context).iter().map(|p| relative_to(&source, p)).collect::<Vec<_>>());
     g["pitch"] = json!(form.pitch.trim());
     g["audience"] = json!(form.audience.trim());
-    g["tone"] = json!(form.tone.trim());
     g["features"] = json!(clean(&form.features));
     g["subreddits"] = json!(clean(&form.subreddits).into_iter().map(|s| s.trim_start_matches("r/").to_string()).collect::<Vec<_>>());
     g["kind"] = json!(form.kind);
@@ -548,6 +549,11 @@ mod tests {
         assert_eq!(back.source, "");
         assert_eq!(back.formats, form.formats);
         form.formats.clear();
+        assert!(check(&form).is_err());
+        form.formats = vec!["text".into()];
+        form.validation = "hand".into();
+        assert!(check(&form).is_ok(), "je publie moi-même");
+        form.validation = "jamais".into();
         assert!(check(&form).is_err());
         let _ = fs::remove_dir_all(&tmp);
     }

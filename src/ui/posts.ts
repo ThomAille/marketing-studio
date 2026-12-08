@@ -85,7 +85,7 @@ function going(d: Draft, today: string) {
   const at = when(d, today);
   if (d.auto) return `part tout seul ${at}, dès que tu valides`;
   if (d.format === 'story' && d.stickers.length) return `à publier ${at} depuis ton téléphone : Instagram ne pose pas les stickers par son API`;
-  return `à publier ${at} depuis ton téléphone`;
+  return `à publier ${at}, depuis ton Mac ou ton téléphone`;
 }
 
 /** Ligne d'un post dans Aujourd'hui › À valider : aperçu, comment il partira, Valider · Ouvrir · Écarter. */

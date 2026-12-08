@@ -92,15 +92,6 @@ i.failed { background: var(--failed); }
 .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
 
 /* Médiathèque */
-.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
-.media-item { margin: 0; overflow: hidden; display: grid; grid-template-rows: auto 1fr; }
-.media-item.off { opacity: 0.5; }
-.media-thumb { aspect-ratio: 4 / 3; background: var(--bg-sunken); display: grid; place-items: center; overflow: hidden; position: relative; }
-.media-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: center 40%; }
-.media-item figcaption { padding: 8px 10px 10px; display: grid; gap: 6px; font-size: 12px; align-content: start; }
-.media-item figcaption p { line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg-muted); }
-.media-meta { display: flex; justify-content: space-between; gap: 6px; }
-.media-meta .kind { font-weight: 600; }
 .toggle { display: flex; align-items: center; gap: 6px; color: var(--fg-subtle); cursor: pointer; }
 
 /* Réseaux d'un projet */
@@ -290,56 +281,15 @@ input.switch:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; 
 .lang-texts summary h3 { display: inline; margin: 0; }
 .bar-desc.formats { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--fg-muted); }
 
-/* Nouveau projet : quatre étapes à gauche, le plan d'OpenClaudia à droite. */
-.new-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
-.new-steps { display: grid; gap: 14px; min-width: 0; }
-.new-step { padding: 18px 20px; display: grid; gap: 14px; }
-.new-step-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
-.new-step-head h2 { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 600; }
-.new-step-head .muted { font-size: 12px; }
-.new-num { font: 500 11px var(--font-mono); color: var(--fg-subtle); }
-.choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Choix en pastilles (fenêtre Nouveau projet, réglages) et petites étiquettes. */
 .choice-btn { height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-field); background: transparent; color: var(--fg-muted); font-size: 13px; }
 .choice-btn[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .choice-btn.net-choice[aria-pressed='true'] { background: var(--bg-raised); color: var(--fg); border-color: var(--accent-line); font-weight: 500; }
-.src-list { display: grid; gap: 8px; }
-.src-row { border: 1px solid var(--border-default); border-radius: var(--r-lg); padding: 10px 12px; display: grid; gap: 10px; }
-.src-row.on { border-color: var(--border-strong); background: var(--bg-raised); }
-.src-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 10px; text-align: left; background: none; border: none; padding: 0; color: var(--fg); width: 100%; }
-.src-toggle > span:last-child { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
-.src-toggle .muted { font-size: 12px; }
-.src-box { width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--border-strong); display: grid; place-items: center; flex: none; color: var(--accent-ink); }
-.src-row.on .src-box { background: var(--accent); border-color: var(--accent); }
-.src-body { display: grid; gap: 6px; padding-left: 26px; }
-.src-body .small { justify-self: start; }
-.mode-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.mode-card { display: grid; justify-items: start; justify-content: stretch; align-content: start; gap: 4px; text-align: left; padding: 12px 14px; border-radius: var(--r-lg); border: 1px solid var(--border-field); background: transparent; color: var(--fg); }
-.mode-card[aria-checked='true'] { border-color: var(--accent-line); background: var(--bg-raised); }
-.mode-card .muted { font-size: 12px; }
-.mode-title { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; }
-.mode-dot { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--border-strong); flex: none; }
-.mode-card[aria-checked='true'] .mode-dot { border: 4px solid var(--accent); }
-.new-aside { position: sticky; top: calc(var(--topbar-h, 52px) + 16px); padding: 16px 18px; display: grid; gap: 14px; }
-.new-aside-head { display: grid; gap: 4px; }
-.new-aside-head strong { display: flex; align-items: center; gap: 8px; font-size: 14px; }
-.new-aside-head .muted { font-size: 12px; }
-.new-plan { display: grid; gap: 8px; }
-.new-plan.idle { opacity: 0.45; }
-.new-method { display: grid; gap: 3px; padding: 10px 12px; border-radius: var(--r-md); background: var(--bg-canvas); border: 1px solid var(--border-subtle); }
-.new-method.off { opacity: 0.5; }
-.new-method.off .new-method-top span { text-decoration: line-through; }
-.new-method-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
-.new-method-top code { font-size: 10.5px; color: var(--fg-subtle); text-align: right; }
-.new-method .muted { font-size: 12px; }
-.new-facts { display: grid; gap: 10px; border-top: 1px solid var(--border-subtle); padding-top: 12px; font-size: 13px; }
-.new-facts > div { display: grid; gap: 4px; }
 .new-label, .pub-label { font: 500 10.5px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-label); }
 .chip-check { display: inline-flex !important; cursor: pointer; }
 .chip-check input { display: none; }
 .chip-check span { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-field); color: var(--fg-muted); font-size: 12.5px; }
 .chip-check input:checked + span { border-color: var(--accent-line); background: var(--accent-soft); color: var(--fg); }
-.side-note { font-size: 12.5px; line-height: 1.6; color: var(--fg-muted); padding: 0 10px; }
-@media (max-width: 1100px) { .new-grid { grid-template-columns: 1fr; } .new-aside { position: static; } .mode-row { grid-template-columns: 1fr; } }
 
 /* Vue d'ensemble : ce que Claude lit, et comment le projet publie. */
 .hero-cta { justify-self: start; }

@@ -1,5 +1,5 @@
-//! Commandes des modèles d'IA du Mac (Réglages › Modèles IA) et de la musique d'un projet
-//! (Identité › Musique), composée par ACE-Step.
+//! Commandes de l'installation (outils du Mac, moteur vidéo, modèles d'IA : écran de bienvenue et
+//! Réglages › Installation) et de la musique d'un projet (Identité › Musique), composée par ACE-Step.
 
 use serde::Serialize;
 use tauri::State;
@@ -7,6 +7,7 @@ use tauri::State;
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::models::{self, setup, ModelId, Overview};
 use crate::engine::soundtrack::{self, Style, Track};
+use crate::engine::{bins, install};
 
 /// Les modèles, leur fiche, leur installation en cours, la place libre et la mémoire du Mac.
 #[tauri::command]
@@ -69,4 +70,50 @@ pub async fn music_compose(state: State<'_, AppState>, game_id: String) -> CmdRe
 pub fn music_remove(state: State<'_, AppState>, game_id: String, file: String) -> CmdResult<ProjectMusic> {
     soundtrack::remove(&state.ws, &game_id, &file).map_err(err)?;
     Ok(project_music(&state, &game_id))
+}
+
+/// Ce dont l'app a besoin sur ce Mac, pour l'écran de bienvenue et Réglages › Installation.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupStatus {
+    /// App installée depuis le .dmg (sinon : le dépôt, en développement).
+    pub standalone: bool,
+    pub claude: Option<String>,
+    pub node: Option<String>,
+    pub codex: Option<String>,
+    pub engine: install::EngineStatus,
+}
+
+fn setup_of(state: &AppState) -> SetupStatus {
+    let path = |p: Option<std::path::PathBuf>| p.map(|p| p.to_string_lossy().into_owned());
+    SetupStatus {
+        standalone: install::STANDALONE,
+        claude: path(bins::claude()),
+        node: path(bins::node()),
+        codex: path(bins::codex()),
+        engine: install::engine_status(&state.ws),
+    }
+}
+
+#[tauri::command]
+pub fn setup_status(state: State<'_, AppState>) -> SetupStatus {
+    setup_of(&state)
+}
+
+/// (Re)lance l'installation du moteur vidéo, en fond.
+#[tauri::command]
+pub fn setup_install_engine(app: tauri::AppHandle, state: State<'_, AppState>) -> SetupStatus {
+    let ws = state.ws.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut log = crate::commands::logger(&app, &ws);
+        if let Err(e) = install::ensure_video_engine(&ws, &mut log).await {
+            log.error(format!("Moteur vidéo : {e:#}"));
+        }
+    });
+    let mut status = setup_of(&state);
+    if status.engine.state != "ready" && status.node.is_some() {
+        status.engine.state = "installing";
+        status.engine.error = None;
+    }
+    status
 }

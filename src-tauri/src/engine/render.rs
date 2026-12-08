@@ -139,7 +139,7 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
         "hook": post.hook,
         "scenes": scenes,
         "endCard": {
-            "icon": game.end_card.icon.as_deref().map(|id| entry(id).map(|e| e.path.clone())).transpose()?,
+            "icon": game.end_card.icon.as_deref().filter(|_| game.brand.logo_on("video")).map(|id| entry(id).map(|e| e.path.clone())).transpose()?,
             "backdrop": game.end_card.backdrop.as_deref().map(|id| entry(id).map(|e| e.path.clone())).transpose()?,
             "title": game.end_card.title,
             "lines": game.end_card.lines,
