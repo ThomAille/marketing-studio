@@ -181,6 +181,10 @@ async fn daily(ws: &Workspace, log: &mut Logger) -> Result<()> {
                 let Some((game, post)) = ctx.find(&item.unit, &item.post_id) else {
                     continue;
                 };
+                // Projet publié à la main : la vidéo est prête, l'utilisateur la publie lui-même.
+                if game.publishes_by_hand() {
+                    continue;
+                }
                 let k = key(&item.unit, &post.id);
                 let Some(render) = current.posts.get(&k).and_then(|e| e.render.clone()) else {
                     log.error(format!("{k} : pas de vidéo, programmation reportée"));
@@ -291,7 +295,7 @@ fn sync_assets(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> HashMap<String, M
 async fn render_keys(ws: &Workspace, ctx: &Ctx, manifests: &HashMap<String, Manifest>, keys: &[String], log: &mut Logger) -> Result<Vec<String>> {
     let current = state::load(ws)?;
     let mut jobs = Vec::new();
-    // Voix off : VoiceStudio ne répond pas, inutile de le relancer pour chaque vidéo.
+    // Voix off : le modèle de voix a échoué (ou n'est pas installé), inutile de le relancer pour chaque vidéo.
     let mut voice_down = false;
     for k in keys {
         let Some((unit, post_id)) = k.split_once('/') else {
@@ -309,7 +313,7 @@ async fn render_keys(ws: &Workspace, ctx: &Ctx, manifests: &HashMap<String, Mani
                 Ok(n) => log.info(format!("Voix off de {k} : {n} phrase(s) générée(s)")),
                 Err(e) => {
                     voice_down = true;
-                    log.warn(format!("Voix off de {k} : {e:#}. La vidéo part sans voix ; elle sera refaite avec quand VoiceStudio répondra."));
+                    log.warn(format!("Voix off de {k} : {e:#}. La vidéo part sans voix ; elle sera refaite avec quand la voix marchera."));
                 }
             }
         }

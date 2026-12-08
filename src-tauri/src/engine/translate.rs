@@ -66,7 +66,7 @@ fn build_prompt(ws: &Workspace, studio: &Studio, unit: &Game, posts: &[&Post]) -
         .replace("{{LANGUAGE}}", &language_rule(lang))
         .replace("{{PRODUCT}}", &config::product_md(ws, &unit.id).unwrap_or_else(|| "(pas de fiche produit)".into()))
         .replace("{{STRATEGY}}", if strategy.is_empty() { "(pas de positionnement)" } else { &strategy })
-        .replace("{{TONE}}", &unit.tone)
+        .replace("{{TONE}}", &unit.tone_text())
         .replace("{{RULES}}", if rules.is_empty() { "- (aucune règle propre à cette langue)" } else { &rules })
         .replace("{{BRAND_TAGS}}", &unit.hashtags.core.join(" "))
         .replace("{{IMAGES}}", &images)

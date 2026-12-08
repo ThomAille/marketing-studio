@@ -326,7 +326,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         let _ = history::push(ws, project, id, "claude", None, &design, &draft.caption);
     }
     let look = render::look(ws, &game, &draft.channel);
-    let mut files: Vec<PathBuf> = [look.title_font.clone(), look.text_font.clone(), look.logo.clone()].into_iter().flatten().collect();
+    let mut files: Vec<PathBuf> = [look.title_font.clone(), look.text_font.clone(), look.logo.clone(), look.corner.clone()].into_iter().flatten().collect();
     let image = |r: &str| render::image_file(ws, &game, r);
     files.extend(design.slides.iter().filter_map(|s| s.image.as_deref()).filter_map(image));
     let ctx = render::Ctx { look: &look, urls: render::Urls::Asset(asset_base), image: &image, app: true, story: draft.format == "story" };

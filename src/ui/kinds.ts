@@ -112,6 +112,15 @@ export function extraSkills(section: string, p: Pick<Project, 'kind' | 'platform
   return methodPlan(p.kind, p.platforms).find((x) => x.section === section)?.skills.slice(1) ?? [];
 }
 
+/** L'utilisateur publie lui-même ce projet (copier-coller) : l'app n'envoie rien. */
+export const byHand = (p: Pick<Project, 'validation'>) => p.validation === 'hand';
+
+/**
+ * Un projet a besoin du passage automatique : il monte des vidéos, ou des posts partent seuls. Un projet
+ * de posts publiés à la main n'en a pas besoin (rien à préparer la nuit, rien à envoyer).
+ */
+export const needsSchedule = (projects: Project[]) => projects.some((p) => p.active && (makesVideos(p.formats) || !byHand(p)));
+
 /** Le projet a-t-il besoin de l'atelier vidéo, de l'éditeur de posts, ou des deux ? */
 export const makesVideos = (formats: string[]) => !formats.length || formats.includes('video');
 export const makesPosts = (formats: string[]) => formats.some((f) => f !== 'video');

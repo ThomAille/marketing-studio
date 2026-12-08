@@ -15,6 +15,9 @@ import './styles/carousel.css';
 import './styles/create.css';
 import './styles/identity.css';
 import './styles/voice.css';
+import './styles/setup.css';
+import './styles/wizard.css';
+import './styles/library.css';
 import './styles/editor.css';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -37,16 +40,21 @@ import { initClaudeSettings } from './ui/settingsClaude';
 import { initTextPost, renderTextPost, textRouteChanged, textShown } from './ui/textPost';
 import { initEditor } from './ui/editor';
 import { initLanguages, languageDone } from './ui/languages';
+import { initLibrary } from './ui/library';
 import { initMedia, mediaFinished } from './ui/media';
 import { initPlanning, renderPlanning } from './ui/planning';
 import { askPrompt, renderProjectPage } from './ui/projects';
 import { buildPrompt, buildSkill } from './ui/sections';
 import { initSettings, loadSettings, renderSettings } from './ui/settings';
 import { loadTemplates } from './ui/templates';
+import { initModels } from './ui/models';
+import { initSetup, loadInstall } from './ui/setup';
+import { initNewProject, openNewProject } from './ui/newProject';
+import { initMusic, musicRouteChanged } from './ui/music';
 import { initVoice, voiceRouteChanged } from './ui/voice';
 import { renderShell, STRATEGY_PAGES } from './ui/shell';
 import {
-  app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage,
+  app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage, type SettingsSection,
 } from './ui/state';
 
 function renderAll() {
@@ -57,7 +65,7 @@ function renderAll() {
   else if (v === 'settings') renderSettings();
   else if (v === 'project' && app.route.page === 'atelier') renderAtelierPage();
   else if (v === 'project' && app.route.page === 'identity') renderIdentity();
-  else if (v === 'project' || v === 'new-project') renderProjectPage();
+  else if (v === 'project') renderProjectPage();
 }
 
 /** L'Atelier : la page « Créer un contenu », un post texte, un carrousel (ou post image), une vidéo, ou l'accueil. */
@@ -97,6 +105,7 @@ function onRoute() {
   carouselRouteChanged();
   identityRouteChanged();
   voiceRouteChanged();
+  musicRouteChanged();
   if (r.view === 'project') void loadStrategy();
   if (r.view === 'settings') void loadSettings();
   if (r.view === 'assistant') focusChat();
@@ -146,7 +155,7 @@ document.addEventListener('click', async (ev) => {
   }
   const section = t.closest<HTMLElement>('[data-settings-section]');
   if (section) {
-    go({ view: 'settings', section: section.dataset.settingsSection as 'networks' | 'claude' });
+    go({ view: 'settings', section: section.dataset.settingsSection as SettingsSection });
     return;
   }
   const scroll = t.closest<HTMLElement>('[data-scroll]');
@@ -175,21 +184,6 @@ document.addEventListener('click', async (ev) => {
     app.hidden = new Set(app.projects.map((x) => x.id).filter((id) => id !== goto.dataset.gotoPlanning));
     localStorage.setItem('hidden-projects', JSON.stringify([...app.hidden]));
     go({ view: 'planning' });
-    return;
-  }
-  const scan = t.closest<HTMLElement>('[data-scan]');
-  if (scan) {
-    const gameId = scan.dataset.scan!;
-    app.scanning.add(gameId);
-    rerender();
-    try {
-      await api.scanMedia(gameId);
-      toast('Claude regarde les nouveaux visuels : compte une minute par lot de six.');
-    } catch (e) {
-      app.scanning.delete(gameId);
-      toast(String(e), 'error');
-      rerender();
-    }
     return;
   }
   const translate = t.closest<HTMLElement>('[data-translate]');
@@ -264,7 +258,6 @@ document.addEventListener('submit', async (ev) => {
 
 void listen<{ gameId: string; files?: string[] | null; added?: number; remaining?: number; error?: string }>('media-finished', async (ev) => {
   const r = ev.payload;
-  if (!r.files) app.scanning.delete(r.gameId);
   mediaFinished(r);
   if (r.error) toast(r.error, 'error');
   else toast(`${r.added} visuel(s) décrits${r.remaining ? `, ${r.remaining} restant(s) : relance l’analyse` : ''}`);
@@ -284,7 +277,11 @@ void listen<{ gameId: string; lang: string; error?: string }>('language-prepared
   else toast('Claude a écrit les textes de la nouvelle langue : relis-les dans Réglages du projet');
   await refresh();
 });
-window.addEventListener('focus', () => void refresh());
+// Retour dans la fenêtre : les données, et le Mac (une installation faite dans le Terminal se voit sans rien relancer).
+window.addEventListener('focus', () => {
+  void refresh();
+  void loadInstall();
+});
 
 /**
  * Le passage toutes les 15 min (publication, brouillons publiés depuis l'app du réseau) modifie
@@ -303,11 +300,12 @@ initDirect(toast, async () => {
   await refresh();
   if (app.route.view === 'settings') await loadSettings();
 }, rerender);
-initEditor(async (id, isNew) => {
+initEditor(async (id) => {
   await refresh(true);
-  if (!id) go({ view: 'drafts' });
-  else if (isNew) goProject(id, 'overview');
-  else rerender();
+  if (id) return rerender();
+  // Projet retiré : retour à Aujourd'hui, et la fenêtre du premier projet s'il n'en reste aucun.
+  go({ view: 'drafts' });
+  if (!app.projects.length) void openNewProject();
 }, toast);
 initSettings(
   () => ({ health: app.health, projects: app.projects, section: app.route.view === 'settings' ? (app.route.section ?? 'networks') : 'networks' }),
@@ -339,8 +337,13 @@ initClaudeSettings(renderAll, toast);
 initEdMenus();
 initFormatSwitch(() => refresh(), draftList);
 void initMedia(() => refresh());
+initLibrary(() => refresh());
 initIdentity();
 initVoice();
+initMusic();
+initModels();
+initSetup();
+initNewProject(() => refresh(true));
 void loadTemplates().then(rerender);
 void initChat(
   () => {
@@ -351,4 +354,10 @@ void initChat(
   () => renderShell(),
 );
 
-void refresh(true).then(onRoute);
+// L'app s'utilise tout de suite : l'installation se suit dans la barre du haut. Sans projet, la fenêtre
+// « Ton premier projet ».
+void loadInstall();
+void refresh(true).then(() => {
+  onRoute();
+  if (!app.projects.length) void openNewProject();
+});

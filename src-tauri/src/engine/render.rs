@@ -14,6 +14,7 @@ use super::bins;
 use super::config::{Game, Post, Scene, VideoDef, Zone};
 use super::journal::Logger;
 use super::media::video::MAX_SCENE_SECONDS;
+use super::soundtrack;
 use super::state::{self, key, PostState, RenderInfo};
 use super::voice;
 use super::workspace::Workspace;
@@ -46,14 +47,18 @@ fn safe_name(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' { c } else { '-' }).collect()
 }
 
-/// Choisit un morceau de data/music/ (toujours le même pour un post) et le copie dans les assets.
-fn pick_music(ws: &Workspace, post_key: &str) -> Result<Option<String>> {
-    let files = assets::music_files(ws);
+/// Choisit un morceau (toujours le même pour un post) et le copie dans les assets : parmi ceux
+/// composés pour le projet (data/music/<projet>/), sinon parmi ceux déposés dans data/music/.
+fn pick_music(ws: &Workspace, project: &str, post_key: &str) -> Result<Option<String>> {
+    let mut files = soundtrack::files(ws, project);
+    if files.is_empty() {
+        files = assets::music_files(ws);
+    }
     if files.is_empty() {
         return Ok(None);
     }
     let src = &files[(stable_hash(post_key) % files.len() as u64) as usize];
-    let name = safe_name(&src.file_name().unwrap_or_default().to_string_lossy());
+    let name = safe_name(&src.strip_prefix(ws.music()).unwrap_or(src).to_string_lossy());
     let rel = format!("_music/{name}");
     let dest = ws.assets().join(&rel);
     if !dest.exists() {
@@ -134,7 +139,7 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
         "hook": post.hook,
         "scenes": scenes,
         "endCard": {
-            "icon": game.end_card.icon.as_deref().map(|id| entry(id).map(|e| e.path.clone())).transpose()?,
+            "icon": game.end_card.icon.as_deref().filter(|_| game.brand.logo_on("video")).map(|id| entry(id).map(|e| e.path.clone())).transpose()?,
             "backdrop": game.end_card.backdrop.as_deref().map(|id| entry(id).map(|e| e.path.clone())).transpose()?,
             "title": game.end_card.title,
             "lines": game.end_card.lines,
@@ -149,7 +154,7 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
             "titleFont": format!("{unit}/{}", game.brand.title_font),
             "cardStyle": game.brand.card_style.clone().unwrap_or_else(|| "light".into()),
         },
-        "music": pick_music(ws, &post_key)?,
+        "music": pick_music(ws, &game.id, &post_key)?,
     });
     // Seulement s'il est choisi : les vidéos déjà prêtes des autres projets ne changent pas.
     if let Some(shade) = &game.brand.shade {

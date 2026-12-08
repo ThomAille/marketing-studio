@@ -134,6 +134,7 @@ export type MediaItem = {
   endCard: boolean;
   /** Clip vidéo : sa copie lisible (absente tant qu'elle n'est pas prête), sa durée, son son, ses passages. */
   video: { src: string | null; duration: number; audio: boolean; moments: Moment[] } | null;
+  folder: string | null; tags: string[]; edited: boolean; usedIn: string[]; // rangement à la main (library.ts), accroches des posts
 };
 
 /** Un passage d'un clip, en secondes. */
@@ -155,6 +156,7 @@ export type Project = {
   queued: number;
   until: string | null;
   media: MediaItem[];
+  folders: { id: string; name: string; note?: string; cover?: string }[];
   pendingMedia: number;
   sites: Site[];
   platforms: string[];
@@ -165,7 +167,7 @@ export type Project = {
   languages: Language[];
   kind: ProjectKind;
   formats: string[];
-  validation: 'auto' | 'me';
+  validation: 'auto' | 'me' | 'hand';
   objective: string | null;
   related: string[];
   source: string | null;
@@ -257,7 +259,7 @@ export type ProjectForm = {
   autoReplies: boolean;
   kind: ProjectKind;
   formats: string[];
-  validation: 'auto' | 'me';
+  validation: 'auto' | 'me' | 'hand';
   objective: string;
   related: string[];
 };
@@ -421,7 +423,6 @@ export const api = {
   installSchedule: () => invoke<void>('install_schedule'),
   uninstallSchedule: () => invoke<void>('uninstall_schedule'),
   projects: () => invoke<Project[]>('projects'),
-  scanMedia: (gameId: string) => invoke<void>('scan_media', { gameId, files: null }),
   translate: (gameId: string, lang: string) => invoke<void>('translate_locale', { gameId, lang }),
   languageForm: (gameId: string, lang: string) => invoke<LanguageForm>('language_form', { gameId, lang }),
   languageSave: (gameId: string, form: LanguageForm) => invoke<void>('language_save', { gameId, form }),

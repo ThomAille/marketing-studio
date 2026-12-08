@@ -1,4 +1,5 @@
-import type { Direct, Health, Item, Overview, ProfileAccounts } from './api';
+import type { Direct, Health, Item, Overview, ProfileAccounts, Project } from './api';
+import { byHand, makesVideos, needsSchedule } from './kinds';
 import {
   PILLAR_LABEL,
   PLATFORM_LABEL,
@@ -178,20 +179,26 @@ const directCount = (health: Health) =>
  * Réglages (publication, automatisation), la vue d'ensemble des projets (réserve) et la barre latérale
  * (dernier passage, journal).
  */
-export const alertsView = (health: Health, accounts: ProfileAccounts[] | null) => {
+export const alertsView = (health: Health, accounts: ProfileAccounts[] | null, projects: Project[]) => {
   const rows: string[] = [];
+  const active = projects.filter((p) => p.active);
+  // Projets publiés à la main (copier-coller) : aucun compte à connecter pour eux.
+  const publishing = active.filter((p) => !byHand(p));
 
   // Prérequis d'un Mac neuf (app installée depuis le .dmg).
   if (!health.claude && !health.runway.some((r) => r.emptySoon > 0)) {
     rows.push(
       alertRow(
         'error',
-        'Claude Code introuvable : sans lui, rien ne s’écrit (posts, stratégie, assistant). Installe-le et connecte-toi (<code>claude</code> dans le Terminal), puis relance l’app.',
+        'Claude Code introuvable : sans lui, rien ne s’écrit (posts, stratégie, assistant). Installe-le et connecte-toi (<code>claude</code> dans le Terminal).',
+        '<button class="small" data-settings-section="models">Installation</button>',
       ),
     );
   }
   if (!health.node) {
-    rows.push(alertRow('error', 'Node.js introuvable : les vidéos et les carrousels ne peuvent pas se faire. Installe-le depuis nodejs.org (version LTS), puis relance l’app.'));
+    rows.push(
+      alertRow('error', 'Node.js introuvable : les vidéos et les carrousels ne peuvent pas se faire. Installe-le depuis nodejs.org (version LTS).', '<button class="small" data-settings-section="models">Installation</button>'),
+    );
   }
   if (health.videoEngine) {
     rows.push(alertRow('warn', esc(health.videoEngine)));
@@ -199,7 +206,7 @@ export const alertsView = (health: Health, accounts: ProfileAccounts[] | null) =
 
   const uploadPostOk = health.apiKey && accounts !== null && accounts.every((p) => !p.error && p.accounts.some((a) => a.connected));
   const checking = health.apiKey && accounts === null;
-  if (directCount(health) === 0 && !uploadPostOk && !checking) {
+  if (publishing.length && directCount(health) === 0 && !uploadPostOk && !checking) {
     const failing = (accounts ?? []).filter((p) => p.error || !p.accounts.some((a) => a.connected)).map((p) => esc(p.gameName));
     rows.push(
       alertRow(
@@ -212,7 +219,7 @@ export const alertsView = (health: Health, accounts: ProfileAccounts[] | null) =
     );
   }
 
-  if (!health.scheduleProgram) {
+  if (!health.scheduleProgram && needsSchedule(projects)) {
     rows.push(
       alertRow(
         'todo',
@@ -237,7 +244,7 @@ export const alertsView = (health: Health, accounts: ProfileAccounts[] | null) =
     }
   }
 
-  if (health.musicCount === 0) {
+  if (health.musicCount === 0 && active.some((p) => makesVideos(p.formats))) {
     rows.push(
       alertRow('warn', 'Vidéos muettes : dépose 3 à 5 musiques libres de droits (mp3) dans le dossier.', '<button class="small" data-action="music">Ouvrir le dossier</button>'),
     );

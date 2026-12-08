@@ -9,12 +9,12 @@ import { voiceApi } from './voiceApi';
 
 /**
  * La voix off d'une vidéo de l'Atelier : l'interrupteur, la phrase de chaque scène, l'écoute.
- * Les phrases qui manquent sont générées seules (VoiceStudio), une fois par texte, hors réponse de Claude.
+ * Les phrases qui manquent sont générées seules (VoxCPM2, sur ce Mac), une fois par texte, hors réponse de Claude.
  */
 
 const V = {
   busy: false,
-  /** Phrases déjà demandées à VoiceStudio (sans succès ou en cours) : on ne relance pas en boucle. */
+  /** Phrases déjà demandées au modèle de voix (sans succès ou en cours) : on ne relance pas en boucle. */
   tried: new Set<string>(),
   audio: null as HTMLAudioElement | null,
   playing: null as number | null,
@@ -42,7 +42,7 @@ export function voiceBlock(d: Detail) {
   const state = !v.on
     ? `« ${esc(v.name)} »${v.byTemplate ? '' : ' · coupée d’office pour ce modèle'}`
     : V.busy
-      ? 'VoiceStudio génère les phrases…'
+      ? 'La voix dit les phrases…'
       : `« ${esc(v.name)} » · ${ready}/${spoken.length} phrase${spoken.length > 1 ? 's' : ''} prête${ready > 1 ? 's' : ''}${why}`;
   return `<div class="voice-field ${v.on ? 'on' : ''}">
     <label class="toggle voice-title"><input type="checkbox" data-post-field="voice" ${v.on ? 'checked' : ''} /> ${icon('mic', 14)} Voix off</label>

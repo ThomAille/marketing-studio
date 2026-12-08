@@ -54,7 +54,9 @@ Communautés Reddit visées : {subs}.",
         id = game.id,
         kind = kind_text(game.kind()),
         formats = if game.formats.is_empty() { "vidéos 9:16".to_string() } else { game.formats.iter().map(|f| format_text(f)).collect::<Vec<_>>().join(", ") },
-        validation = if game.validated_by_hand() {
+        validation = if game.publishes_by_hand() {
+            "L'utilisateur publie lui-même chaque post, en copiant-collant le texte et en enregistrant les images : l'app n'envoie rien. Écris des posts prêts à coller tels quels."
+        } else if game.validated_by_hand() {
             "L'utilisateur valide chaque post avant publication : rien ne part sans son accord."
         } else {
             "L'app publie seule à l'heure prévue."
@@ -116,7 +118,8 @@ fn codex(ws: &Workspace, studio: &Studio, context: &str) -> String {
                 ws.root.join(&g.assets.source).canonicalize().map(|p| p.display().to_string()).unwrap_or_default()
             };
             format!(
-                "  - {name} : `-C config/games/{id}/generated` ; ses captures sont dans {source} ; couleurs : encre {ink}, accent {accent}, fond {parchment}, or {gold}",
+                "  - {name} : `-C config/games/{id}/generated` ; ses captures sont dans {source} ; couleurs : encre {ink}, accent {accent}, fond {parchment}, or {gold}{style}",
+                style = Some(g.style_text()).filter(|s| !s.is_empty()).map(|s| format!(" ; {s}")).unwrap_or_default(),
                 name = g.name,
                 id = g.id,
                 ink = g.brand.ink,
@@ -163,7 +166,8 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
             let account = g.upload_post_profile.clone().map(|p| format!("compte propre « {p} »")).unwrap_or_else(|| "compte studio".into());
             format!(
                 "- `{id}` : « {name} » ({status}, vidéos en {lang}, {account}) — config/games/{id}/ : product.md (fiche produit, \
-                 à lire avant de répondre sur ce jeu), game.json (règles, captures et zones), media.json (visuels décrits par Claude), \
+                 à lire avant de répondre sur ce jeu), game.json (règles, captures et zones), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
+                 dossier, étiquettes et description corrigée qui prime sur celle de Claude), \
                  posts.json (réserve)",
                 id = g.id,
                 name = g.name,
@@ -291,6 +295,7 @@ fn atelier_rules(ws: &Workspace, context: &str) -> String {
     };
     let file = format!("config/games/{project}/atelier/{id}.json");
     let written = ws.root.join(&file).exists();
+    let charter = crate::engine::identity::charter::brief(ws, project);
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
         format!("config/games/{project}/strategy/content.json (piliers, formats, ton)")
@@ -309,7 +314,7 @@ l'as écrit, garde chaque version et montre à l'utilisateur ce qui bloque encor
 d'autre fichier de vidéo.
 - `id` : {id_rule}
 - Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
-game.json), choisies par leur `description`, utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
+game.json), choisies par leur `description` (celle de `cards` si l'utilisateur l'a corrigée) et leur dossier (`cards`), utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
 des cadrages de l'image. N'invente jamais d'id d'image et n'écris jamais dans media.json. S'il manque un visuel, dis-le : \
 l'utilisateur peut glisser ses fichiers dans l'éditeur (onglet Médiathèque), ou tu peux en faire générer un (Codex). Une image ajoutée ou générée \
 n'entre dans la médiathèque qu'après l'analyse que l'app lance à la fin de ta réponse (description, cadrages, id) : \
@@ -323,7 +328,7 @@ Les retours « [0:04 · scène 2] » se lisent dans la vidéo montée, pas dans 
 affiche) ; l'app ajoute l'écran de fin du projet (2,7 s).
 - {templates}
 - Voix off : {voice}
-- Ce qu'il faut dire et le format : {strategy}.
+- Ce qu'il faut dire et le format : {strategy}.{charter}
 - Les retours de l'utilisateur arrivent ainsi : « [0:04 · scène 2 · en haut à gauche] le texte est trop long ». Le moment, \
 la scène et l'endroit disent où regarder dans la vidéo. Applique chaque retour, puis réponds par une ligne par retour \
 (ce que tu as changé), sans répéter tout le post.

@@ -163,7 +163,7 @@ fn build_prompt(ws: &Workspace, input: &Input) -> Result<String> {
         .replace("{{GAME_NAME}}", &game.name)
         .replace("{{LANGUAGE}}", &language_rule(lang))
         .replace("{{LANGUAGE_NAME}}", language_name(lang))
-        .replace("{{TONE}}", &game.tone)
+        .replace("{{TONE}}", &game.tone_text())
         .replace("{{RULES}}", &game.rules.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n"))
         .replace("{{DO_NOT_SAY}}", if do_not_say.is_empty() { "- (rien de précisé)" } else { &do_not_say })
         .replace("{{PRODUCT}}", &config::product_md(ws, &game.id).unwrap_or_else(|| "(pas de fiche produit)".into()))

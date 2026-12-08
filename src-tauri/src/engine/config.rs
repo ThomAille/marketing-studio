@@ -7,9 +7,11 @@ use std::path::Path;
 
 use super::workspace::Workspace;
 
+mod charter;
 mod images;
 mod paths;
-pub use images::{ImageDef, MediaFile, MediaFolder, Moment, Rect, VideoDef, Zone};
+pub use charter::{ToneRules, VisualStyle, LOGO_PLACES};
+pub use images::{Card, ImageDef, LibraryFolder, MediaFile, MediaFolder, Moment, Rect, VideoDef, Zone};
 pub use paths::{font_path, generated_dir, image_path, imports_dir, GENERATED, IMPORTED, PROJECT_FONT, STUDIO_FONT};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -161,6 +163,14 @@ pub struct Brand {
     /// Absent : le violet nuit d'origine des vidéos.
     #[serde(default)]
     pub shade: Option<String>,
+    /// Signature en bas des diapositives ; absente : le compte du projet sur le réseau.
+    #[serde(default)]
+    pub handle: Option<String>,
+    /// Où va le logo (voir `LOGO_PLACES`) ; absent : dernière diapositive et écran de fin.
+    #[serde(default)]
+    pub logo_on: Option<Vec<String>>,
+    #[serde(default)]
+    pub style: Option<VisualStyle>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -196,6 +206,8 @@ pub struct Game {
     pub features: Vec<String>,
     pub audience: String,
     pub tone: String,
+    #[serde(default)]
+    pub tone_rules: Option<ToneRules>,
     /// Ancien format des liens, converti en `sites` au chargement.
     #[serde(default)]
     pub stores: Option<Stores>,
@@ -234,13 +246,14 @@ pub struct Game {
     /// Ce qu'est le projet (voir `KINDS`) ; absent : un jeu.
     #[serde(default)]
     pub kind: Option<String>,
-    /// Voix off des vidéos (VoiceStudio), dans la langue de cette vue du projet.
+    /// Voix off des vidéos (une voix de l’app, dite par VoxCPM2), dans la langue de cette vue du projet.
     #[serde(default)]
     pub voice: Option<super::voice::VoiceDef>,
     /// Formats que le projet publie (voir `FORMATS`) ; vide : la vidéo seule.
     #[serde(default)]
     pub formats: Vec<String>,
-    /// Qui valide avant publication : « auto » (l'app publie seule, par défaut) ou « me ».
+    /// Qui publie : « auto » (l'app publie seule, par défaut), « me » (l'utilisateur valide, l'app publie)
+    /// ou « hand » (l'utilisateur publie lui-même, en copiant-collant : l'app n'envoie rien).
     #[serde(default)]
     pub validation: Option<String>,
     /// Ce que le projet cherche à obtenir : téléchargements, abonnés, demandes…
@@ -261,6 +274,11 @@ pub struct Game {
     /// Langue principale du projet (celle de posts.json).
     #[serde(skip)]
     pub main_language: String,
+    /// Rangement de la médiathèque (media.json) : ses dossiers et les fiches des visuels.
+    #[serde(skip)]
+    pub folders: Vec<LibraryFolder>,
+    #[serde(skip)]
+    pub cards: BTreeMap<String, Card>,
 }
 
 impl Game {
@@ -274,9 +292,15 @@ impl Game {
         self.formats.is_empty() || self.formats.iter().any(|f| f == "video")
     }
 
-    /// Chaque post attend l'accord de l'utilisateur avant de partir.
+    /// Chaque post attend l'accord de l'utilisateur avant de partir (ou qu'il le publie lui-même).
     pub fn validated_by_hand(&self) -> bool {
-        self.validation.as_deref() == Some("me")
+        matches!(self.validation.as_deref(), Some("me" | "hand"))
+    }
+
+    /// L'utilisateur publie lui-même chaque post, en copiant-collant : l'app ne publie rien pour ce
+    /// projet, même sur un réseau relié (les vidéos se préparent, comme sans compte connecté).
+    pub fn publishes_by_hand(&self) -> bool {
+        self.validation.as_deref() == Some("hand")
     }
 
     /// Identifiant de l'unité (jeu, langue) : `jeu` en langue principale, `jeu@lang` sinon.
@@ -423,8 +447,8 @@ fn load_unit(ws: &Workspace, id: &str, lang: Option<&str>) -> Result<Game> {
     game.main_language = main;
     game.locale = lang.map(String::from);
     let own_slots = lang.is_some_and(|l| raw.pointer(&format!("/locales/{l}/slots")).is_some());
-    let media = load_media(ws, id);
-    for (image_id, def) in media.images {
+    let mut media = load_media(ws, id);
+    for (image_id, def) in std::mem::take(&mut media.images) {
         game.images.entry(image_id).or_insert(def);
     }
     for image_id in &media.excluded {
@@ -432,6 +456,8 @@ fn load_unit(ws: &Workspace, id: &str, lang: Option<&str>) -> Result<Game> {
             def.usable = Some(false);
         }
     }
+    game.cards = media.apply_cards(&mut game.images);
+    game.folders = media.folders;
     // La stratégie de contenu (méthode content-calendar) fixe les piliers et les créneaux vidéo,
     // sauf pour une langue qui a ses propres créneaux.
     if let Some(content) = super::strategy::content_of(&ws.game_dir(id)) {

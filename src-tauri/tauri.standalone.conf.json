@@ -15,6 +15,7 @@
       "../config/defaults": "seed/config/defaults",
       "../config/studio.example.json": "seed/config/studio.example.json",
       "../scripts/render-video.mjs": "seed/scripts/render-video.mjs",
+      "../scripts/models": "seed/scripts/models",
       "../src/video": "seed/src/video",
       "standalone/video-engine.json": "seed/package.json",
       "../.env.example": "seed/env.example"

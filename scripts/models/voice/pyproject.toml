@@ -1,0 +1,10 @@
+# Environnement Python du modèle de voix (VoxCPM2, licence Apache 2.0), installé par l'app avec uv
+# dans son dossier de modèles. Le modèle lui-même vient de Hugging Face (openbmb/VoxCPM2).
+[project]
+name = "marketing-studio-voice"
+version = "1.0.0"
+requires-python = ">=3.10,<3.13"
+dependencies = ["voxcpm==2.0.3"]
+
+[tool.uv]
+package = false

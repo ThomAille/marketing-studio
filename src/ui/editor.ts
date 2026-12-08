@@ -4,28 +4,24 @@ import { api, type ProjectForm } from './api';
 import { esc, languageLabel } from './format';
 import { icon } from './icons';
 import { FORMATS, KINDS, hasRelease } from './kinds';
-import { collectNewSite, newProjectClick, newProjectInput, newProjectPage, newProjectReady, resetNewProject } from './newProject';
 import { app, rerender } from './state';
-
-export type EditorPage = 'new' | 'settings';
 
 const STATUSES = [{ id: 'sorti', label: 'Sorti' }, { id: 'beta', label: 'Beta' }, { id: 'dev', label: 'En développement' }];
 let form: ProjectForm | null = null;
 let formFor: string | null = null;
 let confirmDelete = false;
 let notify: (msg: string, kind?: 'info' | 'error') => void = () => {};
-let onSaved: (id: string, isNew: boolean) => void = () => {};
+/** Après un enregistrement (id du projet) ou un retrait (id vide). */
+let onSaved: (id: string) => void = () => {};
 
 const opt = (value: string, label: string, current: string | null | undefined) =>
   `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`;
 
-/** Charge le formulaire du projet (ou d'un nouveau projet) s'il ne l'est pas déjà. */
-export async function ensureForm(id: string | null) {
-  const key = id ?? '__new__';
-  if (formFor === key && form) return;
+/** Charge le formulaire du projet s'il ne l'est pas déjà. */
+export async function ensureForm(id: string) {
+  if (formFor === id && form) return;
   form = await api.projectForm(id);
-  formFor = key;
-  if (!id) resetNewProject();
+  formFor = id;
   confirmDelete = false;
   rerender();
 }
@@ -53,8 +49,9 @@ function settingsPage(f: ProjectForm) {
     </section>
     <section class="card fieldset"><h3>Publication</h3>
       <div class="choice">
+        <label class="check"><input type="radio" name="validation" value="hand" ${f.validation === 'hand' ? 'checked' : ''} /> Je publie moi-même : l’app prépare le texte et les images, je copie-colle (rien n’est envoyé)</label>
+        <label class="check"><input type="radio" name="validation" value="me" ${f.validation === 'me' ? 'checked' : ''} /> Je valide chaque post, puis l’app le publie</label>
         <label class="check"><input type="radio" name="validation" value="auto" ${f.validation === 'auto' ? 'checked' : ''} /> L’app publie seule, à l’heure prévue</label>
-        <label class="check"><input type="radio" name="validation" value="me" ${f.validation === 'me' ? 'checked' : ''} /> Je valide chaque post : rien ne part sans mon accord</label>
       </div>
       <label>Formats</label>
       <div class="chips">${FORMATS.map((x) => `<label class="chip-check"><input type="checkbox" data-f-set="formats" value="${x.id}" ${f.formats.includes(x.id) ? 'checked' : ''} /><span>${esc(x.label)}</span></label>`).join('')}</div>
@@ -90,12 +87,10 @@ function settingsPage(f: ProjectForm) {
     </section>`;
 }
 
-export function editorPage(page: EditorPage, id: string | null): string {
-  if (!form || formFor !== (id ?? '__new__')) return '<p class="muted">Chargement…</p>';
-  const f = form;
-  if (page === 'new') return newProjectPage(f, app.projects);
-  // Dans la page Réglages du projet, sous les langues.
-  return `<form class="form" data-editor-form="settings">${settingsPage(f)}
+/** Dans la page Réglages du projet, sous les langues. */
+export function editorPage(id: string): string {
+  if (!form || formFor !== id) return '<p class="muted">Chargement…</p>';
+  return `<form class="form" data-editor-form="settings">${settingsPage(form)}
     <div class="form-actions"><button class="primary" type="submit">Enregistrer le projet</button></div></form>`;
 }
 
@@ -119,8 +114,7 @@ function collect(root: HTMLElement) {
     f[key] = key === 'days' ? values.map(Number) : values;
   }
   const validation = root.querySelector<HTMLInputElement>('input[name="validation"]:checked');
-  if (validation) form!.validation = validation.value as 'auto' | 'me';
-  collectNewSite(root, form!);
+  if (validation) form!.validation = validation.value as 'auto' | 'me' | 'hand';
   const account = root.querySelector<HTMLInputElement>('input[name="account"]:checked');
   if (account) form!.ownAccount = account.value === 'own';
   const socials = [...root.querySelectorAll<HTMLInputElement>('[data-social]')];
@@ -134,13 +128,9 @@ function collect(root: HTMLElement) {
   }
 }
 
-async function save(root: HTMLElement, page: EditorPage) {
+async function save(root: HTMLElement) {
   collect(root);
   const f = form!;
-  if (page === 'new' && !newProjectReady()) {
-    notify('Dis d’abord ce que c’est : un jeu, un logiciel, toi…', 'error');
-    return;
-  }
   const discord = root.querySelector<HTMLInputElement>('[data-secret="discord"]')?.value.trim() ?? '';
   const passwords = [...root.querySelectorAll<HTMLElement>('.site-row')].map((row) => row.querySelector<HTMLInputElement>('[data-field="password"]')?.value.trim() ?? '');
   try {
@@ -148,9 +138,9 @@ async function save(root: HTMLElement, page: EditorPage) {
     if (discord) await api.projectSecret(id, null, discord);
     const saved = await api.projectForm(id);
     for (const [i, pw] of passwords.entries()) if (pw && saved.sites[i]) await api.projectSecret(id, saved.sites[i].id, pw);
-    notify(page === 'new' ? `Projet « ${f.name} » créé` : 'Enregistré');
+    notify('Enregistré');
     formFor = null;
-    onSaved(id, page === 'new');
+    onSaved(id);
   } catch (e) {
     notify(String(e), 'error');
   }
@@ -165,7 +155,7 @@ export function initEditor(saved: typeof onSaved, toast: typeof notify) {
     const root = ev.target as HTMLFormElement;
     if (!root.dataset.editorForm || !form) return;
     ev.preventDefault();
-    void save(root, root.dataset.editorForm as EditorPage);
+    void save(root);
   });
   document.addEventListener('change', (ev) => {
     const t = ev.target as HTMLElement;
@@ -176,20 +166,11 @@ export function initEditor(saved: typeof onSaved, toast: typeof notify) {
       rerender();
     }
   });
-  document.addEventListener('input', (ev) => {
-    const t = ev.target as HTMLElement;
-    if (rootOf(t)?.dataset.editorForm === 'new') newProjectInput(t);
-  });
   document.addEventListener('click', async (ev) => {
     const t = ev.target as HTMLElement;
     const root = rootOf(t);
     if (!root || !form) return;
     const f = form;
-    if (root.dataset.editorForm === 'new' && t.closest('[data-new-kind], [data-new-net], [data-new-format], [data-new-source], [data-new-validation]')) {
-      collect(root);
-      if (newProjectClick(t, f)) rerender();
-      return;
-    }
     if (t.closest('[data-add-site]')) {
       collect(root);
       f.sites.push({ id: '', label: '', url: '', kind: 'site' });
@@ -222,7 +203,7 @@ export function initEditor(saved: typeof onSaved, toast: typeof notify) {
         await api.projectDelete(f.id);
         notify(`« ${f.name} » retiré de l’app (configuration dans data/trash)`);
         formFor = null;
-        onSaved('', false);
+        onSaved('');
       } catch (e) {
         notify(String(e), 'error');
       }

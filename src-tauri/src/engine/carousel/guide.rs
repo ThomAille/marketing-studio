@@ -80,6 +80,7 @@ pub fn rules(ws: &Workspace, project: &str, id: &str) -> String {
     };
     let (w, h) = model::size(&ratio);
     let network = super::super::publish::label(&channel);
+    let charter = crate::engine::identity::charter::brief(ws, project);
     let (what, body) = match kind.as_str() {
         "image" => (
             format!("POST IMAGE — tu prépares un seul post image, `{id}`, pour {network}, avec l'utilisateur qui le regarde dans l'Atelier pendant \
@@ -133,7 +134,7 @@ papier, vive, accent, blanc). Garde-les tels quels. N'en écris que si l'utilisa
 pour remettre un bloc dans sa mise en page, retire son entrée.
 {plan}
 {caption}
-- Ce qu'il faut dire : {strategy}. Les couleurs et les polices viennent de l'identité visuelle du projet : l'app les applique.
+- Ce qu'il faut dire : {strategy}. Les couleurs, les polices, le logo et la signature viennent de l'identité du projet : l'app les applique.{charter}
 - Pour créer ou changer la maquette, écris ces fichiers (Write pour la première maquette, Edit ensuite). L'app recharge l'aperçu dès que tu as \
 écrit, garde chaque version et remet la précédente si la maquette ne se lit pas.
 - Les retours de l'utilisateur arrivent ainsi : « [diapo 3 · titre] trop long » ou « [diapo 2 · en haut à droite] … ». Applique chaque retour, \

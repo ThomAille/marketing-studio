@@ -33,7 +33,7 @@ export function fitFrame() {
 }
 
 /** La feuille de style des diapositives (polices et couleurs du projet), une fois dans la page. */
-function ensureCss(css: string) {
+export function ensureCss(css: string) {
   let tag = document.getElementById('cs-css') as HTMLStyleElement | null;
   if (!tag) {
     tag = document.createElement('style');

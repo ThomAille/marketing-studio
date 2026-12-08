@@ -45,7 +45,7 @@ pub fn list(ws: &Workspace, project: &str) -> Result<Vec<LangVoice>> {
 /// Choisit (ou retire, avec None) la voix d'une langue du projet.
 pub fn save(ws: &Workspace, project: &str, lang: &str, voice: Option<&VoiceDef>) -> Result<()> {
     if voice.is_some_and(|v| !v.usable()) {
-        bail!("Voix incomplète : une voix enregistrée ou une voix d'un moteur, pas les deux");
+        bail!("Voix incomplète : choisis une voix créée dans l’app");
     }
     let (before, mut raw) = read(ws, project)?;
     let main = raw["language"].as_str().unwrap_or("fr").to_string();
@@ -86,13 +86,13 @@ mod tests {
         let ws = Workspace { root: root.clone() };
         fs::create_dir_all(ws.game_dir("p")).unwrap();
         fs::write(ws.game_dir("p").join("game.json"), r#"{"language":"fr","locales":{"en":{"name":"P"}}}"#).unwrap();
-        let fr = VoiceDef { preset: Some("ff_siwis".into()), engine: Some("mlx-audio".into()), name: "Siwis".into(), ..Default::default() };
+        let fr = VoiceDef { id: "a1b2c3d4e5f6".into(), name: "Conteuse".into() };
         // Le fichier de test n'est pas un projet complet : l'enregistrement est refusé et game.json reste tel quel.
         assert!(save(&ws, "p", "fr", Some(&fr)).is_err());
         assert!(list(&ws, "p").unwrap()[0].voice.is_none());
         assert!(save(&ws, "p", "de", Some(&fr)).is_err());
-        let both = VoiceDef { profile: Some("a".into()), ..fr.clone() };
-        assert!(save(&ws, "p", "fr", Some(&both)).unwrap_err().to_string().contains("incomplète"));
+        let old = VoiceDef { id: String::new(), ..fr.clone() };
+        assert!(save(&ws, "p", "fr", Some(&old)).unwrap_err().to_string().contains("incomplète"));
         let listed = list(&ws, "p").unwrap();
         assert_eq!(listed.iter().map(|l| (l.lang.as_str(), l.main)).collect::<Vec<_>>(), [("fr", true), ("en", false)]);
         let _ = fs::remove_dir_all(root);
@@ -100,10 +100,10 @@ mod tests {
 
     #[test]
     fn a_language_without_its_own_voice_has_none() {
-        let raw = serde_json::json!({ "language": "fr", "voice": { "preset": "ff_siwis", "engine": "mlx-audio", "name": "Siwis" },
-            "locales": { "en": {}, "es": { "voice": { "profile": "abc", "name": "Mía" } } } });
+        let raw = serde_json::json!({ "language": "fr", "voice": { "id": "a1b2c3d4e5f6", "name": "Conteuse" },
+            "locales": { "en": {}, "es": { "voice": { "id": "abc123abc123", "name": "Mía" } } } });
         assert!(crate::engine::locale::merge(&raw, None).unwrap()["voice"].is_object());
         assert!(crate::engine::locale::merge(&raw, Some("en")).unwrap().get("voice").is_none());
-        assert_eq!(crate::engine::locale::merge(&raw, Some("es")).unwrap()["voice"]["profile"], "abc");
+        assert_eq!(crate::engine::locale::merge(&raw, Some("es")).unwrap()["voice"]["id"], "abc123abc123");
     }
 }

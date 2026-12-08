@@ -25,7 +25,8 @@ fn secs(x: f64) -> String {
     format!("{x:.1}").replace('.', ",")
 }
 
-pub fn prompt(game: &Game, rules: &str, clips: &[Sampled]) -> String {
+/// `hints` : le rangement fait par l'utilisateur (media::library::hints), placé après la liste.
+pub fn prompt(game: &Game, rules: &str, clips: &[Sampled], hints: &str) -> String {
     let list = clips
         .iter()
         .map(|s| {
@@ -51,7 +52,7 @@ Règles de publication du projet :
 {rules}
 
 Clips (chemin, dimensions, durée, puis l'instant de chaque image) :
-{list}
+{list}{hints}
 
 Pour chaque clip, un objet JSON :
 - `file` : le chemin exact du clip donné avant les dimensions, recopié tel quel (avec le `@` initial s'il y en a un) ;

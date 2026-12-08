@@ -47,6 +47,16 @@ pub(super) fn skills_instruction(skills: &[String]) -> String {
     )
 }
 
+/// Les dossiers de la médiathèque et leur note, avant la liste des visuels (vide sans dossier).
+pub fn folders_note(game: &Game) -> String {
+    if game.folders.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<String> =
+        game.folders.iter().map(|f| if f.note.is_empty() { format!("- « {} »", f.name) } else { format!("- « {} » : {}", f.name, f.note) }).collect();
+    format!("Dossiers de la médiathèque (rangés par l'utilisateur ; un post sur l'un d'eux prend ses visuels) :\n{}\n\n", lines.join("\n"))
+}
+
 fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], count: usize) -> Result<String> {
     let template = fs::read_to_string(ws.config().join("prompts/generate-posts.md")).context("Lecture de config/prompts/generate-posts.md")?;
     let images = game
@@ -56,7 +66,8 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         .map(|(id, d)| {
             let zones: Vec<&str> = d.zones.keys().map(String::as_str).collect();
             let kind = d.kind.as_deref().map(|k| format!(" [{k}]")).unwrap_or_default();
-            let line = format!("- `{id}`{kind} — zones : {} — {}", zones.join(", "), d.description);
+            let place = super::media::library::label(&game.folders, game.cards.get(id));
+            let line = format!("- `{id}`{kind}{place} — zones : {} — {}", zones.join(", "), d.description);
             match &d.video {
                 Some(v) => format!("{line}\n  {}", super::media::clip_summary(v)),
                 None => line,
@@ -64,6 +75,7 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         })
         .collect::<Vec<_>>()
         .join("\n");
+    let images = folders_note(game) + &images;
     let recent =
         posts.iter().rev().take(30).map(|p| format!("- [{}] {} — {}", p.pillar, p.hook.replace('*', ""), p.youtube_title)).collect::<Vec<_>>().join("\n");
     let example = posts
@@ -119,7 +131,7 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
         .replace("{{PITCH}}", &game.pitch)
         .replace("{{FEATURES}}", &features)
         .replace("{{AUDIENCE}}", &game.audience)
-        .replace("{{TONE}}", &game.tone)
+        .replace("{{TONE}}", &game.tone_text())
         .replace("{{IMAGES}}", &images)
         .replace("{{RECENT}}", &recent)
         .replace("{{EXAMPLE}}", &example)

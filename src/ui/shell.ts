@@ -2,11 +2,14 @@ import type { Project } from './api';
 import { chatSidebar } from './chat';
 import { dateShort, esc, languagesLine } from './format';
 import { icon, type IconName } from './icons';
-import { app, currentProject, type ProjectPage } from './state';
+import { app, currentProject, type ProjectPage, type SettingsSection } from './state';
 import { draftList, draftsSidebar, pendingCount } from './drafts';
 import { nextPublication } from './week';
-import { hasRelease, makesVideos, statusLabel } from './kinds';
+import { hasRelease, makesVideos, needsSchedule, statusLabel } from './kinds';
 import { postStep } from './lexicon';
+import { installPill } from './setup';
+import { ALL, NONE, folderName, openFolder } from './library';
+import { librarySubnav } from './libraryView';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -37,7 +40,7 @@ function rail() {
     ${railBtn('assistant', 'sparkles', 'Claude')}
     <div class="rail-sep"></div>
     <div class="rail-projects">${pastilles}</div>
-    <button class="rail-btn rail-add ${route.view === 'new-project' ? 'active' : ''}" data-go="new-project" title="Nouveau projet" aria-label="Nouveau projet">${icon('plus', 18)}</button>
+    <button class="rail-btn rail-add" data-new-project title="Nouveau projet" aria-label="Nouveau projet">${icon('plus', 18)}</button>
     <div class="rail-spacer"></div>
     ${app.running ? `<span class="rail-btn rail-running" title="Passage en cours">${icon('refresh', 18)}</span>` : ''}
     ${railBtn('settings', 'settings', 'Réglages')}`;
@@ -68,10 +71,10 @@ export const strategyPage = (p: Project) => {
   return (strategyTabs(p).find((t) => t.page === last) ?? STRATEGY_TABS[0]).page;
 };
 
-/** Les onglets de l'Identité : Visuel, et Voix pour un projet qui fait des vidéos. */
-export const identityTabs = (p: Project, on: 'identity' | 'voice') =>
+/** Les onglets de l'Identité : Visuel, et Voix off et Musique pour un projet qui fait des vidéos. */
+export const identityTabs = (p: Project, on: 'identity' | 'voice' | 'music') =>
   makesVideos(p.formats)
-    ? `<nav class="tabs" aria-label="Identité">${([['identity', 'palette', 'Visuel'], ['voice', 'mic', 'Voix off']] as const)
+    ? `<nav class="tabs" aria-label="Identité">${([['identity', 'palette', 'Visuel'], ['voice', 'mic', 'Voix off'], ['music', 'music', 'Musique']] as const)
         .map(([page, ic, label]) => `<button class="tab ${on === page ? 'on' : ''}" data-page="${page}">${icon(ic, 13)} ${label}</button>`)
         .join('')}</nav>`
     : '';
@@ -87,8 +90,8 @@ export const PROJECT_MENU: { page: ProjectPage | 'strategy'; icon: IconName; lab
   { page: 'settings', icon: 'sliders', label: 'Réglages du projet' },
 ];
 
-/** L'entrée du menu qui correspond à une page (les onglets de la Stratégie, la Voix dans l'Identité). */
-export const menuOf = (page: ProjectPage) => (STRATEGY_PAGES.has(page) ? 'strategy' : page === 'voice' ? 'identity' : page);
+/** L'entrée du menu qui correspond à une page (les onglets de la Stratégie, la Voix et la Musique dans l'Identité). */
+export const menuOf = (page: ProjectPage) => (STRATEGY_PAGES.has(page) ? 'strategy' : page === 'voice' || page === 'music' ? 'identity' : page);
 
 function projectSidebar(p: Project, page: ProjectPage) {
   const usable = p.media.filter((m) => m.usable).length;
@@ -111,7 +114,8 @@ function projectSidebar(p: Project, page: ProjectPage) {
         <span>${esc(statusLabel(p))} · ${esc(languagesLine(p))}${p.active ? '' : ' · en pause'}</span></span>
     </div>
     <div class="side-group">${PROJECT_MENU.map((it) =>
-      item(`data-page="${it.page === 'strategy' ? strategyPage(p) : it.page}"`, it.icon, it.label, here === it.page, trailing(it)),
+      item(`data-page="${it.page === 'strategy' ? strategyPage(p) : it.page}"`, it.icon, it.label, here === it.page, trailing(it))
+      + (it.page === 'media' && page === 'media' ? librarySubnav(p) : ''),
     ).join('')}</div>
     <div class="side-foot">
       <button class="small" data-build-next>${icon('sparkles', 14)} Demander à Claude</button>
@@ -146,6 +150,8 @@ function autoPill() {
   const h = app.health;
   if (!h) return '';
   const on = !!h.scheduleProgram;
+  // Rien qui tourne tout seul dans ces projets (posts publiés à la main) : pas de pastille.
+  if (!on && !needsSchedule(app.projects)) return '';
   const next = nextPublication(app.overview);
   const last = h.lastRun;
   const state = app.running
@@ -168,16 +174,17 @@ function autoPill() {
     </div></details>`;
 }
 
-const SETTINGS_MENU: { id: 'networks' | 'claude' | 'comments' | 'auto'; icon: IconName; label: string }[] = [
+const SETTINGS_MENU: { id: SettingsSection; icon: IconName; label: string }[] = [
   { id: 'networks', icon: 'share', label: 'Réseaux et comptes' },
   { id: 'claude', icon: 'sparkles', label: 'Claude' },
   { id: 'comments', icon: 'message', label: 'Commentaires' },
   { id: 'auto', icon: 'clock', label: 'Automatisation' },
+  { id: 'models', icon: 'download', label: 'Installation' },
 ];
 
 function settingsSidebar(section: string) {
   return `
-    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les comptes où l’app publie, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul.</p></div>
+    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les comptes où l’app publie, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul, ce qui est installé (outils, moteur vidéo, modèles d’IA).</p></div>
     <div class="side-group">
       ${SETTINGS_MENU.map((m) => item(`data-settings-section="${m.id}"`, m.icon, m.label, section === m.id)).join('')}
     </div>`;
@@ -191,20 +198,29 @@ function topbar() {
   const p = currentProject();
   const label = (page: ProjectPage) => PROJECT_MENU.find((it) => it.page === menuOf(page))?.label ?? '';
   const crumb: [string, string] =
-    r.view === 'project' && p ? [p.name, label(r.page)]
+    r.view === 'project' && p && r.page === 'media' && openFolder(p) !== ALL
+      ? [`${p.name} / Médiathèque`, openFolder(p) === NONE ? 'Sans dossier' : (folderName(p, openFolder(p)) ?? '')]
+    : r.view === 'project' && p ? [p.name, label(r.page)]
     : r.view === 'planning' ? ['', `Planning · aujourd’hui, ${LONG_DATE.format(app.overview ? new Date(app.overview.now) : new Date())}`]
     : r.view === 'drafts' ? ['', 'Aujourd’hui']
     : r.view === 'assistant' ? ['', 'Claude']
     : r.view === 'settings' ? ['Réglages', SETTINGS_MENU.find((m) => m.id === (r.section ?? 'networks'))?.label ?? '']
-    : ['', 'Nouveau projet'];
-  return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div>${autoPill()}`;
+    : ['', ''];
+  return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div><span id="inst-slot">${installPill()}</span>${autoPill()}`;
 }
+
+let shellRoute = '';
 
 export function renderShell() {
   const route = app.route;
   document.body.dataset.view = route.view === 'project' && (route.page === 'atelier' || route.page === 'identity') ? route.page : route.view;
   $('#rail').innerHTML = rail();
+  // Le détail de l'installation reste ouvert quand la barre se redessine, pas quand on change de page.
+  const here = JSON.stringify(route);
+  const instOpen = !!document.querySelector('#inst-slot details[open]') && here === shellRoute;
+  shellRoute = here;
   $('#topbar').innerHTML = topbar();
+  if (instOpen) document.querySelector('#inst-slot details')?.setAttribute('open', '');
   const r = app.route;
   const p = currentProject();
   $('#sidebar').innerHTML =
@@ -212,9 +228,5 @@ export function renderShell() {
     : r.view === 'planning' ? planningSidebar()
     : r.view === 'drafts' ? draftsSidebar()
     : r.view === 'assistant' ? chatSidebar()
-    : r.view === 'settings' ? settingsSidebar(r.section ?? 'networks')
-    : `<div class="side-head"><h2>${icon('plus', 16)} Nouveau projet</h2><p>Un jeu, un logiciel, toi, une activité ou une page. Claude propose la stratégie d’après ce que c’est et où ça se passe.</p></div>
-      <div class="side-group"><div class="side-label">Ensuite</div>
-        <p class="side-note">1. Connecter les comptes dans Réglages › Réseaux et comptes.<br>2. Construire le positionnement avec Claude.<br>3. La stratégie de contenu fixe le rythme et les formats.</p>
-      </div>`;
+    : settingsSidebar(r.view === 'settings' ? r.section ?? 'networks' : 'networks');
 }

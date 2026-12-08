@@ -11,7 +11,7 @@ export const KIND_LABEL: Record<string, string> = {
   capture: 'Capture', photo: 'Photo', illustration: 'Illustration', maquette: 'Maquette', asset: 'Élément graphique', marketing: 'Visuel marketing',
 };
 
-const ZONE_COLORS = ['#f5c542', '#4cc9f0', '#f72585', '#80ed99'];
+export const ZONE_COLORS = ['#f5c542', '#4cc9f0', '#f72585', '#80ed99'];
 
 /** La partie de l'image que montre la vidéo verticale pour ce cadrage (même calcul que ShortVideo). */
 export function zoneRect(z: ZoneDef, w: number, h: number) {

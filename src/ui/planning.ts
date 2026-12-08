@@ -84,7 +84,7 @@ export function handSection() {
 }
 
 /** Ce qui empêche de publier (comptes, passage automatique, autre version de l'app) : affiché dans Aujourd'hui. */
-export const alertsSection = () => (app.health ? alertsView(app.health, app.accounts) : '');
+export const alertsSection = () => (app.health ? alertsView(app.health, app.accounts, app.projects) : '');
 
 export function renderDrawer() {
   const drawer = $('#drawer');

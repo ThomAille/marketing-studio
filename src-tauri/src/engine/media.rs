@@ -4,6 +4,7 @@
 mod clips;
 pub mod download;
 mod import;
+pub mod library;
 pub use clips::{remove_moment, set_moment};
 pub mod video;
 pub use import::{import, Imported, Skipped};
@@ -208,7 +209,7 @@ fn rules_of(game: &Game) -> String {
     }
 }
 
-fn prompt(game: &Game, batch: &[&Candidate]) -> String {
+fn prompt(game: &Game, batch: &[&Candidate], hints: &str) -> String {
     let files = batch.iter().map(|c| format!("- {} ({}×{}) → {}", c.file, c.width, c.height, c.abs.display())).collect::<Vec<_>>().join("\n");
     format!(
         "Tu prépares la médiathèque marketing du projet « {name} » (jeu, app, produit, service ou personne : la fiche \
@@ -219,7 +220,7 @@ Règles de publication du projet :
 {rules}
 
 Images :
-{files}
+{files}{hints}
 
 Pour chaque image, un objet JSON :
 - `file` : le chemin exact donné avant les dimensions, recopié tel quel (avec le `@` initial s'il y en a un) ;
@@ -289,6 +290,7 @@ fn record(media: &mut MediaFile, ids: &mut HashSet<String>, batch: &[&Candidate]
         moments: clips::parse_moments(item.moments, p.duration),
     });
     ids.insert(id.clone());
+    library::adopt(media, &c.file, &id);
     let def = ImageDef {
         file: c.file.clone(),
         description: item.description.trim().to_string(),
@@ -323,9 +325,12 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&
         let mut dirs: Vec<String> = batch.iter().filter_map(|c| c.abs.parent().map(|d| format!("Read(/{}/**)", d.display()))).collect();
         dirs.sort();
         dirs.dedup();
-        let Some(scanned) = ask(studio, &prompt(&game, batch), &dirs, log).await else {
+        let hints = library::hints(&media, batch.iter().map(|c| c.file.as_str()));
+        let Some(scanned) = ask(studio, &prompt(&game, batch, &hints), &dirs, log).await else {
             continue;
         };
+        // Pendant que Claude regardait, l'utilisateur a pu ranger ou corriger des visuels : on repart du fichier.
+        media = config::load_media(ws, game_id);
         for item in scanned {
             added += usize::from(record(&mut media, &mut ids, batch, item, log));
         }
@@ -346,13 +351,15 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&
         let answer = if sampled.is_empty() {
             None
         } else {
-            ask(studio, &clips::prompt(&game, &rules_of(&game), &sampled), &[format!("Read(/{}/**)", dir.display())], log).await
+            let hints = library::hints(&media, sampled.iter().map(|s| s.clip.file.as_str()));
+            ask(studio, &clips::prompt(&game, &rules_of(&game), &sampled, &hints), &[format!("Read(/{}/**)", dir.display())], log).await
         };
         let _ = fs::remove_dir_all(&dir);
         let Some(scanned) = answer else {
             continue;
         };
         let shown: Vec<&Candidate> = sampled.iter().map(|s| s.clip).collect();
+        media = config::load_media(ws, game_id);
         for item in scanned {
             added += usize::from(record(&mut media, &mut ids, &shown, item, log));
         }

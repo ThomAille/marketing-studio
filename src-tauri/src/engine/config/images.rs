@@ -84,11 +84,69 @@ pub struct MediaFolder {
     pub path: String,
 }
 
-/// config/games/<jeu>/media.json : visuels décrits par Claude et exclusions.
+/// config/games/<jeu>/media.json : visuels décrits par Claude, exclusions, et le rangement fait à la
+/// main (dossiers, fiches).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct MediaFile {
     #[serde(default)]
     pub images: BTreeMap<String, ImageDef>,
     #[serde(default)]
     pub excluded: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<LibraryFolder>,
+    /// Fiche de chaque visuel rangé ou annoté : clé = son id, ou son fichier s'il attend l'analyse.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cards: BTreeMap<String, Card>,
+}
+
+/// Un dossier de la médiathèque (un livre, une gamme, une saison…) ; sa note dit à Claude de quoi
+/// parlent ses visuels.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct LibraryFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// Le visuel choisi comme couverture (id, ou fichier en attente) ; sinon l'app en prend un.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+}
+
+/// Ce que l'utilisateur pose à la main sur un visuel : son dossier, ses étiquettes, sa description.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+pub struct Card {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    /// Remplace celle de Claude.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+impl Card {
+    pub fn is_empty(&self) -> bool {
+        self.folder.is_none() && self.tags.is_empty() && self.description.is_none()
+    }
+}
+
+impl MediaFile {
+    pub fn folder(&self, id: &str) -> Option<&LibraryFolder> {
+        self.folders.iter().find(|f| f.id == id)
+    }
+
+    /// Les fiches des visuels connus, prêtes pour le projet : dossiers qui existent encore, et
+    /// description corrigée posée sur le visuel.
+    pub fn apply_cards(&self, images: &mut BTreeMap<String, ImageDef>) -> BTreeMap<String, Card> {
+        let mut out = BTreeMap::new();
+        for (key, card) in &self.cards {
+            let mut card = card.clone();
+            card.folder = card.folder.filter(|f| self.folder(f).is_some());
+            if let (Some(def), Some(d)) = (images.get_mut(key), &card.description) {
+                def.description = d.clone();
+            }
+            out.insert(key.clone(), card);
+        }
+        out
+    }
 }

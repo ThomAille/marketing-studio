@@ -28,7 +28,7 @@ use super::workspace::Workspace;
 pub const STANDALONE: bool = cfg!(feature = "standalone");
 
 /// Fichiers livrés par l'app et remplacés à chaque lancement, relatifs au dossier de travail.
-pub const APP_FILES: &[&str] = &["config/prompts", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "src/video", "package.json"];
+pub const APP_FILES: &[&str] = &["config/prompts", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "scripts/models", "src/video", "package.json"];
 /// Modèle du .env, livré sans point pour ne pas être un fichier caché dans l'app.
 pub const ENV_EXAMPLE: &str = "env.example";
 
@@ -99,6 +99,43 @@ fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
 static ENGINE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 static LAST_ERROR: Mutex<Option<String>> = Mutex::new(None);
+/// L'étape en cours de l'installation du moteur (son numéro, sur `ENGINE_STEPS`), pour la pastille
+/// d'installation et Réglages › Installation.
+static STEP: Mutex<Option<(u8, &'static str)>> = Mutex::new(None);
+const ENGINE_STEPS: u8 = 2;
+
+fn set_step(step: Option<(u8, &'static str)>) {
+    *STEP.lock().unwrap_or_else(|e| e.into_inner()) = step;
+}
+
+/// L'état du moteur vidéo, pour la pastille d'installation et Réglages › Installation.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct EngineStatus {
+    /// ready, installing, failed, missing (pas encore installé), no-node (Node.js manque).
+    pub state: &'static str,
+    pub step: Option<&'static str>,
+    /// Pendant l'installation : l'étape en cours (1, 2…) sur `steps` ; 0 sinon.
+    pub index: u8,
+    pub steps: u8,
+    pub error: Option<String>,
+}
+
+pub fn engine_status(ws: &Workspace) -> EngineStatus {
+    let state = if engine_ready(ws) {
+        "ready"
+    } else if INSTALLING.load(Ordering::SeqCst) {
+        "installing"
+    } else if bins::node().is_none() {
+        "no-node"
+    } else if LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+        "failed"
+    } else {
+        "missing"
+    };
+    let current = if state == "installing" { *STEP.lock().unwrap_or_else(|e| e.into_inner()) } else { None };
+    let error = if state == "failed" { LAST_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { None };
+    EngineStatus { state, step: current.map(|(_, s)| s), index: current.map_or(0, |(i, _)| i), steps: ENGINE_STEPS, error }
+}
 
 fn engine_ready(ws: &Workspace) -> bool {
     ws.root.join("node_modules/@remotion/renderer").exists()
@@ -130,11 +167,19 @@ pub async fn ensure_video_engine(ws: &Workspace, log: &mut Logger) -> Result<()>
 async fn install_engine(ws: &Workspace) -> Result<()> {
     let npm = bins::npm().ok_or_else(|| anyhow!("Node.js introuvable : installe-le depuis nodejs.org, puis relance l'app"))?;
     let node = bins::node().ok_or_else(|| anyhow!("Node.js introuvable : installe-le depuis nodejs.org, puis relance l'app"))?;
-    run(ws, &npm, &["install", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], "npm install").await?;
-    // Le navigateur sans fenêtre de Remotion : rendu des vidéos et impression des carrousels.
-    run(ws, &node, &["--input-type=module", "-e", "import { ensureBrowser } from '@remotion/renderer'; await ensureBrowser();"], "Navigateur de rendu").await?;
-    fs::copy(ws.root.join("package.json"), ws.root.join(ENGINE_STAMP)).context("Marque du moteur vidéo")?;
-    Ok(())
+    let result = async {
+        set_step(Some((1, "Bibliothèques de Remotion (npm, environ 170 Mo)")));
+        run(ws, &npm, &["install", "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], "npm install").await?;
+        // Le navigateur sans fenêtre de Remotion : rendu des vidéos et impression des carrousels.
+        set_step(Some((2, "Navigateur de rendu (environ 190 Mo)")));
+        let script = "import { ensureBrowser } from '@remotion/renderer'; await ensureBrowser();";
+        run(ws, &node, &["--input-type=module", "-e", script], "Navigateur de rendu").await?;
+        fs::copy(ws.root.join("package.json"), ws.root.join(ENGINE_STAMP)).context("Marque du moteur vidéo")?;
+        Ok(())
+    }
+    .await;
+    set_step(None);
+    result
 }
 
 async fn run(ws: &Workspace, program: &Path, args: &[&str], what: &str) -> Result<()> {

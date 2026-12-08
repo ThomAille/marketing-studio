@@ -1,12 +1,12 @@
 //! Voix off des vidéos. Chaque scène lit sa phrase : le texte affiché (l'accroche sur la première),
 //! ou `say` quand il est écrit. La voix est choisie par projet et par langue (`voice` de game.json,
-//! `locales.<langue>.voice`) parmi celles de VoiceStudio, l'app de voix IA installée sur le Mac
-//! (studio.rs). Les phrases sont générées avant le rendu et gardées dans data/assets/_voice/ : la
-//! même phrase dans la même voix n'est jamais refaite. Sans VoiceStudio, la vidéo part sans voix.
+//! `locales.<langue>.voice`) parmi les voix créées dans l'app (designer.rs), et dite par VoxCPM2 sur
+//! ce Mac (models/voice.rs). Les phrases sont générées avant le rendu et gardées dans
+//! data/assets/_voice/ : la même phrase dans la même voix n'est jamais refaite. Sans le modèle de
+//! voix, la vidéo part sans voix.
 
 pub mod designer;
 pub mod settings;
-pub mod studio;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,7 @@ use std::io::Read;
 use std::path::Path;
 
 use super::config::{Game, Post};
+use super::models;
 use super::oauth::sha256_hex;
 use super::workspace::Workspace;
 
@@ -27,31 +28,23 @@ pub const DEFAULT_ON: &[&str] = &["recit", "tuto", "liste"];
 pub const LEAD_FRAMES: u32 = 4;
 pub const TAIL_FRAMES: u32 = 10;
 /// À changer pour faire regénérer toutes les phrases.
-const VERSION: &str = "voice-v1";
+const VERSION: &str = "voice-v2";
 
-/// La voix d'un projet dans une langue : une voix enregistrée dans VoiceStudio (`profile`), ou une
-/// voix prête à l'emploi d'un moteur (`preset`, par exemple ff_siwis de Kokoro).
+/// La voix d'un projet dans une langue : une voix créée dans l'app (data/voices/<id>.wav). Les
+/// anciennes voix de VoiceStudio (`profile`, `preset`) n'ont pas d'`id` : elles ne servent plus.
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceDef {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub preset: Option<String>,
-    /// Moteur de VoiceStudio ; absent : celui qui est actif dans l'app.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub engine: Option<String>,
+    #[serde(default)]
+    pub id: String,
     /// Nom affiché dans l'app.
     #[serde(default)]
     pub name: String,
-    /// Débit (1 = normal).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub speed: Option<f64>,
 }
 
 impl VoiceDef {
     pub fn usable(&self) -> bool {
-        self.profile.is_some() != self.preset.is_some()
+        designer::valid_id(&self.id)
     }
 }
 
@@ -88,14 +81,7 @@ pub fn lines(post: &Post) -> Vec<Option<String>> {
 }
 
 fn file_name(voice: &VoiceDef, lang: &str, text: &str) -> String {
-    let id = format!(
-        "{VERSION}\n{}\n{}\n{}\n{}\n{lang}\n{text}",
-        voice.engine.as_deref().unwrap_or(""),
-        voice.profile.as_deref().unwrap_or(""),
-        voice.preset.as_deref().unwrap_or(""),
-        voice.speed.unwrap_or(1.0),
-    );
-    format!("{}.wav", &sha256_hex(&id)[..20])
+    format!("{}.wav", &sha256_hex(&format!("{VERSION}\n{}\n{lang}\n{text}", voice.id))[..20])
 }
 
 /// Phrase déjà générée : (chemin relatif à data/assets, durée en secondes).
@@ -159,7 +145,24 @@ pub fn line_status(ws: &Workspace, game: &Game, post: &Post) -> Vec<Line> {
         .collect()
 }
 
-/// Génère les phrases qui manquent à un post (VoiceStudio ouvert au besoin) ; renvoie leur nombre.
+/// Dit des phrases dans une voix de l'app, chacune dans son fichier de data/assets/_voice/.
+async fn say(ws: &Workspace, voice: &VoiceDef, lang: &str, texts: &[String]) -> Result<()> {
+    let (wav, made) = designer::reference(ws, &voice.id)?;
+    let dir = ws.assets().join(DIR);
+    let lines: Vec<models::voice::Line> = texts
+        .iter()
+        .map(|text| models::voice::Line {
+            text: text.clone(),
+            out: dir.join(file_name(voice, lang, text)),
+            ref_wav: Some(wav.clone()),
+            ref_text: Some(made.text.clone()),
+            ..Default::default()
+        })
+        .collect();
+    models::voice::speak(&ws.root, &lines).await
+}
+
+/// Génère les phrases qui manquent à un post ; renvoie leur nombre.
 pub async fn prepare(ws: &Workspace, game: &Game, post: &Post) -> Result<usize> {
     if !wanted(game, post) {
         return Ok(0);
@@ -171,23 +174,11 @@ pub async fn prepare(ws: &Workspace, game: &Game, post: &Post) -> Result<usize> 
             missing.push(text);
         }
     }
-    if missing.is_empty() {
-        return Ok(0);
-    }
-    studio::ensure().await?;
-    let dir = ws.assets().join(DIR);
-    fs::create_dir_all(&dir)?;
-    for text in &missing {
-        let wav = studio::speak(voice, &game.language, text).await?;
-        let path = dir.join(file_name(voice, &game.language, text));
-        let tmp = path.with_extension("wav.tmp");
-        fs::write(&tmp, &wav)?;
-        fs::rename(&tmp, &path)?;
-    }
+    say(ws, voice, &game.language, &missing).await?;
     Ok(missing.len())
 }
 
-/// Un essai de la voix (bouton « Écouter » des Réglages) : une phrase de présentation du projet.
+/// Un essai de la voix (bouton « Écouter ») : une phrase de présentation du projet.
 pub async fn sample(ws: &Workspace, game: &Game, voice: &VoiceDef) -> Result<String> {
     let text = match game.language.split('-').next().unwrap_or("fr") {
         "en" => format!("Hi! This is the voice of {}, in its next videos.", game.name),
@@ -195,13 +186,9 @@ pub async fn sample(ws: &Workspace, game: &Game, voice: &VoiceDef) -> Result<Str
         "de" => format!("Hallo! Das ist die Stimme von {} in den nächsten Videos.", game.name),
         _ => format!("Bonjour ! Voici la voix de {} dans ses prochaines vidéos.", game.name),
     };
-    let rel = format!("{DIR}/{}", file_name(voice, &game.language, &text));
-    let path = ws.assets().join(&rel);
+    let path = ws.assets().join(DIR).join(file_name(voice, &game.language, &text));
     if !path.is_file() {
-        studio::ensure().await?;
-        let wav = studio::speak(voice, &game.language, &text).await?;
-        fs::create_dir_all(ws.assets().join(DIR))?;
-        fs::write(&path, wav)?;
+        say(ws, voice, &game.language, std::slice::from_ref(&text)).await?;
     }
     Ok(path.to_string_lossy().into_owned())
 }
@@ -237,7 +224,7 @@ mod tests {
     fn voice_needs_a_project_voice_and_the_post_or_its_template() {
         let mut game = crate::engine::plan::tests::game();
         assert!(!wanted(&game, &post(Some("recit"))));
-        game.voice = Some(VoiceDef { preset: Some("ff_siwis".into()), engine: Some("mlx-audio".into()), ..Default::default() });
+        game.voice = Some(VoiceDef { id: "a1b2c3d4e5f6".into(), name: "Conteuse".into() });
         assert!(wanted(&game, &post(Some("recit"))) && !wanted(&game, &post(None)));
         let mut p = post(None);
         p.voice = Some(true);
@@ -245,7 +232,8 @@ mod tests {
         let mut p = post(Some("tuto"));
         p.voice = Some(false);
         assert!(!wanted(&game, &p));
-        game.voice = Some(VoiceDef { profile: Some("a".into()), preset: Some("b".into()), ..Default::default() });
+        // Une ancienne voix de VoiceStudio n'a pas d'id : plus de voix off.
+        game.voice = serde_json::from_value(serde_json::json!({ "profile": "16ec72c0", "name": "Parisien" })).unwrap();
         assert!(!wanted(&game, &post(Some("recit"))));
     }
 
@@ -269,10 +257,9 @@ mod tests {
 
     #[test]
     fn same_line_same_voice_same_file() {
-        let v = VoiceDef { profile: Some("abc".into()), ..Default::default() };
-        assert_eq!(file_name(&v, "fr", "Bonjour"), file_name(&v, "fr", "Bonjour"));
+        let v = VoiceDef { id: "abc".into(), name: "A".into() };
+        assert_eq!(file_name(&v, "fr", "Bonjour"), file_name(&VoiceDef { name: "Autre nom".into(), ..v.clone() }, "fr", "Bonjour"));
         assert_ne!(file_name(&v, "fr", "Bonjour"), file_name(&v, "en", "Bonjour"));
-        let faster = VoiceDef { speed: Some(1.1), ..v.clone() };
-        assert_ne!(file_name(&v, "fr", "Bonjour"), file_name(&faster, "fr", "Bonjour"));
+        assert_ne!(file_name(&v, "fr", "Bonjour"), file_name(&VoiceDef { id: "abd".into(), ..v.clone() }, "fr", "Bonjour"));
     }
 }

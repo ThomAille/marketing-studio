@@ -4,12 +4,13 @@ import { esc } from './format';
 import { icon } from './icons';
 import { identityTabs } from './shell';
 import { app, rerender, toast } from './state';
-import { sameVoice, voiceApi, type LangVoice, type VoiceCatalog, type VoiceChoice, type VoiceDef, type VoiceDesigner, type VoiceTake } from './voiceApi';
+import { voiceApi, type LangVoice, type SavedVoice, type VoiceDef, type VoiceLibrary, type VoiceTake } from './voiceApi';
 
 /**
- * Page « Voix off » d'un projet : la voix de chaque langue, choisie parmi celles de VoiceStudio (l'app de
- * voix IA du Mac), avec son essai, sa licence, et la création d'une voix d'après une description : libre
- * avec VoxCPM2 (essais à écouter, puis l'essai gardé est copié dans VoiceStudio), ou avec les mots d'OmniVoice.
+ * Page « Voix off » d'un projet : la voix de chaque langue, choisie parmi les voix créées dans l'app.
+ * Une voix se crée d'après une description libre : on écoute des essais, l'essai gardé devient la voix
+ * (elle reste ainsi la même d'une vidéo à l'autre). Tout est dit sur ce Mac par VoxCPM2, installé
+ * depuis Réglages › Modèles IA.
  */
 
 type Take = VoiceTake & { description: string; lang: string };
@@ -18,180 +19,129 @@ const freshFree = () => ({ description: '', name: '', take: null as Take | null,
 const VO = {
   project: null as string | null,
   settings: null as LangVoice[] | null,
-  catalogs: new Map<string, VoiceCatalog>(),
+  library: null as VoiceLibrary | null,
   lang: null as string | null,
-  starting: false,
-  /** Ce qui travaille : `sample:<voix>`, `set`, `design`, `try`, `keep`. */
+  /** Ce qui travaille : `sample`, `set`, `try`, `keep`, `remove:<id>`. */
   busy: null as string | null,
+  /** Voix dont la suppression attend sa confirmation. */
+  removing: null as string | null,
   audio: null as HTMLAudioElement | null,
+  playing: null as string | null,
   designOpen: false,
-  design: { gender: 'male', age: 'middle-aged', pitch: 'low pitch', whisper: false, name: '' },
-  /** Création d'une voix décrite librement (VoxCPM2). */
   free: freshFree(),
 };
 
-const voiceKey = (v: VoiceDef) => (v.profile ? `p:${v.profile}` : `${v.engine ?? ''}:${v.preset ?? ''}`);
-
-async function load(project: string, start = false) {
+async function load(project: string) {
   try {
-    const settings = await voiceApi.settings(project);
+    const [settings, library] = await Promise.all([voiceApi.settings(project), voiceApi.library()]);
     if (VO.project !== project) return;
     VO.settings = settings;
+    VO.library = library;
     VO.lang = settings.find((l) => l.lang === VO.lang)?.lang ?? settings[0]?.lang ?? null;
-    if (VO.lang) VO.catalogs.set(VO.lang, await voiceApi.catalog(VO.lang, start));
   } catch (e) {
     toast(String(e), 'error');
   }
   rerender();
 }
 
-const GENDERS: [string, string][] = [['male', 'Homme'], ['female', 'Femme']];
-const AGES: [string, string][] = [['child', 'Enfant'], ['teenager', 'Ado'], ['young adult', 'Jeune adulte'], ['middle-aged', 'Adulte'], ['elderly', 'Âgée']];
-const PITCHES: [string, string][] = [['very low pitch', 'Très grave'], ['low pitch', 'Grave'], ['moderate pitch', 'Moyenne'], ['high pitch', 'Aiguë'], ['very high pitch', 'Très aiguë']];
+const LANGS: Record<string, string> = { fr: 'français', en: 'anglais', es: 'espagnol', de: 'allemand', it: 'italien', pt: 'portugais' };
+const langName = (lang: string) => LANGS[lang.split('-')[0]] ?? lang;
 
-const select = (name: string, list: [string, string][], value: string) =>
-  `<select data-vo-design="${name}">${list.map(([v, l]) => `<option value="${esc(v)}" ${v === value ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
-
-const licenceBadge = (c: Pick<VoiceChoice, 'licence' | 'commercial'>) =>
-  c.commercial === true
-    ? `<span class="vo-lic ok" title="${esc(c.licence ?? '')}">${icon('check', 12)} Usage commercial permis</span>`
-    : c.commercial === false
-      ? `<span class="vo-lic no" title="${esc(c.licence ?? '')}">${icon('alert', 12)} Non commercial : pas pour promouvoir un produit</span>`
-      : `<span class="vo-lic" title="${esc(c.licence ?? 'Licence inconnue')}">Licence à vérifier</span>`;
-
-const kindLabel = (c: VoiceChoice) => `${c.demo ? 'Démo de VoiceStudio' : c.kind === 'profile' ? 'Voix enregistrée' : 'Voix prête'} · dite par ${c.engine}`;
-
-function voiceRow(c: VoiceChoice, chosen: VoiceDef | null) {
-  const key = voiceKey(c.voice);
-  const isChosen = sameVoice(c.voice, chosen);
-  const sampling = VO.busy === `sample:${key}`;
+function voiceRow(v: SavedVoice, chosen: VoiceDef | null) {
+  const isChosen = chosen?.id === v.id;
+  const confirming = VO.removing === v.id;
+  const used = v.usedBy.length ? `Choisie pour ${v.usedBy.join(', ')}` : 'Choisie par aucun projet';
+  const removeBtn = v.usedBy.length
+    ? ''
+    : confirming
+      ? `<button class="small danger" data-vo-remove-confirm="${esc(v.id)}" ${VO.busy ? 'disabled' : ''}>Supprimer</button><button class="ghost small" data-vo-remove-cancel>Annuler</button>`
+      : `<button class="ghost icon-btn" data-vo-remove="${esc(v.id)}" title="Supprimer cette voix" aria-label="Supprimer cette voix">${icon('trash', 13)}</button>`;
   return `<div class="vo-row ${isChosen ? 'chosen' : ''}">
     <div class="vo-main">
-      <strong>${esc(c.voice.name)}</strong>
-      <span class="muted small-text">${esc(kindLabel(c))}${c.language ? ` · ${esc(c.language)}` : ''}${c.installed === false ? ' · modèle téléchargé au premier essai' : ''}</span>
-      ${c.description ? `<span class="small-text vo-desc">${esc(c.description)}</span>` : ''}
-      ${licenceBadge(c)}
+      <strong>${esc(v.name)}</strong>
+      <span class="muted small-text">Créée en ${esc(langName(v.lang))} · ${esc(used)}</span>
+      ${v.description ? `<span class="small-text vo-desc">${esc(v.description)}</span>` : ''}
     </div>
     <div class="vo-actions">
-      <button class="ghost small" data-vo-sample="${esc(key)}" ${VO.busy ? 'disabled' : ''}>${icon('volume', 13)} ${sampling ? 'VoiceStudio parle…' : 'Écouter'}</button>
-      ${isChosen ? `<span class="vo-chosen">${icon('check', 13)} Choisie</span>` : `<button class="small" data-vo-choose="${esc(key)}" ${VO.busy ? 'disabled' : ''}>Choisir</button>`}
+      <button class="ghost small" data-vo-play="${esc(v.id)}">${icon(VO.playing === v.id ? 'stop' : 'volume', 13)} ${VO.playing === v.id ? 'Arrêter' : 'Écouter'}</button>
+      ${isChosen ? `<span class="vo-chosen">${icon('check', 13)} Choisie</span>` : `<button class="small" data-vo-choose="${esc(v.id)}" ${VO.busy ? 'disabled' : ''}>Choisir</button>`}
+      ${removeBtn}
     </div>
   </div>`;
 }
 
-function designBox(cat: VoiceCatalog) {
-  const designer = cat.designer;
-  if (!designer) return '';
-  return designer.freeform ? freeBox(designer) : wordsBox(designer);
-}
-
-function freeBox(d: VoiceDesigner) {
+function createBox(lib: VoiceLibrary) {
   const f = VO.free;
   const lang = VO.settings?.find((l) => l.lang === VO.lang)?.label;
+  const off = VO.busy || !lib.ready ? 'disabled' : '';
   const take = f.take
     ? `<div class="vo-take">
         <span class="small-text">${icon('volume', 13)} Essai ${f.tries} · ${esc(f.take.description)}</span>
         <div class="vo-design-row">
-          <button class="ghost small" data-vo-replay ${VO.busy ? 'disabled' : ''}>${icon('volume', 13)} Réécouter</button>
+          <button class="ghost small" data-vo-replay>${icon('volume', 13)} Réécouter</button>
           <label class="grow">Nom<input data-vo-free="name" value="${esc(f.name)}" placeholder="La conteuse" /></label>
-          <button class="small" data-vo-keep ${VO.busy ? 'disabled' : ''}>${VO.busy === 'keep' ? 'VoiceStudio enregistre la voix…' : 'Garder cette voix'}</button>
+          <button class="small" data-vo-keep ${off}>${VO.busy === 'keep' ? 'Enregistrement…' : 'Garder cette voix'}</button>
         </div>
         <p class="muted small-text">La voix gardée est copiée de cet essai : elle restera la même dans toutes les vidéos. « Autre essai » tire une autre voix sur la même description.</p>
       </div>`
     : '';
-  return `<details class="card vo-design" ${VO.designOpen || VO.busy === 'try' || VO.busy === 'keep' ? 'open' : ''}>
-    <summary>${icon('sparkles', 14)} Créer une voix d’après une description · ${esc(d.label)}</summary>
+  const open = VO.designOpen || !lib.voices.length || VO.busy === 'try' || VO.busy === 'keep';
+  return `<details class="card vo-design" ${open ? 'open' : ''}>
+    <summary>${icon('sparkles', 14)} Créer une voix d’après une description</summary>
     <div class="vo-design-body">
-    ${licenceBadge(d)}
-    <p class="muted small-text">Décris la voix en anglais : ${esc(d.label)} suit mieux une description anglaise. Elle parlera quand même ${lang ? `en ${esc(lang.toLowerCase())}` : 'la langue de l’onglet'}.</p>
+    <p class="muted small-text">Décris la voix en anglais : ${esc(lib.model)} suit mieux une description anglaise. Elle parlera quand même ${lang ? `en ${esc(lang.toLowerCase())}` : 'la langue de l’onglet'}. La voix est inventée : elle n’imite personne.</p>
     <label class="vo-free">Description<textarea data-vo-free="description" rows="2" maxlength="300" placeholder="A middle-aged woman, low and warm voice, calm storyteller">${esc(f.description)}</textarea></label>
     <div class="vo-design-row">
-      <button class="small" data-vo-try ${VO.busy ? 'disabled' : ''}>${VO.busy === 'try' ? `${esc(d.label)} parle… (20 à 40 s)` : f.take ? 'Autre essai' : 'Essayer'}</button>
+      <button class="small" data-vo-try ${off}>${VO.busy === 'try' ? 'La voix parle… (20 à 40 s)' : f.take ? 'Autre essai' : 'Essayer'}</button>
     </div>
     ${take}
     </div>
   </details>`;
 }
 
-function wordsBox(engine: VoiceDesigner) {
-  const d = VO.design;
-  const warn = engine.commercial === false
-    ? `<p class="vo-warn">${icon('alert', 13)} Le moteur qui crée les voix (${esc(engine.label)}) a une licence non commerciale (${esc(engine.licence ?? '')}) : une voix créée ici ne convient pas à des vidéos qui font la promotion d’un produit.</p>`
-    : '';
-  return `<details class="card vo-design" ${VO.designOpen || VO.busy === 'design' ? 'open' : ''}>
-    <summary>${icon('sparkles', 14)} Créer une voix d’après une description · ${esc(engine.label)}</summary>
-    <div class="vo-design-body">
-    <p class="muted small-text">VoiceStudio fabrique une voix nouvelle, qui n’imite personne, à partir de ces traits.</p>
-    <div class="vo-design-row">
-      <label>Genre${select('gender', GENDERS, d.gender)}</label>
-      <label>Âge${select('age', AGES, d.age)}</label>
-      <label>Hauteur${select('pitch', PITCHES, d.pitch)}</label>
-      <label class="toggle"><input type="checkbox" data-vo-design="whisper" ${d.whisper ? 'checked' : ''} /> Chuchotée</label>
-    </div>
-    <div class="vo-design-row">
-      <label class="grow">Nom<input data-vo-design="name" value="${esc(d.name)}" placeholder="Le conteur" /></label>
-      <button class="small" data-vo-create ${VO.busy ? 'disabled' : ''}>${VO.busy === 'design' ? 'VoiceStudio crée la voix…' : 'Créer et choisir'}</button>
-    </div>
-    ${warn}
-    </div>
-  </details>`;
-}
-
-function statusCard(cat: VoiceCatalog | undefined) {
-  if (!cat) return '<p class="muted">Recherche de VoiceStudio…</p>';
-  const s = cat.status;
-  if (s.running) return `<p class="vo-status on">${icon('ok', 14)} VoiceStudio ${esc(s.version ?? '')} est ouvert · moteur ${esc(s.engine ?? '?')} · ${esc(s.device ?? '')}</p>`;
-  if (!s.installed) return `<p class="vo-status">${icon('alert', 14)} VoiceStudio n’est pas installé dans Applications : les vidéos restent sans voix off.</p>`;
-  return `<p class="vo-status">${icon('alert', 14)} VoiceStudio est fermé. L’app l’ouvre seule avant chaque rendu ; ouvre-le maintenant pour choisir une voix.
-    <button class="small" data-vo-start ${VO.starting ? 'disabled' : ''}>${VO.starting ? 'Ouverture… (jusqu’à 2 min)' : 'Ouvrir VoiceStudio'}</button></p>`;
+function modelCard(lib: VoiceLibrary) {
+  if (lib.ready) return `<p class="vo-status on">${icon('ok', 14)} Voix dites sur ce Mac par ${esc(lib.model)} · licence ${esc(lib.licence)}, usage commercial permis</p>`;
+  return `<div class="card vo-missing">
+    <span>${icon('alert', 15)} Le modèle de voix (${esc(lib.model)}, 5 Go) n’est pas installé : les vidéos restent sans voix off.</span>
+    <button class="small" data-settings-section="models">Installer dans Réglages › Modèles IA</button>
+  </div>`;
 }
 
 export function voicePage(p: Project) {
   if (VO.project !== p.id) {
-    Object.assign(VO, { project: p.id, settings: null, lang: null, busy: null, free: freshFree() });
-    VO.catalogs.clear();
+    Object.assign(VO, { project: p.id, settings: null, library: null, lang: null, busy: null, removing: null, free: freshFree() });
     void load(p.id);
   }
+  const lib = VO.library;
   const langs = VO.settings ?? [];
   const current = langs.find((l) => l.lang === VO.lang) ?? null;
-  const cat = VO.lang ? VO.catalogs.get(VO.lang) : undefined;
   const chosen = current?.voice ?? null;
   const tabs = langs.length > 1
     ? `<div class="side-tabs vo-tabs">${langs.map((l) => `<button class="side-tab ${l.lang === VO.lang ? 'active' : ''}" data-vo-lang="${esc(l.lang)}">${esc(l.label)}${l.voice ? '' : ' · sans voix'}</button>`).join('')}</div>`
     : '';
-  const profiles = cat?.voices.filter((v) => v.kind === 'profile') ?? [];
-  const presets = cat?.voices.filter((v) => v.kind === 'preset') ?? [];
-  const list = cat?.status.running
-    ? `<h2 class="vo-h">Voix enregistrées dans VoiceStudio</h2>
-       ${profiles.map((c) => voiceRow(c, chosen)).join('') || '<p class="muted">Aucune.</p>'}
-       <p class="muted small-text">Ta propre voix : enregistre-la dans VoiceStudio (il te demande ton accord), elle apparaîtra ici.</p>
-       ${presets.length ? `<h2 class="vo-h">Voix prêtes à l’emploi${current ? ` (${esc(current.label)})` : ''}</h2>${presets.map((c) => voiceRow(c, chosen)).join('')}` : ''}
-       ${designBox(cat)}`
-    : '';
+  const gone = !!chosen && !!lib && !lib.voices.some((v) => v.id === chosen.id);
+  const currentCard = chosen
+    ? `<span>${icon('mic', 15)} Voix ${current && langs.length > 1 ? `en ${esc(current.label.toLowerCase())}` : 'du projet'} : <strong>${esc(chosen.name)}</strong>${gone ? ' <em class="vo-gone">(n’existe plus : choisis-en une autre)</em>' : ''}</span>
+       <button class="ghost small" data-vo-sample ${VO.busy || !lib?.ready || gone ? 'disabled' : ''}>${icon('volume', 13)} ${VO.busy === 'sample' ? 'La voix parle…' : 'Essai avec le projet'}</button>
+       <button class="ghost small" data-vo-unset ${VO.busy ? 'disabled' : ''}>Retirer</button>`
+    : `<span class="muted">${icon('mic', 15)} Pas de voix${current && langs.length > 1 ? ` en ${esc(current.label.toLowerCase())}` : ''} : les vidéos restent sans voix off.</span>`;
+  const body = lib
+    ? `${modelCard(lib)}
+    ${tabs}
+    <div class="card vo-current">${currentCard}</div>
+    ${lib.voices.length ? `<h2 class="vo-h">Voix de l’app</h2>${lib.voices.map((v) => voiceRow(v, chosen)).join('')}
+      <p class="muted small-text">Une voix sert à tous les projets, dans toutes les langues.</p>` : ''}
+    ${createBox(lib)}`
+    : '<p class="muted">Chargement…</p>';
   return `<div class="page voice-page" style="--project:${esc(p.color)}">
     <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1></div></header>
     ${identityTabs(p, 'voice')}
-    <header class="page-head sub"><div><p class="lead">La voix qui lit les vidéos, générée sur ce Mac par VoiceStudio. Elle est mise d’office avec les modèles Récit, Pas à pas et Liste ; dans l’Atelier, chaque vidéo peut la mettre ou la retirer, et chaque scène peut dire une autre phrase que son texte. Si VoiceStudio ne répond pas, la vidéo part sans voix et le journal le signale.</p></div></header>
-    ${statusCard(cat)}
-    ${tabs}
-    <div class="card vo-current">
-      ${chosen
-        ? `<span>${icon('mic', 15)} Voix ${current && langs.length > 1 ? `en ${esc(current.label.toLowerCase())}` : 'du projet'} : <strong>${esc(chosen.name)}</strong></span>
-           <button class="ghost small" data-vo-sample="${esc(voiceKey(chosen))}" ${VO.busy || !cat?.status.running ? 'disabled' : ''}>${icon('volume', 13)} Écouter</button>
-           <button class="ghost small" data-vo-remove ${VO.busy ? 'disabled' : ''}>Retirer</button>`
-        : `<span class="muted">${icon('mic', 15)} Pas de voix${current && langs.length > 1 ? ` en ${esc(current.label.toLowerCase())}` : ''} : les vidéos restent sans voix off.</span>`}
-    </div>
-    ${list}
+    <header class="page-head sub"><div><p class="lead">La voix qui lit les vidéos, créée ici et dite sur ce Mac. Elle est mise d’office avec les modèles Récit, Pas à pas et Liste ; dans l’Atelier, chaque vidéo peut la mettre ou la retirer, et chaque scène peut dire une autre phrase que son texte. Si la voix ne marche pas, la vidéo part sans elle et le journal le signale.</p></div></header>
+    ${body}
   </div>`;
 }
 
 // ---------------------------------------------------------------- actions
-
-const findVoice = (key: string): VoiceDef | null => {
-  const cat = VO.lang ? VO.catalogs.get(VO.lang) : undefined;
-  const chosen = VO.settings?.find((l) => l.lang === VO.lang)?.voice ?? null;
-  return cat?.voices.find((c) => voiceKey(c.voice) === key)?.voice ?? (chosen && voiceKey(chosen) === key ? chosen : null);
-};
 
 async function run(busy: string, job: () => Promise<void>) {
   VO.busy = busy;
@@ -207,41 +157,47 @@ async function run(busy: string, job: () => Promise<void>) {
 }
 
 async function choose(voice: VoiceDef | null) {
-  const project = VO.project;
-  const lang = VO.lang;
+  const { project, lang } = VO;
   if (!project || !lang) return;
   await run('set', async () => {
     VO.settings = await voiceApi.set(project, lang, voice);
+    VO.library = await voiceApi.library();
     toast(voice ? `Voix choisie : ${voice.name}. Les prochaines vidéos la prendront.` : 'Voix retirée : les vidéos restent sans voix off.');
   });
 }
 
-async function play(path: string) {
+function stop() {
   VO.audio?.pause();
+  VO.playing = null;
+}
+
+async function play(path: string, key: string | null = null) {
+  stop();
   VO.audio = new Audio(convertFileSrc(path));
+  VO.playing = key;
+  VO.audio.onended = () => {
+    VO.playing = null;
+    rerender();
+  };
   await VO.audio.play();
 }
 
-async function sample(key: string) {
-  const voice = findVoice(key);
-  const project = VO.project;
-  if (!voice || !project || !VO.lang) return;
-  VO.audio?.pause();
-  const lang = VO.lang;
-  await run(`sample:${key}`, async () => play(await voiceApi.sample(project, lang, voice)));
+async function sample() {
+  const { project, lang } = VO;
+  const voice = VO.settings?.find((l) => l.lang === lang)?.voice;
+  if (!voice || !project || !lang) return;
+  stop();
+  await run('sample', async () => play(await voiceApi.sample(project, lang, voice)));
 }
 
-const designerOf = () => (VO.lang ? VO.catalogs.get(VO.lang)?.designer ?? null : null);
-
 async function tryFree() {
-  const d = designerOf();
   const lang = VO.lang;
   const description = VO.free.description.trim();
-  if (!d || !lang) return;
+  if (!lang) return;
   if (!description) return toast('Décris d’abord la voix.', 'error');
-  VO.audio?.pause();
+  stop();
   await run('try', async () => {
-    const take = await voiceApi.tryVoice(d.engine, lang, description);
+    const take = await voiceApi.tryVoice(lang, description);
     VO.free.take = { ...take, description, lang };
     VO.free.tries += 1;
     await play(take.path);
@@ -249,77 +205,74 @@ async function tryFree() {
 }
 
 async function keepFree() {
-  const d = designerOf();
   const take = VO.free.take;
   const { lang, project } = VO;
-  if (!d || !take || !lang || !project) return;
+  if (!take || !lang || !project) return;
   await run('keep', async () => {
-    const voice = await voiceApi.keepVoice(d.engine, lang, VO.free.name.trim() || 'Voix du projet', take.description, { path: take.path, text: take.text, seed: take.seed });
-    VO.catalogs.set(lang, await voiceApi.catalog(lang, false));
+    const voice = await voiceApi.keepVoice(lang, VO.free.name.trim() || 'Voix du projet', take.description, { path: take.path, text: take.text, seed: take.seed });
     VO.settings = await voiceApi.set(project, lang, voice);
+    VO.library = await voiceApi.library();
     VO.free = { ...freshFree(), description: VO.free.description };
-    toast(`Voix « ${voice.name} » gardée dans VoiceStudio et choisie pour le projet.`);
+    toast(`Voix « ${voice.name} » gardée et choisie pour le projet.`);
   });
 }
 
-async function create() {
-  const d = VO.design;
-  const lang = VO.lang;
-  if (!lang) return;
-  const words = [d.gender, d.age, d.pitch, ...(d.whisper ? ['whisper'] : [])];
-  await run('design', async () => {
-    const voice = await voiceApi.design(lang, d.name.trim() || 'Voix du projet', words);
-    VO.catalogs.set(lang, await voiceApi.catalog(lang, false));
-    if (VO.project) VO.settings = await voiceApi.set(VO.project, lang, voice);
-    toast(`Voix « ${voice.name} » créée dans VoiceStudio et choisie pour le projet.`);
+async function remove(id: string) {
+  await run(`remove:${id}`, async () => {
+    VO.library = await voiceApi.remove(id);
+    VO.removing = null;
+    toast('Voix supprimée.');
   });
-}
-
-async function start() {
-  if (!VO.project || !VO.lang) return;
-  VO.starting = true;
-  rerender();
-  try {
-    VO.catalogs.set(VO.lang, await voiceApi.catalog(VO.lang, true));
-  } catch (e) {
-    toast(String(e), 'error');
-  }
-  VO.starting = false;
-  rerender();
 }
 
 const onPage = () => app.route.view === 'project' && app.route.page === 'voice';
 
-/** En quittant la page : elle se recharge à la prochaine visite (VoiceStudio a pu s'ouvrir ou se fermer). */
+/** En quittant la page : elle se recharge à la prochaine visite (le modèle a pu s'installer entre-temps). */
 export function voiceRouteChanged() {
   if (onPage()) return;
-  VO.audio?.pause();
+  stop();
   VO.project = null;
+}
+
+function onClick(t: HTMLElement) {
+  const el = (name: string) => t.closest<HTMLElement>(`[${name}]`);
+  const lang = el('data-vo-lang')?.dataset.voLang;
+  if (lang) {
+    if (lang !== VO.lang) VO.free = { ...freshFree(), description: VO.free.description };
+    VO.lang = lang;
+    return rerender();
+  }
+  const playId = el('data-vo-play')?.dataset.voPlay;
+  if (playId) {
+    if (VO.playing === playId) {
+      stop();
+      return rerender();
+    }
+    const v = VO.library?.voices.find((x) => x.id === playId);
+    if (v) void play(v.path, v.id).then(rerender, (e) => toast(String(e), 'error'));
+    return;
+  }
+  const chooseId = el('data-vo-choose')?.dataset.voChoose;
+  const chosen = chooseId ? VO.library?.voices.find((x) => x.id === chooseId) : undefined;
+  if (chosen) return void choose({ id: chosen.id, name: chosen.name });
+  if (el('data-vo-unset')) return void choose(null);
+  if (el('data-vo-sample')) return void sample();
+  if (el('data-vo-try')) return void tryFree();
+  if (el('data-vo-replay') && VO.free.take) return void play(VO.free.take.path).catch((e) => toast(String(e), 'error'));
+  if (el('data-vo-keep')) return void keepFree();
+  const removeId = el('data-vo-remove')?.dataset.voRemove;
+  if (removeId || el('data-vo-remove-cancel')) {
+    VO.removing = removeId ?? null;
+    return rerender();
+  }
+  const confirmId = el('data-vo-remove-confirm')?.dataset.voRemoveConfirm;
+  if (confirmId) return void remove(confirmId);
 }
 
 export function initVoice() {
   const root = document.querySelector('#view-project') as HTMLElement;
   root.addEventListener('click', (ev) => {
-    if (!onPage()) return;
-    const t = ev.target as HTMLElement;
-    const el = (name: string) => t.closest<HTMLElement>(`[${name}]`);
-    const lang = el('data-vo-lang')?.dataset.voLang;
-    if (lang) {
-      if (lang !== VO.lang) VO.free = { ...freshFree(), description: VO.free.description };
-      VO.lang = lang;
-      if (!VO.catalogs.has(lang) && VO.project) void load(VO.project);
-      return rerender();
-    }
-    const sampleKey = el('data-vo-sample')?.dataset.voSample;
-    if (sampleKey) return void sample(sampleKey);
-    const chooseKey = el('data-vo-choose')?.dataset.voChoose;
-    if (chooseKey) return void choose(findVoice(chooseKey));
-    if (el('data-vo-remove')) return void choose(null);
-    if (el('data-vo-create')) return void create();
-    if (el('data-vo-try')) return void tryFree();
-    if (el('data-vo-replay') && VO.free.take) return void play(VO.free.take.path).catch((e) => toast(String(e), 'error'));
-    if (el('data-vo-keep')) return void keepFree();
-    if (el('data-vo-start')) return void start();
+    if (onPage()) onClick(ev.target as HTMLElement);
   });
   root.addEventListener(
     'toggle',
@@ -335,13 +288,5 @@ export function initVoice() {
     const t = ev.target as HTMLInputElement;
     const field = t.dataset.voFree;
     if (field === 'description' || field === 'name') VO.free[field] = t.value;
-  });
-  root.addEventListener('change', (ev) => {
-    if (!onPage()) return;
-    const t = ev.target as HTMLInputElement;
-    const field = t.dataset.voDesign as keyof typeof VO.design | undefined;
-    if (!field) return;
-    if (field === 'whisper') VO.design.whisper = t.checked;
-    else VO.design[field] = t.value;
   });
 }
