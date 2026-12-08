@@ -43,10 +43,12 @@ import { askPrompt, renderProjectPage } from './ui/projects';
 import { buildPrompt, buildSkill } from './ui/sections';
 import { initSettings, loadSettings, renderSettings } from './ui/settings';
 import { loadTemplates } from './ui/templates';
+import { initModels } from './ui/models';
+import { initMusic, musicRouteChanged } from './ui/music';
 import { initVoice, voiceRouteChanged } from './ui/voice';
 import { renderShell, STRATEGY_PAGES } from './ui/shell';
 import {
-  app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage,
+  app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage, type SettingsSection,
 } from './ui/state';
 
 function renderAll() {
@@ -97,6 +99,7 @@ function onRoute() {
   carouselRouteChanged();
   identityRouteChanged();
   voiceRouteChanged();
+  musicRouteChanged();
   if (r.view === 'project') void loadStrategy();
   if (r.view === 'settings') void loadSettings();
   if (r.view === 'assistant') focusChat();
@@ -146,7 +149,7 @@ document.addEventListener('click', async (ev) => {
   }
   const section = t.closest<HTMLElement>('[data-settings-section]');
   if (section) {
-    go({ view: 'settings', section: section.dataset.settingsSection as 'networks' | 'claude' });
+    go({ view: 'settings', section: section.dataset.settingsSection as SettingsSection });
     return;
   }
   const scroll = t.closest<HTMLElement>('[data-scroll]');
@@ -341,6 +344,8 @@ initFormatSwitch(() => refresh(), draftList);
 void initMedia(() => refresh());
 initIdentity();
 initVoice();
+initMusic();
+initModels();
 void loadTemplates().then(rerender);
 void initChat(
   () => {

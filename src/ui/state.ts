@@ -4,13 +4,16 @@ import {
 
 export type ProjectPage =
   | 'overview' | 'positioning' | 'content' | 'calendar' | 'launch' | 'growth' | 'review'
-  | 'media' | 'atelier' | 'identity' | 'voice' | 'settings';
+  | 'media' | 'atelier' | 'identity' | 'voice' | 'music' | 'settings';
+
+/** Les parties des Réglages, chacune sur sa page. */
+export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto' | 'models';
 
 export type Route =
   | { view: 'planning' }
   | { view: 'drafts' }
   | { view: 'assistant' }
-  | { view: 'settings'; section?: 'networks' | 'claude' | 'comments' | 'auto' }
+  | { view: 'settings'; section?: SettingsSection }
   | { view: 'new-project' }
   | { view: 'project'; id: string; page: ProjectPage };
 

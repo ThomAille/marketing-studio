@@ -10,6 +10,7 @@ import { icon } from './icons';
 import { overviewPage } from './overview';
 import { sectionView, type SectionId } from './sections';
 import { app } from './state';
+import { musicPage } from './music';
 import { voicePage } from './voice';
 
 
@@ -98,6 +99,8 @@ export function renderProjectPage() {
     root.innerHTML = mediaPage(p, app.scanning.has(p.id));
   } else if (r.page === 'voice') {
     root.innerHTML = voicePage(p);
+  } else if (r.page === 'music') {
+    root.innerHTML = musicPage(p);
   } else if (SECTION_PAGES.has(r.page)) {
     root.innerHTML =
       app.strategy && app.strategyFor === p.id

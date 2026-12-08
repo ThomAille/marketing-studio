@@ -28,7 +28,7 @@ use super::workspace::Workspace;
 pub const STANDALONE: bool = cfg!(feature = "standalone");
 
 /// Fichiers livrés par l'app et remplacés à chaque lancement, relatifs au dossier de travail.
-pub const APP_FILES: &[&str] = &["config/prompts", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "src/video", "package.json"];
+pub const APP_FILES: &[&str] = &["config/prompts", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "scripts/models", "src/video", "package.json"];
 /// Modèle du .env, livré sans point pour ne pas être un fichier caché dans l'app.
 pub const ENV_EXAMPLE: &str = "env.example";
 

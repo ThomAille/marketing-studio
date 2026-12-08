@@ -1,42 +1,106 @@
-//! Créer une voix d'après une description libre (VoxCPM2). On écoute des essais, puis la voix gardée
-//! est enregistrée dans VoiceStudio comme une copie de l'essai choisi : elle reste ainsi la même
-//! d'une phrase et d'une vidéo à l'autre (une voix seulement décrite change un peu à chaque phrase).
+//! Les voix de l'app, créées d'après une description libre (VoxCPM2). On écoute des essais, puis
+//! l'essai gardé devient la voix : son fichier (data/voices/<id>.wav) et ce qu'il dit servent de
+//! modèle à chaque phrase, qui garde ainsi la même voix d'une vidéo à l'autre (une voix seulement
+//! décrite change un peu à chaque phrase). Une voix sert à tous les projets.
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{studio, VoiceDef};
+use super::VoiceDef;
+use crate::engine::models;
 use crate::engine::oauth::random_hex;
 use crate::engine::workspace::Workspace;
 
 pub const DESCRIPTION_MAX: usize = 300;
 /// Les essais, dans data/tmp/ (l'app peut les faire écouter : data/ est ouvert à l'aperçu).
 const TAKES: &str = "voice-takes";
-/// Les voix créées par l'app, dans data/.
+/// Les voix gardées, dans data/ : leurs fichiers et leur fiche.
+const DIR: &str = "voices";
 const MADE: &str = "voices.json";
 
-/// Une voix créée par l'app : VoiceStudio ne garde ni le moteur ni la description d'une voix copiée.
+/// La fiche d'une voix : son nom, sa description, et la phrase que dit son fichier.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Made {
-    pub engine: String,
+    pub name: String,
+    #[serde(default)]
     pub description: String,
+    pub lang: String,
+    pub text: String,
+}
+
+/// Une voix de l'app, pour la page Voix off.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    pub id: String,
+    #[serde(flatten)]
+    pub made: Made,
+    /// Son fichier, à écouter.
+    pub path: String,
+    /// Les projets qui l'ont choisie.
+    pub used_by: Vec<String>,
+}
+
+/// Un identifiant de voix : 12 caractères hexadécimaux (il finit dans un nom de fichier).
+pub fn valid_id(id: &str) -> bool {
+    id.len() == 12 && id.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn wav(ws: &Workspace, id: &str) -> PathBuf {
+    ws.data().join(DIR).join(format!("{id}.wav"))
 }
 
 pub fn made(ws: &Workspace) -> BTreeMap<String, Made> {
     fs::read_to_string(ws.data().join(MADE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-fn remember(ws: &Workspace, id: &str, voice: Made) -> Result<()> {
-    let mut all = made(ws);
-    all.insert(id.into(), voice);
+fn save_all(ws: &Workspace, all: &BTreeMap<String, Made>) -> Result<()> {
     let path = ws.data().join(MADE);
     let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(&all)? + "\n")?;
+    fs::write(&tmp, serde_json::to_string_pretty(all)? + "\n")?;
     fs::rename(tmp, path)?;
     Ok(())
+}
+
+/// Le fichier d'une voix et sa fiche, pour la faire parler.
+pub fn reference(ws: &Workspace, id: &str) -> Result<(PathBuf, Made)> {
+    let file = wav(ws, id);
+    match made(ws).remove(id) {
+        Some(m) if valid_id(id) && file.is_file() => Ok((file, m)),
+        _ => bail!("La voix du projet n’existe plus : choisis-en une autre dans Identité › Voix off"),
+    }
+}
+
+/// Les projets dont une langue a choisi cette voix (game.json : `voice` et `locales.<langue>.voice`).
+fn users(ws: &Workspace, id: &str) -> Vec<String> {
+    let mut out: Vec<String> = fs::read_dir(ws.config().join("games"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(e.path().join("game.json")).ok()?).ok()?;
+            let uses = |v: &serde_json::Value| v["voice"]["id"].as_str() == Some(id);
+            let used = uses(&raw) || raw["locales"].as_object().is_some_and(|l| l.values().any(uses));
+            used.then(|| raw["name"].as_str().map(String::from).unwrap_or_else(|| e.file_name().to_string_lossy().into_owned()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Les voix de l'app, par nom.
+pub fn list(ws: &Workspace) -> Vec<Saved> {
+    let mut out: Vec<Saved> = made(ws)
+        .into_iter()
+        .filter(|(id, _)| wav(ws, id).is_file())
+        .map(|(id, made)| Saved { path: wav(ws, &id).to_string_lossy().into_owned(), used_by: users(ws, &id), id, made })
+        .collect();
+    out.sort_by_key(|s| s.made.name.to_lowercase());
+    out
 }
 
 /// Un essai à écouter.
@@ -48,7 +112,7 @@ pub struct Take {
     pub seed: u64,
 }
 
-/// La phrase d'essai : assez longue (8 à 12 secondes) pour servir ensuite de modèle à la copie.
+/// La phrase d'essai : assez longue (8 à 12 secondes) pour servir ensuite de modèle à la voix.
 pub fn sample_text(lang: &str) -> &'static str {
     match lang.split('-').next().unwrap_or("fr") {
         "en" => "Hello! I'll be the voice of your next videos. Every week, I'll tell you a new story, calmly and clearly, from the very first word to the last.",
@@ -60,16 +124,8 @@ pub fn sample_text(lang: &str) -> &'static str {
     }
 }
 
-fn check_engine(engine: &str) -> Result<()> {
-    if engine.is_empty() || !engine.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        bail!("Moteur de voix inconnu : {engine}");
-    }
-    Ok(())
-}
-
 /// Fait dire la phrase d'essai par une voix décrite ; chaque essai a sa graine, donc sa voix.
-pub async fn try_voice(ws: &Workspace, engine: &str, lang: &str, description: &str) -> Result<Take> {
-    check_engine(engine)?;
+pub async fn try_voice(ws: &Workspace, lang: &str, description: &str) -> Result<Take> {
     let description = description.trim();
     if description.is_empty() {
         bail!("Décris la voix, par exemple : a middle-aged woman, low and warm voice, calm storyteller");
@@ -79,13 +135,12 @@ pub async fn try_voice(ws: &Workspace, engine: &str, lang: &str, description: &s
     }
     let seed = u64::from_str_radix(&random_hex(3)?, 16)?;
     let text = sample_text(lang);
-    studio::ensure().await?;
-    let wav = studio::speak_described(engine, description, lang, text, seed).await?;
     let dir = ws.tmp().join(TAKES);
     fs::create_dir_all(&dir)?;
     forget_old(&dir);
     let path = dir.join(format!("{seed}.wav"));
-    fs::write(&path, wav)?;
+    let line = models::voice::Line { text: text.into(), out: path.clone(), description: Some(description.into()), seed: Some(seed), ..Default::default() };
+    models::voice::speak(&ws.root, &[line]).await?;
     Ok(Take { path: path.to_string_lossy().into_owned(), text: text.into(), seed })
 }
 
@@ -112,17 +167,36 @@ fn take_file(ws: &Workspace, lang: &str, take: &Take) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Garde la voix de l'essai : elle est copiée dans VoiceStudio et dite ensuite par `engine`.
-pub async fn keep(ws: &Workspace, engine: &str, lang: &str, name: &str, description: &str, take: &Take) -> Result<VoiceDef> {
-    check_engine(engine)?;
+/// Garde la voix d'un essai : son fichier devient le modèle de la voix.
+pub fn keep(ws: &Workspace, lang: &str, name: &str, description: &str, take: &Take) -> Result<VoiceDef> {
     let name = name.trim();
     if name.is_empty() {
         bail!("Donne un nom à la voix");
     }
-    let path = take_file(ws, lang, take)?;
-    let id = studio::copy_voice(name, lang, engine, &path, &take.text).await?;
-    remember(ws, &id, Made { engine: engine.into(), description: description.trim().into() })?;
-    Ok(VoiceDef { profile: Some(id), engine: Some(engine.into()), name: name.into(), ..Default::default() })
+    let from = take_file(ws, lang, take)?;
+    let id = random_hex(6)?;
+    fs::create_dir_all(ws.data().join(DIR))?;
+    fs::copy(&from, wav(ws, &id))?;
+    let mut all = made(ws);
+    all.insert(id.clone(), Made { name: name.into(), description: description.trim().into(), lang: lang.into(), text: take.text.clone() });
+    save_all(ws, &all)?;
+    Ok(VoiceDef { id, name: name.into() })
+}
+
+/// Supprime une voix qu'aucun projet n'a choisie.
+pub fn remove(ws: &Workspace, id: &str) -> Result<()> {
+    if !valid_id(id) {
+        bail!("Voix inconnue");
+    }
+    let used = users(ws, id);
+    if !used.is_empty() {
+        bail!("Cette voix lit encore les vidéos de {} : choisis-en une autre avant de la supprimer", used.join(", "));
+    }
+    let mut all = made(ws);
+    all.remove(id).ok_or_else(|| anyhow!("Voix inconnue"))?;
+    save_all(ws, &all)?;
+    let _ = fs::remove_file(wav(ws, id));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -136,12 +210,15 @@ mod tests {
         Workspace { root }
     }
 
+    fn take(path: &Path, lang: &str) -> Take {
+        Take { path: path.to_string_lossy().into(), text: sample_text(lang).into(), seed: 123 }
+    }
+
     #[test]
     fn only_a_take_made_here_in_this_language_can_be_kept() {
         let ws = workspace("take");
         let file = ws.tmp().join(TAKES).join("123.wav");
         fs::write(&file, b"RIFF").unwrap();
-        let take = |path: &Path, lang: &str| Take { path: path.to_string_lossy().into(), text: sample_text(lang).into(), seed: 123 };
         assert!(take_file(&ws, "fr", &take(&file, "fr")).is_ok());
         assert!(take_file(&ws, "en", &take(&file, "fr")).unwrap_err().to_string().contains("autre langue"));
         let outside = ws.tmp().join(TAKES).join("../123.wav");
@@ -151,15 +228,27 @@ mod tests {
     }
 
     #[test]
-    fn the_app_remembers_the_engine_of_its_voices() {
-        let ws = workspace("made");
-        assert!(made(&ws).is_empty());
-        remember(&ws, "abc", Made { engine: "voxcpm2".into(), description: "a calm voice".into() }).unwrap();
-        remember(&ws, "def", Made { engine: "voxcpm2".into(), description: String::new() }).unwrap();
-        let all = made(&ws);
-        assert_eq!(all.len(), 2);
-        assert_eq!(all["abc"].engine, "voxcpm2");
-        assert!(check_engine("voxcpm2").is_ok() && check_engine("../x").is_err() && check_engine("").is_err());
+    fn a_kept_voice_is_listed_and_removed_only_when_unused() {
+        let ws = workspace("keep");
+        let file = ws.tmp().join(TAKES).join("123.wav");
+        fs::write(&file, b"RIFF").unwrap();
+        let voice = keep(&ws, "fr", " La conteuse ", "a calm voice", &take(&file, "fr")).unwrap();
+        assert!(valid_id(&voice.id) && voice.usable());
+        assert_eq!(voice.name, "La conteuse");
+        let (wav, made) = reference(&ws, &voice.id).unwrap();
+        assert!(wav.is_file());
+        assert_eq!(made.text, sample_text("fr"));
+        assert_eq!(list(&ws).len(), 1);
+
+        fs::create_dir_all(ws.game_dir("p")).unwrap();
+        let game = serde_json::json!({ "name": "Projet P", "locales": { "en": { "voice": { "id": voice.id, "name": "x" } } } });
+        fs::write(ws.game_dir("p").join("game.json"), game.to_string()).unwrap();
+        assert_eq!(list(&ws)[0].used_by, ["Projet P"]);
+        assert!(remove(&ws, &voice.id).unwrap_err().to_string().contains("Projet P"));
+        fs::write(ws.game_dir("p").join("game.json"), "{}").unwrap();
+        remove(&ws, &voice.id).unwrap();
+        assert!(list(&ws).is_empty() && reference(&ws, &voice.id).is_err());
+        assert!(remove(&ws, "../../x").is_err());
         let _ = fs::remove_dir_all(&ws.root);
     }
 }

@@ -291,7 +291,7 @@ fn sync_assets(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> HashMap<String, M
 async fn render_keys(ws: &Workspace, ctx: &Ctx, manifests: &HashMap<String, Manifest>, keys: &[String], log: &mut Logger) -> Result<Vec<String>> {
     let current = state::load(ws)?;
     let mut jobs = Vec::new();
-    // Voix off : VoiceStudio ne répond pas, inutile de le relancer pour chaque vidéo.
+    // Voix off : le modèle de voix a échoué (ou n'est pas installé), inutile de le relancer pour chaque vidéo.
     let mut voice_down = false;
     for k in keys {
         let Some((unit, post_id)) = k.split_once('/') else {
@@ -309,7 +309,7 @@ async fn render_keys(ws: &Workspace, ctx: &Ctx, manifests: &HashMap<String, Mani
                 Ok(n) => log.info(format!("Voix off de {k} : {n} phrase(s) générée(s)")),
                 Err(e) => {
                     voice_down = true;
-                    log.warn(format!("Voix off de {k} : {e:#}. La vidéo part sans voix ; elle sera refaite avec quand VoiceStudio répondra."));
+                    log.warn(format!("Voix off de {k} : {e:#}. La vidéo part sans voix ; elle sera refaite avec quand la voix marchera."));
                 }
             }
         }

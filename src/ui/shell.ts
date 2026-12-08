@@ -2,7 +2,7 @@ import type { Project } from './api';
 import { chatSidebar } from './chat';
 import { dateShort, esc, languagesLine } from './format';
 import { icon, type IconName } from './icons';
-import { app, currentProject, type ProjectPage } from './state';
+import { app, currentProject, type ProjectPage, type SettingsSection } from './state';
 import { draftList, draftsSidebar, pendingCount } from './drafts';
 import { nextPublication } from './week';
 import { hasRelease, makesVideos, statusLabel } from './kinds';
@@ -68,10 +68,10 @@ export const strategyPage = (p: Project) => {
   return (strategyTabs(p).find((t) => t.page === last) ?? STRATEGY_TABS[0]).page;
 };
 
-/** Les onglets de l'Identité : Visuel, et Voix pour un projet qui fait des vidéos. */
-export const identityTabs = (p: Project, on: 'identity' | 'voice') =>
+/** Les onglets de l'Identité : Visuel, et Voix off et Musique pour un projet qui fait des vidéos. */
+export const identityTabs = (p: Project, on: 'identity' | 'voice' | 'music') =>
   makesVideos(p.formats)
-    ? `<nav class="tabs" aria-label="Identité">${([['identity', 'palette', 'Visuel'], ['voice', 'mic', 'Voix off']] as const)
+    ? `<nav class="tabs" aria-label="Identité">${([['identity', 'palette', 'Visuel'], ['voice', 'mic', 'Voix off'], ['music', 'music', 'Musique']] as const)
         .map(([page, ic, label]) => `<button class="tab ${on === page ? 'on' : ''}" data-page="${page}">${icon(ic, 13)} ${label}</button>`)
         .join('')}</nav>`
     : '';
@@ -87,8 +87,8 @@ export const PROJECT_MENU: { page: ProjectPage | 'strategy'; icon: IconName; lab
   { page: 'settings', icon: 'sliders', label: 'Réglages du projet' },
 ];
 
-/** L'entrée du menu qui correspond à une page (les onglets de la Stratégie, la Voix dans l'Identité). */
-export const menuOf = (page: ProjectPage) => (STRATEGY_PAGES.has(page) ? 'strategy' : page === 'voice' ? 'identity' : page);
+/** L'entrée du menu qui correspond à une page (les onglets de la Stratégie, la Voix et la Musique dans l'Identité). */
+export const menuOf = (page: ProjectPage) => (STRATEGY_PAGES.has(page) ? 'strategy' : page === 'voice' || page === 'music' ? 'identity' : page);
 
 function projectSidebar(p: Project, page: ProjectPage) {
   const usable = p.media.filter((m) => m.usable).length;
@@ -168,16 +168,17 @@ function autoPill() {
     </div></details>`;
 }
 
-const SETTINGS_MENU: { id: 'networks' | 'claude' | 'comments' | 'auto'; icon: IconName; label: string }[] = [
+const SETTINGS_MENU: { id: SettingsSection; icon: IconName; label: string }[] = [
   { id: 'networks', icon: 'share', label: 'Réseaux et comptes' },
   { id: 'claude', icon: 'sparkles', label: 'Claude' },
   { id: 'comments', icon: 'message', label: 'Commentaires' },
   { id: 'auto', icon: 'clock', label: 'Automatisation' },
+  { id: 'models', icon: 'brain', label: 'Modèles IA' },
 ];
 
 function settingsSidebar(section: string) {
   return `
-    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les comptes où l’app publie, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul.</p></div>
+    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les comptes où l’app publie, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul, les modèles d’IA installés.</p></div>
     <div class="side-group">
       ${SETTINGS_MENU.map((m) => item(`data-settings-section="${m.id}"`, m.icon, m.label, section === m.id)).join('')}
     </div>`;

@@ -1,29 +1,33 @@
-//! Commandes de la voix off : les voix de VoiceStudio, celle de chaque langue d'un projet, l'essai
-//! d'une voix, la création d'une voix d'après une description (mots d'OmniVoice, ou description libre
-//! puis copie de l'essai gardé), les phrases d'une vidéo de l'Atelier.
+//! Commandes de la voix off : les voix créées dans l'app (description libre, essais, voix gardée),
+//! celle de chaque langue d'un projet, l'essai d'une voix, les phrases d'une vidéo de l'Atelier.
+//! Les voix sont dites par VoxCPM2, installé depuis Réglages › Modèles IA.
 
+use serde::Serialize;
 use tauri::State;
 
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::atelier::{self, Detail};
 use crate::engine::config;
-use crate::engine::voice::designer::{self, Take};
+use crate::engine::models::{self, ModelId};
+use crate::engine::voice::designer::{self, Saved, Take};
 use crate::engine::voice::settings::{self, LangVoice};
-use crate::engine::voice::studio::{self, Catalog, Status};
 use crate::engine::voice::{self, VoiceDef};
 
-#[tauri::command]
-pub async fn voice_status() -> Status {
-    studio::status().await
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Library {
+    /// VoxCPM2 est installé.
+    pub ready: bool,
+    pub model: &'static str,
+    pub licence: &'static str,
+    pub voices: Vec<Saved>,
 }
 
-/// Les voix utilisables dans une langue ; `start` ouvre VoiceStudio s'il est fermé.
+/// Les voix de l'app, et si le modèle est là pour les faire parler.
 #[tauri::command]
-pub async fn voice_catalog(state: State<'_, AppState>, lang: String, start: bool) -> CmdResult<Catalog> {
-    if start {
-        studio::ensure().await.map_err(err)?;
-    }
-    studio::catalog(&lang, &designer::made(&state.ws)).await.map_err(err)
+pub fn voice_library(state: State<'_, AppState>) -> Library {
+    let spec = ModelId::Voice.spec();
+    Library { ready: models::installed(ModelId::Voice), model: spec.name, licence: spec.licence, voices: designer::list(&state.ws) }
 }
 
 #[tauri::command]
@@ -34,33 +38,37 @@ pub fn voice_settings(state: State<'_, AppState>, game_id: String) -> CmdResult<
 /// Choisit la voix d'une langue du projet (None : plus de voix off).
 #[tauri::command]
 pub fn voice_set(state: State<'_, AppState>, game_id: String, lang: String, voice: Option<VoiceDef>) -> CmdResult<Vec<LangVoice>> {
+    if let Some(v) = &voice {
+        designer::reference(&state.ws, &v.id).map_err(err)?;
+    }
     settings::save(&state.ws, &game_id, &lang, voice.as_ref()).map_err(err)?;
     settings::list(&state.ws, &game_id).map_err(err)
 }
 
-/// Fait dire une phrase d'essai ; renvoie le chemin du fichier à écouter.
+/// Fait dire une phrase de présentation du projet ; renvoie le chemin du fichier à écouter.
 #[tauri::command]
 pub async fn voice_sample(state: State<'_, AppState>, game_id: String, lang: String, voice: VoiceDef) -> CmdResult<String> {
     let game = config::load_locale(&state.ws, &game_id, &lang).map_err(err)?;
     voice::sample(&state.ws, &game, &voice).await.map_err(err)
 }
 
-/// Crée une voix dans VoiceStudio d'après des mots de description (genre, âge, hauteur, style).
+/// Un essai de voix décrite librement : le fichier à écouter.
 #[tauri::command]
-pub async fn voice_design(lang: String, name: String, words: Vec<String>) -> CmdResult<VoiceDef> {
-    studio::design(&name, &lang, &words).await.map_err(err)
+pub async fn voice_try(state: State<'_, AppState>, lang: String, description: String) -> CmdResult<Take> {
+    designer::try_voice(&state.ws, &lang, &description).await.map_err(err)
 }
 
-/// Un essai de voix décrite librement (VoxCPM2) : le fichier à écouter.
+/// Garde la voix d'un essai : elle restera la même d'une vidéo à l'autre.
 #[tauri::command]
-pub async fn voice_try(state: State<'_, AppState>, engine: String, lang: String, description: String) -> CmdResult<Take> {
-    designer::try_voice(&state.ws, &engine, &lang, &description).await.map_err(err)
+pub fn voice_keep(state: State<'_, AppState>, lang: String, name: String, description: String, take: Take) -> CmdResult<VoiceDef> {
+    designer::keep(&state.ws, &lang, &name, &description, &take).map_err(err)
 }
 
-/// Garde la voix d'un essai : copiée dans VoiceStudio, elle restera la même d'une vidéo à l'autre.
+/// Supprime une voix qu'aucun projet n'a choisie.
 #[tauri::command]
-pub async fn voice_keep(state: State<'_, AppState>, engine: String, lang: String, name: String, description: String, take: Take) -> CmdResult<VoiceDef> {
-    designer::keep(&state.ws, &engine, &lang, &name, &description, &take).await.map_err(err)
+pub fn voice_remove(state: State<'_, AppState>, id: String) -> CmdResult<Library> {
+    designer::remove(&state.ws, &id).map_err(err)?;
+    Ok(voice_library(state))
 }
 
 /// Génère les phrases qui manquent à une vidéo de l'Atelier ; renvoie la vidéo à jour.
@@ -68,7 +76,7 @@ pub async fn voice_keep(state: State<'_, AppState>, engine: String, lang: String
 pub async fn atelier_voice(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<Detail> {
     let game = config::load_game(&state.ws, &game_id).map_err(err)?;
     if !game.voice.as_ref().is_some_and(VoiceDef::usable) {
-        return Err(err(anyhow::anyhow!("Choisis d'abord la voix du projet (page Voix off)")));
+        return Err(err(anyhow::anyhow!("Choisis d'abord la voix du projet (Identité › Voix off)")));
     }
     let post = atelier::work_post(&state.ws, &game_id, &id).map_err(err)?;
     voice::prepare(&state.ws, &game, &post).await.map_err(err)?;

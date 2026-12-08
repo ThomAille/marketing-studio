@@ -3,11 +3,11 @@ import { claudeView, loadClaudeSettings } from './settingsClaude';
 import { api, NETWORKS, type CommentSettings, type Health, type Profile, type Project, type Skill, type StudioForm } from './api';
 import { DIRECT, networkCard, networkState, networkUses, savedMessage, type DirectNetwork } from './direct';
 import { dateShort, esc } from './format';
+import { loadModels, modelsView } from './models';
+import type { SettingsSection } from './state';
 
 type Ctx = { health: Health | null; projects: Project[]; section: SettingsSection };
 
-/** Les trois parties des Réglages, chacune sur sa page. */
-export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto';
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: string }[] = [
   {
     id: 'networks',
@@ -21,6 +21,11 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: stri
   },
   { id: 'comments', label: 'Commentaires', lead: 'Les réponses automatiques, projet par projet.' },
   { id: 'auto', label: 'Automatisation', lead: 'Ce qui tourne tout seul sur ce Mac, et quand.' },
+  {
+    id: 'models',
+    label: 'Modèles IA',
+    lead: 'Les modèles d’IA qui tournent sur ce Mac, sans abonnement : la voix off, la musique et les clips animés des vidéos. Chacun s’installe à la demande.',
+  },
 ];
 
 const s = {
@@ -205,7 +210,12 @@ function view() {
   const f = s.form;
   if (!f || !health) return '<p class="muted">Chargement…</p>';
   const meta = SETTINGS_SECTIONS.find((x) => x.id === section) ?? SETTINGS_SECTIONS[0];
-  const body = meta.id === 'claude' ? claudeView() : meta.id === 'comments' ? commentsView(projects) : meta.id === 'auto' ? autoView(health, f) : networksView(health, projects, f);
+  const body =
+    meta.id === 'claude' ? claudeView()
+    : meta.id === 'comments' ? commentsView(projects)
+    : meta.id === 'auto' ? autoView(health, f)
+    : meta.id === 'models' ? modelsView()
+    : networksView(health, projects, f);
   return `
   <div class="page settings">
     <header class="page-head"><div><p class="eyebrow">Réglages · ce Mac</p><h1>${meta.label}</h1><p class="lead">${meta.lead}</p></div></header>
@@ -271,7 +281,7 @@ export function renderSettings() {
 
 export async function loadSettings() {
   try {
-    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings(), loadClaudeSettings()]);
+    [s.form, s.skills, s.comments] = await Promise.all([api.studioForm(), api.skills(), api.commentSettings(), loadClaudeSettings(), loadModels()]);
   } catch (e) {
     notify(String(e), 'error');
   }

@@ -5,6 +5,7 @@ mod commands;
 mod comment_commands;
 mod identity_commands;
 mod media_commands;
+mod model_commands;
 pub mod engine;
 mod post_commands;
 mod voice_commands;
@@ -102,15 +103,21 @@ pub fn run() {
             identity_commands::identity_load,
             identity_commands::identity_save,
             identity_commands::identity_add_font,
-            voice_commands::voice_status,
-            voice_commands::voice_catalog,
+            voice_commands::voice_library,
             voice_commands::voice_settings,
             voice_commands::voice_set,
             voice_commands::voice_sample,
-            voice_commands::voice_design,
             voice_commands::voice_try,
             voice_commands::voice_keep,
+            voice_commands::voice_remove,
             voice_commands::atelier_voice,
+            model_commands::models_status,
+            model_commands::models_install,
+            model_commands::models_uninstall,
+            model_commands::music_project,
+            model_commands::music_style_save,
+            model_commands::music_compose,
+            model_commands::music_remove,
             commands::skills,
             commands::project_form,
             commands::project_save,

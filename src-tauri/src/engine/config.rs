@@ -234,7 +234,7 @@ pub struct Game {
     /// Ce qu'est le projet (voir `KINDS`) ; absent : un jeu.
     #[serde(default)]
     pub kind: Option<String>,
-    /// Voix off des vidéos (VoiceStudio), dans la langue de cette vue du projet.
+    /// Voix off des vidéos (une voix de l’app, dite par VoxCPM2), dans la langue de cette vue du projet.
     #[serde(default)]
     pub voice: Option<super::voice::VoiceDef>,
     /// Formats que le projet publie (voir `FORMATS`) ; vide : la vidéo seule.
