@@ -10,6 +10,7 @@ import { postStep } from './lexicon';
 import { installPill } from './setup';
 import { ALL, NONE, folderName, openFolder } from './library';
 import { librarySubnav } from './libraryView';
+import { toConnect } from './networksPage';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -79,13 +80,14 @@ export const identityTabs = (p: Project, on: 'identity' | 'voice' | 'music') =>
         .join('')}</nav>`
     : '';
 
-/** Le menu d'un projet : sept entrées, dans l'ordre du travail. */
+/** Le menu d'un projet : huit entrées, dans l'ordre du travail. */
 export const PROJECT_MENU: { page: ProjectPage | 'strategy'; icon: IconName; label: string }[] = [
   { page: 'overview', icon: 'overview', label: 'Vue d’ensemble' },
   { page: 'atelier', icon: 'board', label: 'Contenus' },
   { page: 'strategy', icon: 'target', label: 'Stratégie' },
   { page: 'media', icon: 'image', label: 'Médiathèque' },
   { page: 'identity', icon: 'palette', label: 'Identité' },
+  { page: 'networks', icon: 'share', label: 'Réseaux' },
   { page: 'review', icon: 'chart', label: 'Bilan' },
   { page: 'settings', icon: 'sliders', label: 'Réglages du projet' },
 ];
@@ -103,6 +105,10 @@ function projectSidebar(p: Project, page: ProjectPage) {
     }
     if (it.page === 'atelier') return waiting ? `<span class="count warn" title="À valider">${waiting}</span>` : '';
     if (it.page === 'media') return `<span class="count">${usable}</span>`;
+    if (it.page === 'networks') {
+      const missing = toConnect(p, app.health);
+      return missing ? `<span class="count warn" title="À connecter">${missing}</span>` : '';
+    }
     if (it.page === 'settings') return `<span class="count" title="Langues">${p.languages?.length ?? 1}</span>`;
     return '';
   };
@@ -175,7 +181,7 @@ function autoPill() {
 }
 
 const SETTINGS_MENU: { id: SettingsSection; icon: IconName; label: string }[] = [
-  { id: 'networks', icon: 'share', label: 'Réseaux et comptes' },
+  { id: 'networks', icon: 'share', label: 'Apps des réseaux' },
   { id: 'claude', icon: 'sparkles', label: 'Claude' },
   { id: 'comments', icon: 'message', label: 'Commentaires' },
   { id: 'auto', icon: 'clock', label: 'Automatisation' },
@@ -184,7 +190,7 @@ const SETTINGS_MENU: { id: SettingsSection; icon: IconName; label: string }[] = 
 
 function settingsSidebar(section: string) {
   return `
-    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les comptes où l’app publie, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul, ce qui est installé (outils, moteur vidéo, modèles d’IA).</p></div>
+    <div class="side-head"><h2>Réglages</h2><p>Propres à ce Mac : les apps des réseaux, comment Claude travaille, les réponses aux commentaires, ce qui tourne tout seul, ce qui est installé (outils, moteur vidéo, modèles d’IA).</p></div>
     <div class="side-group">
       ${SETTINGS_MENU.map((m) => item(`data-settings-section="${m.id}"`, m.icon, m.label, section === m.id)).join('')}
     </div>`;

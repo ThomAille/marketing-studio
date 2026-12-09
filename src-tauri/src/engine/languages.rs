@@ -300,6 +300,23 @@ pub fn remove(ws: &Workspace, id: &str, lang: &str) -> Result<()> {
     write(&path, &raw)
 }
 
+/// Choisit le mode d'un réseau pour ce projet (YouTube, Instagram : « auto » ou « draft »).
+pub fn set_publish_mode(ws: &Workspace, id: &str, network: &str, mode: &str) -> Result<()> {
+    if !super::manual::DRAFTABLE.contains(&network) {
+        bail!("Ce réseau n'a qu'un mode de publication : {network}");
+    }
+    if !["auto", "draft"].contains(&mode) {
+        bail!("Mode inconnu : {mode}");
+    }
+    let path = game_path(ws, id);
+    let mut raw = read(&path)?;
+    if !raw["publishModes"].is_object() {
+        raw["publishModes"] = Value::Object(Map::new());
+    }
+    raw["publishModes"][network] = json!(mode);
+    write(&path, &raw)
+}
+
 /// Active ou met en pause une langue (la langue principale : tout le projet).
 pub fn set_active(ws: &Workspace, id: &str, lang: &str, on: bool) -> Result<()> {
     let path = game_path(ws, id);

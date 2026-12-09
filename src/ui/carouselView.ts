@@ -316,7 +316,7 @@ function mediaTab(p: Project, d: CarouselDetail) {
 }
 
 export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean) {
-  const body = C.tab === 'post' ? postPublishTab(d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow);
+  const body = C.tab === 'post' ? postPublishTab(p, d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow);
   const error = d.error ? `<div class="problems"><strong>${icon('alert', 13)} La maquette écrite ne se lit pas</strong><span>${esc(d.error)}</span><span>L’aperçu montre la dernière version gardée.</span></div>` : '';
   return `${tabs(d)}${error}${body}`;
 }

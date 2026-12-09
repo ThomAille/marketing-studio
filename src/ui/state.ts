@@ -4,7 +4,7 @@ import {
 
 export type ProjectPage =
   | 'overview' | 'positioning' | 'content' | 'calendar' | 'launch' | 'growth' | 'review'
-  | 'media' | 'atelier' | 'identity' | 'voice' | 'music' | 'settings';
+  | 'media' | 'atelier' | 'identity' | 'voice' | 'music' | 'networks' | 'settings';
 
 /** Les parties des Réglages, chacune sur sa page. */
 export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto' | 'models';

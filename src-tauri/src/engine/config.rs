@@ -262,6 +262,9 @@ pub struct Game {
     /// Autres projets que Claude lit pour écrire celui-ci (bilans, nouveautés, chiffres).
     #[serde(default)]
     pub related: Vec<String>,
+    /// Mode choisi pour ce projet, par réseau (« auto » ou « draft ») ; absent : celui des Réglages.
+    #[serde(default)]
+    pub publish_modes: BTreeMap<String, String>,
     /// Piliers définis par la stratégie de contenu (strategy/content.json).
     #[serde(skip)]
     pub pillar_ids: Vec<String>,

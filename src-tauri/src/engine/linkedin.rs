@@ -55,7 +55,7 @@ fn scopes_of(v: &Value) -> Vec<String> {
 /// Ouvre la page d'autorisation LinkedIn dans le navigateur et enregistre le membre.
 pub async fn connect(ws: &Workspace, account: &str, open: impl Fn(&str) -> Result<()>) -> Result<Connection> {
     let (id, secret) = connections::app_credentials(ws, "linkedin")
-        .ok_or_else(|| anyhow!("Renseigne d'abord l'ID client de ton app LinkedIn dans les Réglages (Réseaux et comptes)"))?;
+        .ok_or_else(|| anyhow!("Renseigne d'abord l'ID client de ton app LinkedIn dans Réglages › Apps des réseaux"))?;
     let redirect = redirect(ws).ok_or_else(|| anyhow!("Renseigne d'abord l'adresse de retour (page https de ton site) de ton app LinkedIn dans les Réglages"))?;
     let lb = Loopback::bind().await?;
     let state = oauth::site_state(lb.port)?;
@@ -193,7 +193,7 @@ impl Client {
     pub fn for_account(ws: &Workspace, account: &str) -> Result<Self> {
         let conn = connections::get(ws, "linkedin", account).ok_or_else(|| anyhow!("LinkedIn n'est pas connecté pour le compte « {account} »"))?;
         if conn.expires.is_some_and(|e| e <= Utc::now()) {
-            bail!("La connexion LinkedIn a expiré (60 jours) : reconnecte-la dans Réglages › Réseaux et comptes");
+            bail!("La connexion LinkedIn a expiré (60 jours) : reconnecte-la (projet › Réseaux)");
         }
         let token = config::secret(ws, &connections::token_var("linkedin", account)).ok_or_else(|| anyhow!("Jeton LinkedIn absent : reconnecte le compte"))?;
         let id = conn.id.ok_or_else(|| anyhow!("Identifiant du membre LinkedIn absent : reconnecte le compte"))?;

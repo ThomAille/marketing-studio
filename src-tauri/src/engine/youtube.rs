@@ -33,7 +33,7 @@ pub fn video_url(id: &str) -> String {
 /// Ouvre la page de connexion Google dans le navigateur et enregistre la chaîne choisie.
 pub async fn connect(ws: &Workspace, account: &str, open: impl Fn(&str) -> Result<()>) -> Result<Connection> {
     let (client_id, client_secret) =
-        connections::app_credentials(ws, "youtube").ok_or_else(|| anyhow!("Renseigne d'abord l'ID client Google dans les Réglages (Publication directe)"))?;
+        connections::app_credentials(ws, "youtube").ok_or_else(|| anyhow!("Renseigne d'abord l'ID client Google dans Réglages › Apps des réseaux"))?;
     let lb = Loopback::bind().await?;
     let redirect = format!("http://127.0.0.1:{}", lb.port);
     let state = oauth::random_hex(16)?;
@@ -251,7 +251,7 @@ impl Client {
             if reason == "commentsDisabled" {
                 return Ok(Vec::new());
             }
-            bail!("YouTube refuse la lecture des commentaires ({}) : reconnecte la chaîne (Réglages)", oauth::error_message(&v));
+            bail!("YouTube refuse la lecture des commentaires ({}) : reconnecte la chaîne (projet › Réseaux)", oauth::error_message(&v));
         }
         let v = oauth::json_or_error(resp, "YouTube").await?;
         Ok(parse_threads(&v, channel))

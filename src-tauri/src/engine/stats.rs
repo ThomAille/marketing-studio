@@ -23,8 +23,8 @@ const KEEP_DAYS: i64 = 30;
 /// Un point par jour au plus dans l'historique, gardé deux mois.
 const HISTORY_MAX: usize = 60;
 const TIKTOK_SCOPE_MISSING: &str =
-    "TikTok ne donne pas encore les chiffres : coche le scope video.list dans ton app TikTok (Login Kit), puis reconnecte le compte dans Réglages";
-const INSTAGRAM_INSIGHTS_MISSING: &str = "Instagram ne donne que les j'aime et les commentaires : ajoute la permission instagram_manage_insights à la configuration de connexion de ton app Meta, puis reconnecte le compte dans Réglages pour avoir les vues et les partages";
+    "TikTok ne donne pas encore les chiffres : coche le scope video.list dans ton app TikTok (Login Kit), puis reconnecte le compte (projet › Réseaux)";
+const INSTAGRAM_INSIGHTS_MISSING: &str = "Instagram ne donne que les j'aime et les commentaires : ajoute la permission instagram_manage_insights à la configuration de connexion de ton app Meta, puis reconnecte le compte (projet › Réseaux) pour avoir les vues et les partages";
 /// Reel publié à la main dont on n'a que le lien : « code:<code court> » à la place de l'identifiant.
 const CODE: &str = "code:";
 

@@ -136,7 +136,7 @@ pub async fn schedule(
         .get(&k)
         .filter(|e| e.slot == Some(slot))
         .and_then(|e| e.direct.get("youtube").filter(|d| matches!(d.state, DirectState::Scheduled | DirectState::Draft) && d.account == account).cloned());
-    let draft = |p: &str| super::manual::is_draft(studio, p);
+    let draft = |p: &str| super::manual::is_draft(studio, game, p);
     for p in config::auto_platforms(studio, game) {
         match p.as_str() {
             "youtube" if previous.is_some() => {

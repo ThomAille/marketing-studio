@@ -25,17 +25,26 @@ use super::workspace::Workspace;
 /// Réseaux qu'on peut passer en brouillon (TikTok l'est toujours, X jamais).
 pub const DRAFTABLE: &[&str] = &["youtube", "instagram"];
 
-/// Mode d'un réseau : "draft" ou "auto".
-pub fn mode(studio: &Studio, network: &str) -> &'static str {
-    if network == "tiktok" || DRAFTABLE.contains(&network) && studio.publish_modes.get(network).is_some_and(|m| m == "draft") {
+fn resolve(network: &str, chosen: Option<&String>) -> &'static str {
+    if network == "tiktok" || DRAFTABLE.contains(&network) && chosen.is_some_and(|m| m == "draft") {
         "draft"
     } else {
         "auto"
     }
 }
 
-pub fn is_draft(studio: &Studio, network: &str) -> bool {
-    mode(studio, network) == "draft"
+/// Mode d'un réseau dans les Réglages (celui des projets qui n'ont rien choisi) : "draft" ou "auto".
+pub fn mode(studio: &Studio, network: &str) -> &'static str {
+    resolve(network, studio.publish_modes.get(network))
+}
+
+/// Mode d'un réseau pour ce projet : le sien s'il en a choisi un, sinon celui des Réglages.
+pub fn mode_for(studio: &Studio, game: &Game, network: &str) -> &'static str {
+    resolve(network, game.publish_modes.get(network).or_else(|| studio.publish_modes.get(network)))
+}
+
+pub fn is_draft(studio: &Studio, game: &Game, network: &str) -> bool {
+    mode_for(studio, game, network) == "draft"
 }
 
 /// Le jour du post (passage quotidien, sinon dès trois heures avant), la vidéo Instagram en
@@ -240,9 +249,22 @@ pub(crate) mod tests {
     #[test]
     fn tiktok_is_always_a_draft_and_x_never() {
         let s = studio(&[("instagram", "draft"), ("x", "draft"), ("youtube", "auto")]);
-        assert!(is_draft(&s, "tiktok") && is_draft(&s, "instagram"));
-        assert!(!is_draft(&s, "youtube") && !is_draft(&s, "x"));
-        assert!(!is_draft(&studio(&[]), "instagram"));
+        let g = crate::engine::plan::tests::game();
+        assert!(is_draft(&s, &g, "tiktok") && is_draft(&s, &g, "instagram"));
+        assert!(!is_draft(&s, &g, "youtube") && !is_draft(&s, &g, "x"));
+        assert!(!is_draft(&studio(&[]), &g, "instagram"));
+    }
+
+    #[test]
+    fn a_project_mode_wins_over_the_settings() {
+        let s = studio(&[("instagram", "draft")]);
+        let mut g = crate::engine::plan::tests::game();
+        g.publish_modes.insert("instagram".into(), "auto".into());
+        g.publish_modes.insert("youtube".into(), "draft".into());
+        g.publish_modes.insert("tiktok".into(), "auto".into());
+        assert!(!is_draft(&s, &g, "instagram") && is_draft(&s, &g, "youtube"));
+        assert!(is_draft(&s, &g, "tiktok"), "TikTok reste un brouillon");
+        assert_eq!(mode(&s, "instagram"), "draft", "les Réglages gardent leur valeur");
     }
 
     #[test]

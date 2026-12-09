@@ -11,7 +11,7 @@ export type DirectNetwork = 'youtube' | 'tiktok' | 'instagram' | 'linkedin' | 'x
 export const DIRECT: DirectNetwork[] = ['youtube', 'tiktok', 'instagram', 'linkedin', 'x'];
 export const isDirect = (id: string): id is DirectNetwork => (DIRECT as string[]).includes(id);
 
-const LABEL: Record<DirectNetwork, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', linkedin: 'LinkedIn', x: 'X' };
+export const LABEL: Record<DirectNetwork, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', linkedin: 'LinkedIn', x: 'X' };
 /** Réseaux dont l'app a besoin d'une adresse de retour https (page de connexion du site). */
 const NEEDS_REDIRECT = new Set<DirectNetwork>(['instagram', 'linkedin']);
 /** LinkedIn : la connexion dure 60 jours ; l'app prévient une semaine avant. */
@@ -122,7 +122,7 @@ const LI_STEPS = `<ol class="steps">
 </ol>
 <p class="hint">L’app publie au moment du créneau, une fois le post validé : LinkedIn ne programme pas les posts lui-même. Un carrousel part comme un document PDF, une page par diapositive.</p>`;
 
-const STEPS: Record<DirectNetwork, string> = { youtube: YT_STEPS, tiktok: TT_STEPS, instagram: IG_STEPS, linkedin: LI_STEPS, x: X_STEPS };
+export const STEPS: Record<DirectNetwork, string> = { youtube: YT_STEPS, tiktok: TT_STEPS, instagram: IG_STEPS, linkedin: LI_STEPS, x: X_STEPS };
 
 type CardText = { id: string; secret: string; idName: string; secretName: string };
 
@@ -173,7 +173,7 @@ export function savedMessage(h: Health | null, network: DirectNetwork) {
 }
 
 /** Identifiants de l'app : ce qui est enregistré, puis le formulaire (replié une fois tout enregistré). */
-function appForm(h: Health, network: DirectNetwork) {
+export function appForm(h: Health, network: DirectNetwork) {
   const c = CARD[network];
   const a = savedApp(h, network);
   const ig = network === 'instagram';
@@ -200,12 +200,8 @@ function appForm(h: Health, network: DirectNetwork) {
     : `${saved}${form}`;
 }
 
-/** L'@ X déclaré dans les réseaux du premier projet qui publie avec ce compte. */
-const xHandleFor = (projects: Project[], account: string) =>
-  projects.find((p) => accountOf(p) === account)?.socials.find((s) => s.platform === 'x')?.profile;
-
 /** Un compte qui publie sur un réseau, et les projets (ou les coulisses) qui le font publier. */
-export type NetworkUse = { account: string; users: { name: string; color: string }[] };
+export type NetworkUse = { account: string; users: { id?: string; name: string; color: string }[] };
 
 /**
  * Comptes qui publient sur ce réseau : chaque langue active d'un projet actif qui a ce réseau, puis
@@ -218,7 +214,7 @@ export function networkUses(
   coulisses: string | null,
 ): NetworkUse[] {
   const out: NetworkUse[] = [];
-  const add = (account: string, user: { name: string; color: string } | null) => {
+  const add = (account: string, user: NetworkUse['users'][number] | null) => {
     let row = out.find((a) => a.account === account);
     if (!row) out.push((row = { account, users: [] }));
     if (user && !row.users.some((u) => u.name === user.name)) row.users.push(user);
@@ -233,7 +229,7 @@ export function networkUses(
       if (!nets.includes(network)) continue;
       const many = p.languages.filter((x) => x.active).length > 1;
       const name = many && l ? `${p.name} (${l.lang.toUpperCase()})` : p.name;
-      add(l?.account || accountOf(p), { name: p.active ? name : `${name} · en pause`, color: p.color });
+      add(l?.account || accountOf(p), { id: p.id, name: p.active ? name : `${name} · en pause`, color: p.color });
     }
   }
   // Les coulisses sont des vidéos : pas sur LinkedIn.
@@ -244,8 +240,8 @@ export function networkUses(
 
 type Mode = { id: string; label: string; locked?: string };
 
-/** Ce que l'app sait faire sur chaque réseau. Le mode vaut pour tous les comptes du réseau. */
-const MODES: Record<DirectNetwork, Mode[]> = {
+/** Ce que l'app sait faire sur chaque réseau. Le mode se choisit dans chaque projet (page Réseaux). */
+export const MODES: Record<DirectNetwork, Mode[]> = {
   youtube: [{ id: 'auto', label: 'Publie seule' }, { id: 'draft', label: 'Brouillon' }],
   instagram: [{ id: 'auto', label: 'Publie seule' }, { id: 'draft', label: 'Brouillon' }],
   linkedin: [{ id: 'auto', label: 'Publie seule' }],
@@ -253,7 +249,7 @@ const MODES: Record<DirectNetwork, Mode[]> = {
   x: [{ id: 'browser', label: 'Navigateur' }],
 };
 
-const MODE_NOTE: Record<DirectNetwork, Record<string, string>> = {
+export const MODE_NOTE: Record<DirectNetwork, Record<string, string>> = {
   youtube: {
     auto: 'Envoyé en privé sur la chaîne, public tout seul à l’heure du créneau.',
     draft: 'Vidéo privée déjà titrée : tu la rends publique dans YouTube Studio.',
@@ -267,7 +263,7 @@ const MODE_NOTE: Record<DirectNetwork, Record<string, string>> = {
   x: { browser: 'Publié par Claude dans ton navigateur à l’heure prévue (Mac allumé, extension Claude in Chrome).' },
 };
 
-const ROUTE: Record<DirectNetwork, string> = {
+export const ROUTE: Record<DirectNetwork, string> = {
   youtube: 'API YouTube Data · ton client OAuth de bureau',
   tiktok: 'Content Posting API · brouillons',
   instagram: 'API Instagram · compte professionnel',
@@ -275,14 +271,14 @@ const ROUTE: Record<DirectNetwork, string> = {
   x: 'Claude dans ton navigateur · sans l’API de X',
 };
 
-const KEY: Record<DirectNetwork, string> = { youtube: 'YT', tiktok: 'TT', instagram: 'IG', linkedin: 'IN', x: 'X' };
+export const KEY: Record<DirectNetwork, string> = { youtube: 'YT', tiktok: 'TT', instagram: 'IG', linkedin: 'IN', x: 'X' };
 
 /** Mode en vigueur pour un réseau (`publishModes` des réglages ; TikTok et X n'en ont qu'un). */
 export const modeOf = (network: DirectNetwork, publishModes: Record<string, string>) =>
   network === 'tiktok' ? 'draft' : network === 'x' ? 'browser' : network === 'linkedin' ? 'auto' : (publishModes[network] ?? 'auto');
 
 /** Ce qui arrive aux posts d'un compte pas encore connecté. */
-const notLinked = (network: DirectNetwork, uploadPost: boolean) =>
+export const notLinked = (network: DirectNetwork, uploadPost: boolean) =>
   network === 'instagram'
     ? 'Pas connecté : ses Reels sont à publier toi-même, l’app prépare la vidéo et la légende.'
     : network === 'linkedin'
@@ -302,8 +298,8 @@ export function networkState(network: DirectNetwork, h: Health, uses: NetworkUse
   return { connected, missing: used.length - connected };
 }
 
-/** Carte d'un réseau dans Réglages › Réseaux et comptes : mode, comptes, mise en place. */
-export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[], publishModes: Record<string, string>, projects: Project[] = []) {
+/** Carte d'un réseau dans Réglages › Apps des réseaux : l'app du réseau sur ce Mac, et les comptes qui s'en servent. */
+export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[]) {
   const ready = appReady(h, network);
   const { connected, missing } = networkState(network, h, uses);
   const used = uses.some((u) => u.users.length);
@@ -317,27 +313,27 @@ export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[
       : missing
         ? [missing > 1 ? `${missing} à connecter` : 'À connecter', 'warn']
         : [network === 'x' ? 'Activé' : 'Connecté', 'ok'];
-  const mode = modeOf(network, publishModes);
-  const modes = MODES[network]
-    .map(
-      (m) =>
-        `<button type="button" class="seg ${m.id === mode ? 'on' : ''}" ${m.locked ? `disabled title="${esc(m.locked)}"` : `data-mode="${network}|${m.id}"`} aria-pressed="${m.id === mode}">${esc(m.label)}</button>`,
-    )
-    .join('');
   const rows = uses
     .map((u) => {
       const c = connectionOf(h, network, u.account);
-      const control = connectControl(h, network, u.account, network === 'x' ? xHandleFor(projects, u.account) : undefined);
-      const who = u.users.length ? u.users.map((x) => esc(x.name)).join(' · ') : 'aucun projet ne publie avec ce compte';
-      const note = c || !u.users.length ? '' : `<span class="acct-note">${ready ? notLinked(network, h.apiKey) : 'Configure d’abord l’app du réseau, en bas de la carte.'}</span>`;
+      const who = u.users.length
+        ? u.users.map((x) => (x.id ? `<button type="button" class="link-btn" data-go-project="${esc(x.id)}|networks">${esc(x.name)}</button>` : esc(x.name))).join(' · ')
+        : 'aucun projet ne publie avec ce compte';
+      const status = c
+        ? `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>`
+        : u.users.length
+          ? `<span class="chip ${ready ? 'warn' : ''}">${network === 'x' ? 'pas activé' : 'pas connecté'}</span>`
+          : '';
+      // Une connexion qu'aucun projet n'utilise se retire ici ; les autres se gèrent dans leur projet.
+      const drop = c && !u.users.length ? `<button type="button" class="ghost small" data-disconnect-direct="${network}|${esc(u.account)}">${network === 'x' ? 'Désactiver' : 'Déconnecter'}</button>` : '';
       return `<div class="acct ${u.users.length ? '' : 'unused'}">
         <span class="acct-dots">${(u.users.length ? u.users : [{ color: '#4a4e5b' }]).map((x) => `<i style="background:${esc(x.color)}"></i>`).join('')}</span>
-        <span class="acct-text"><span class="acct-name">${esc(u.account)}</span><span class="acct-who">${who}</span>${note}</span>
-        <span class="acct-ctl">${control}</span>
+        <span class="acct-text"><span class="acct-name">${esc(u.account)}</span><span class="acct-who">${who}</span></span>
+        <span class="acct-ctl">${status}${drop}</span>
       </div>`;
     })
     .join('');
-  const setupOpen = !ready || (network === 'x' && !connected && used);
+  const setupOpen = !ready;
   return `
   <section class="net-card" aria-label="${LABEL[network]}">
     <div class="net-head">
@@ -345,11 +341,8 @@ export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[
       <span class="net-title"><strong>${LABEL[network]}</strong><span>${ROUTE[network]}</span></span>
       <span class="net-state ${tone}"><i></i>${state}</span>
     </div>
-    <div class="net-mode">
-      <div class="segs" role="group" aria-label="Mode de publication ${LABEL[network]}">${modes}</div>
-      <span>${MODE_NOTE[network][mode] ?? ''}</span>
-    </div>
-    ${rows ? `<div class="accts">${rows}</div>` : `<p class="muted net-empty">Aucun projet ne publie sur ${LABEL[network]} : ajoute-le dans les réglages d’un projet.</p>`}
+    ${rows ? `<div class="accts">${rows}</div>` : `<p class="muted net-empty">Aucun projet ne publie sur ${LABEL[network]} : ajoute-le sur la page Réseaux d’un projet.</p>`}
+    ${connected || missing ? '<p class="hint net-empty">Connexion et mode de chaque compte : sur la page Réseaux de son projet.</p>' : ''}
     <details class="net-setup" data-open-key="${network}-steps" ${setupOpen ? 'open' : ''}>
       <summary>${ready ? (network === 'x' ? 'Mise en place dans le navigateur' : 'Identifiants de l’app et mise en place') : 'Mise en place (une fois, une dizaine de minutes)'}</summary>
       ${STEPS[network]}

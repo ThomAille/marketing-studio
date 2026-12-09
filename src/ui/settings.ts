@@ -12,8 +12,8 @@ type Ctx = { health: Health | null; projects: Project[]; section: SettingsSectio
 export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: string }[] = [
   {
     id: 'networks',
-    label: 'Réseaux et comptes',
-    lead: 'Pour chaque réseau, l’app dit comment elle y publie et avec quels comptes. Le mode choisi vaut pour tous les comptes du réseau.',
+    label: 'Apps des réseaux',
+    lead: 'Une fois sur ce Mac : l’app de chaque réseau, qui sert à tous tes projets. Les comptes se connectent dans chaque projet, sur sa page Réseaux, avec leur mode de publication.',
   },
   {
     id: 'claude',
@@ -50,7 +50,7 @@ const AUTO = NETWORKS.filter((n) => !n.manual);
 
 const listFr = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} et ${xs.at(-1)}`);
 
-/* ── Réseaux et comptes ─────────────────────────────────────────────── */
+/* ── Apps des réseaux ───────────────────────────────────────────────── */
 
 function profileRow(p: Profile, projects: Project[], coulisses: string | null) {
   const users = projects.filter((x) => x.profile === p.username).map((x) => x.name);
@@ -123,7 +123,7 @@ function networksView(health: Health, projects: Project[], f: StudioForm) {
   ].join('');
   return `
     <div class="sums">${summary}</div>
-    <div class="net-grid">${cards.map((c) => networkCard(c.n, health, c.uses, f.publishModes, projects)).join('')}</div>
+    <div class="net-grid">${cards.map((c) => networkCard(c.n, health, c.uses)).join('')}</div>
     ${defaultsCard(f)}
     ${uploadPostCard(health, projects, f)}`;
 }
@@ -135,7 +135,7 @@ function commentsView(projects: Project[]) {
   if (!c) return '<p class="muted">Chargement…</p>';
   const reconnect = c.reconnect.length
     ? `<section class="set-warn"><strong><i></i>Reconnecte ${c.reconnect.length > 1 ? 'ces comptes' : 'ce compte'} pour lire les commentaires et y répondre</strong>
-        <span>${c.reconnect.map((r) => `${esc(NET_LABEL[r.network] ?? r.network)} « ${esc(r.name)} »`).join(', ')} : sa connexion date d’avant les commentaires. Déconnecte puis reconnecte-le dans « Réseaux et comptes ».</span></section>`
+        <span>${c.reconnect.map((r) => `${esc(NET_LABEL[r.network] ?? r.network)} « ${esc(r.name)} »`).join(', ')} : sa connexion date d’avant les commentaires. Déconnecte puis reconnecte-le sur la page Réseaux de son projet.</span></section>`
     : '';
   const rows = c.projects
     .map((p) => {
@@ -380,17 +380,6 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
     const summary = (ev.target as HTMLElement).closest('summary');
     const details = summary?.parentElement;
     if (details instanceof HTMLDetailsElement && details.dataset.openKey) opened.set(details.dataset.openKey, !details.open);
-    const mode = (ev.target as HTMLElement).closest<HTMLElement>('[data-mode]');
-    if (mode && s.form) {
-      const [net, m] = mode.dataset.mode!.split('|');
-      if ((s.form.publishModes[net] ?? 'auto') === m) return;
-      try {
-        await save(null, { publishModes: { ...s.form.publishModes, [net]: m } }, `${NET_LABEL[net] ?? net} : ${m === 'draft' ? 'brouillon' : 'publié par l’app'}, pour les posts programmés à partir de maintenant`);
-      } catch (e) {
-        notify(String(e), 'error');
-      }
-      return;
-    }
     const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-connect]');
     if (!btn) return;
     const username = btn.dataset.connect!;
