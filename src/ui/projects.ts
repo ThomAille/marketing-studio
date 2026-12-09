@@ -9,6 +9,7 @@ import { overviewPage } from './overview';
 import { sectionView, type SectionId } from './sections';
 import { app } from './state';
 import { musicPage } from './music';
+import { networksPage } from './networksPage';
 import { voicePage } from './voice';
 
 
@@ -57,7 +58,7 @@ export function renderProjectPage() {
     void ensureForm(p.id);
     root.innerHTML = `<div class="page settings-page" style="--project:${esc(p.color)}">
       <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Réglages du projet</h1>
-        <p class="lead">Ses langues, et pour chacune son compte, ses réseaux, ses horaires et ses liens ; puis ce qui vaut pour tout le projet. Ce qu’il faut dire du projet, c’est Claude qui le construit avec toi, dans la Stratégie.</p></div></header>
+        <p class="lead">Ses langues, et pour chacune ses horaires et ses liens ; puis ce qui vaut pour tout le projet. Ses réseaux et leurs connexions ont leur page, Réseaux. Ce qu’il faut dire du projet, c’est Claude qui le construit avec toi, dans la Stratégie.</p></div></header>
       ${languagesSection(p)}
       ${editorPage(p.id)}
     </div>`;
@@ -70,6 +71,8 @@ export function renderProjectPage() {
     root.innerHTML = voicePage(p);
   } else if (r.page === 'music') {
     root.innerHTML = musicPage(p);
+  } else if (r.page === 'networks') {
+    root.innerHTML = networksPage(p);
   } else if (SECTION_PAGES.has(r.page)) {
     root.innerHTML =
       app.strategy && app.strategyFor === p.id

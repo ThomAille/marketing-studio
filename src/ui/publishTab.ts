@@ -1,6 +1,7 @@
 import type { Draft, Project } from './api';
 import type { CarouselDetail } from './carouselApi';
 import { esc } from './format';
+import { byHand } from './kinds';
 import { icon } from './icons';
 import { whenOf } from './lexicon';
 import { netName } from './posts';
@@ -67,8 +68,8 @@ export function whenGroup(d: Slotted, attr: 'cs' | 'tp', videoProject: boolean) 
   );
 }
 
-/** La façon dont un post partira, en une phrase. */
-function route(d: { auto: boolean; channel: string; format: string; localDate: string | null; localTime: string | null; image?: string | null }, stickers: number) {
+/** La façon dont un post partira, en une phrase ; s'il ne part pas seul, la vraie raison et où la régler. */
+function route(p: Project, d: { auto: boolean; channel: string; format: string; localDate: string | null; localTime: string | null; image?: string | null }, stickers: number) {
   const when = whenOf(d);
   if (d.auto) return `Part tout seul sur ${esc(netName(d.channel))}${when ? ` ${esc(when)}` : ''}, une fois validé.`;
   if (d.format === 'story' && stickers)
@@ -76,11 +77,15 @@ function route(d: { auto: boolean; channel: string; format: string; localDate: s
   const what =
     d.format === 'text' ? (d.image ? 'avec son texte à copier et son image' : 'avec son texte à copier')
     : d.format === 'story' ? 'avec ses images' : 'avec ses images et sa légende';
-  return `À publier depuis ton téléphone : le jour venu, il t’attend dans Aujourd’hui, ${what}. <button class="link-btn" data-go="settings">Relier ${esc(netName(d.channel))}</button> pour qu’il parte tout seul.`;
+  const waits = `le jour venu, il t’attend dans Aujourd’hui, ${what}`;
+  const page = `data-go-project="${esc(p.id)}|networks"`;
+  if (byHand(p)) return `Tu publies toi-même ce projet : ${waits}.`;
+  if (!p.active) return `Projet en pause : il ne part pas tout seul, ${waits}. <button class="link-btn" ${page}>Activer le projet</button> pour qu’il parte à son heure.`;
+  return `À publier depuis ton téléphone : ${waits}. <button class="link-btn" ${page}>Relier ${esc(netName(d.channel))}</button> pour qu’il parte tout seul.`;
 }
 
 /** Publication d'un carrousel, d'un post image ou d'une story. */
-export function postPublishTab(d: CarouselDetail, caption: string, videoProject: boolean) {
+export function postPublishTab(p: Project, d: CarouselDetail, caption: string, videoProject: boolean) {
   const story = isStory(d);
   const done = d.status === 'done';
   const max = MAX[d.channel];
@@ -105,7 +110,7 @@ export function postPublishTab(d: CarouselDetail, caption: string, videoProject:
     ${group('Où', where)}
     ${whenGroup(d, 'cs', videoProject)}
     ${group('Texte', text)}
-    ${howBox(d.auto, route(d, stickers.length))}
+    ${howBox(d.auto, route(p, d, stickers.length))}
     ${checksGroup(list)}
   </div>`;
 }
@@ -118,7 +123,7 @@ export function textPublishTab(p: Project, d: Draft, text: string, videoProject:
     ${group('Où', `<select data-tp-set="channel" ${done ? 'disabled' : ''}>${nets.map((x) => `<option value="${esc(x)}" ${x === d.channel ? 'selected' : ''}>${esc(netName(x))}</option>`).join('')}</select>`)}
     ${whenGroup(d, 'tp', videoProject)}
     ${group('Texte', '<p class="muted small-text">Le texte du post est dans l’onglet Texte.</p>')}
-    ${howBox(d.auto, route(d, 0))}
+    ${howBox(d.auto, route(p, d, 0))}
     ${d.status === 'ready' && d.error ? `<p class="hint warn-text">${icon('alert', 13)} Envoi automatique arrêté : ${esc(d.error)}</p>` : ''}
     ${checksGroup(textChecks(d.channel, text, d))}
   </div>`;

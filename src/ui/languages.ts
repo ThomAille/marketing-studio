@@ -1,5 +1,5 @@
-import { ALL_NETWORKS, MANUAL_NETWORKS } from './kinds';
-import { api, NETWORKS, SITE_KINDS, type LanguageForm, type LanguageOption, type Project, type Site, type Slot } from './api';
+import { ALL_NETWORKS } from './kinds';
+import { api, SITE_KINDS, type LanguageForm, type LanguageOption, type Project, type Site, type Slot } from './api';
 import { connectionOf, isDirect } from './direct';
 import { esc, languageLabel } from './format';
 import { icon } from './icons';
@@ -7,16 +7,6 @@ import { app, rerender } from './state';
 
 const DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const SHORT = ['', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
-const AUTO = NETWORKS.filter((n) => !n.manual);
-/** Réseaux affichés pour une langue : les quatre habituels, plus ceux que le projet a choisis (LinkedIn…). */
-const autoFor = (f: LanguageForm) => [...AUTO, ...ALL_NETWORKS.filter((n) => !MANUAL_NETWORKS.has(n.id) && !AUTO.some((a) => a.id === n.id) && f.platforms.includes(n.id))];
-const NET_HINT: Record<string, string> = {
-  tiktok: '@compte ou https://www.tiktok.com/@…',
-  instagram: '@compte ou https://www.instagram.com/…',
-  youtube: '@chaîne ou https://www.youtube.com/@…',
-  x: '@compte ou https://x.com/…',
-  linkedin: 'https://www.linkedin.com/in/…',
-};
 
 const l = {
   tab: new Map<string, string>(),
@@ -28,6 +18,11 @@ const l = {
   /** Langues dont Claude écrit les textes : « jeu@lang ». */
   preparing: new Set<string>(),
 };
+
+/** La page Réseaux a changé les réseaux ou le compte d'une langue : relire le formulaire à la prochaine visite. */
+export function forgetLanguageForm(gameId: string) {
+  if (l.formFor.startsWith(`${gameId}|`)) l.formFor = '';
+}
 
 /** Après un changement fait ailleurs (Claude a écrit les textes) : relire la langue affichée. */
 export function languageDone(gameId: string, lang: string) {
@@ -99,32 +94,21 @@ const siteRow = (s: Site, i: number, passwordSet: boolean) => `
     ${s.kind === 'blog' ? `<div class="site-wp"><input data-field="user" placeholder="Identifiant WordPress" value="${esc(s.user ?? '')}" /><input data-field="password" type="password" autocomplete="off" placeholder="${passwordSet ? 'Mot de passe d’application enregistré ✓' : 'Mot de passe d’application'}" /></div>` : ''}
   </div>`;
 
+/** Résumé des réseaux de la langue : ils se règlent sur la page Réseaux du projet. */
 function networksBlock(p: Project, f: LanguageForm) {
   const account = (f.ownAccount ? f.profile : f.studioProfile) || p.id;
-  const rows = autoFor(f).map((n) => {
-    const on = f.platforms.includes(n.id);
-    const value = f.socials.find((s) => s.platform === n.id)?.profile ?? '';
-    const c = isDirect(n.id) ? connectionOf(app.health, n.id, account) : null;
-    const status = !isDirect(n.id)
-      ? '<span class="muted">pas encore relié : l’app prépare le post, tu le publies</span>'
-      : c
-        ? `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>`
-        : '<span class="muted">pas relié</span><button type="button" class="link-btn" data-settings-section="networks">Relier dans Réglages</button>';
-    return `<div class="net-row ${on ? '' : 'off'}">
-      <input type="checkbox" data-lang-platform value="${n.id}" ${on ? 'checked' : ''} title="Publier sur ${esc(n.label)}" />
-      <div class="net-name"><strong>${esc(n.label)}</strong></div>
-      <input type="text" data-lang-social="${n.id}" value="${esc(value)}" placeholder="${esc(NET_HINT[n.id] ?? '')}" />
-      <div class="net-status">${status}</div>
-    </div>`;
-  }).join('');
-  return `<section class="card fieldset"><h3>Compte et réseaux</h3>
-    <div class="choice">
-      <label class="check"><input type="radio" name="lang-account" value="studio" ${f.ownAccount ? '' : 'checked'} /> Compte du studio${f.studioProfile ? ` (${esc(f.studioProfile)})` : ''}</label>
-      <label class="check"><input type="radio" name="lang-account" value="own" ${f.ownAccount ? 'checked' : ''} /> Compte propre :</label>
-      <input data-lang="profile" value="${esc(f.profile ?? '')}" placeholder="identifiant du compte (ex. royal-whodunit)" style="max-width:280px" />
-    </div>
-    <p class="hint">Ce projet publie avec le compte <code>${esc(account)}</code>. Chaque compte se relie une seule fois, dans <button type="button" class="link-btn" data-settings-section="networks">Réglages › Réseaux et comptes</button> : enregistre d’abord si tu viens d’en changer.</p>
-    <div class="net-table">${rows}</div>
+  const label = (id: string) => ALL_NETWORKS.find((n) => n.id === id)?.label ?? id;
+  const list = f.platforms
+    .filter((id) => id !== 'discord' && id !== 'reddit')
+    .map((id) => {
+      const c = isDirect(id) ? connectionOf(app.health, id, account) : null;
+      return `<span class="chip ${c ? 'ok' : ''}">${c ? icon('check', 12) : ''} ${esc(label(id))}${isDirect(id) && !c ? ' · pas connecté' : ''}</span>`;
+    })
+    .join('');
+  return `<section class="card fieldset"><h3>Réseaux</h3>
+    <div class="chips">${list || '<span class="muted">Aucun réseau pour l’instant.</span>'}</div>
+    <p class="hint">Les réseaux de ${f.main ? 'ce projet' : 'cette langue'}, leur connexion et leur mode se règlent sur la page Réseaux.</p>
+    <button type="button" class="small" data-page="networks" style="justify-self:start">${icon('share', 14)} Ouvrir Réseaux</button>
   </section>`;
 }
 
@@ -160,8 +144,8 @@ function tabs(p: Project, current: string) {
 /** Section « Langues » de Réglages du projet : une langue à la fois (onglets). */
 export function languagesSection(p: Project) {
   const lang = tabOf(p);
-  const title = `<h2 class="settings-title">Langues, comptes et liens</h2>
-    <p class="hint">Chaque langue publie de son côté, avec son nom, son compte, ses réseaux, ses horaires et ses liens. Les posts s’écrivent une fois en ${esc(languageLabel(p.language))} ; Claude les adapte pour les autres langues.</p>`;
+  const title = `<h2 class="settings-title">Langues, horaires et liens</h2>
+    <p class="hint">Chaque langue publie de son côté, avec son nom, ses horaires et ses liens (son compte et ses réseaux : page Réseaux). Les posts s’écrivent une fois en ${esc(languageLabel(p.language))} ; Claude les adapte pour les autres langues.</p>`;
   if (l.formFor !== keyOf(p.id, lang) || !l.form) {
     void ensure(p.id, lang);
     return `${title}${tabs(p, lang)}<p class="muted">Chargement…</p>`;
@@ -216,9 +200,6 @@ function collect(root: HTMLElement) {
   root.querySelectorAll<HTMLTextAreaElement>('[data-lang-lines]').forEach((el) => (rec[el.dataset.langLines!] = el.value.split('\n').map((x) => x.trim()).filter(Boolean)));
   root.querySelectorAll<HTMLInputElement>('[data-lang-words]').forEach((el) => (rec[el.dataset.langWords!] = el.value.split(/\s+/).filter(Boolean)));
   f.profile = f.profile || null;
-  f.ownAccount = root.querySelector<HTMLInputElement>('input[name="lang-account"]:checked')?.value === 'own';
-  f.platforms = [...root.querySelectorAll<HTMLInputElement>('[data-lang-platform]:checked')].map((el) => el.value);
-  f.socials = [...root.querySelectorAll<HTMLInputElement>('[data-lang-social]')].map((el) => ({ platform: el.dataset.langSocial!, profile: el.value.trim() })).filter((s) => s.profile);
   const slotRows = [...root.querySelectorAll<HTMLElement>('.slot-row')];
   if (f.slots && slotRows.length) {
     f.slots = slotRows.map((row) => ({
@@ -267,7 +248,7 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
         await api.languageAdd(p.id, lang);
         l.preparing.add(`${p.id}@${lang}`);
         l.options.delete(p.id);
-        notify(`${languageLabel(lang)} ajouté, en pause, sur le compte ${p.id}-${lang}. Claude écrit ses textes (une minute environ) ; connecte ses réseaux puis active-la.`);
+        notify(`${languageLabel(lang)} ajouté, en pause, sur le compte ${p.id}-${lang}. Claude écrit ses textes (une minute environ) ; connecte ses réseaux (page Réseaux) puis active-la.`);
         await reload(p, lang);
       } catch (e) {
         notify(String(e), 'error');
@@ -340,7 +321,7 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
       l.form.slots = (t as HTMLInputElement).checked ? l.form.inheritedSlots.map((s) => ({ days: [...s.days], time: s.time })) : null;
       if (l.form.slots && !l.form.slots.length) l.form.slots = [{ days: [1, 2, 3, 4, 5, 6, 7], time: '18:30' }];
       rerender();
-    } else if (t.matches('.site-row [data-field="kind"]') || t.matches('[data-lang-platform]')) {
+    } else if (t.matches('.site-row [data-field="kind"]')) {
       collect(root);
       rerender();
     }

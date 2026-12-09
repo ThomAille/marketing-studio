@@ -80,6 +80,7 @@ pub fn run() {
             comment_commands::language_prepare,
             comment_commands::language_remove,
             comment_commands::language_active,
+            comment_commands::project_publish_mode,
             atelier_commands::video_templates,
             atelier_commands::atelier_list,
             atelier_commands::atelier_create,

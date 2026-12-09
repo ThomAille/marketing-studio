@@ -29,6 +29,7 @@ import { identityRouteChanged, initIdentity, renderIdentity } from './ui/identit
 import { focusChat, initChat, prefillChat, setChatContext, setChatSkill } from './ui/chat';
 import { freshContext } from './ui/chatThreads';
 import { initDirect } from './ui/direct';
+import { initNetworksPage } from './ui/networksPage';
 import { draftList, initDrafts, loadDrafts, renderDrafts } from './ui/drafts';
 import { makesVideos } from './ui/kinds';
 import { initPosts } from './ui/posts';
@@ -140,8 +141,9 @@ document.addEventListener('click', async (ev) => {
   }
   const proj = t.closest<HTMLElement>('[data-go-project]');
   if (proj) {
-    const id = proj.dataset.goProject!;
-    const last = (localStorage.getItem(`page:${id}`) as ProjectPage | null) ?? 'overview';
+    // « jeu » : la dernière page ouverte du projet ; « jeu|networks » : cette page-là.
+    const [id, to] = proj.dataset.goProject!.split('|');
+    const last = (to as ProjectPage | undefined) ?? (localStorage.getItem(`page:${id}`) as ProjectPage | null) ?? 'overview';
     goProject(id, last);
     return;
   }
@@ -313,6 +315,7 @@ initSettings(
   () => refresh(true),
 );
 initLanguages(toast, () => refresh());
+initNetworksPage(toast, () => refresh());
 initDrafts(
   toast,
   (gameId) => (app.projects.find((x) => x.id === gameId)?.sites ?? []).filter((s) => s.kind === 'blog'),

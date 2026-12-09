@@ -170,6 +170,8 @@ export type Project = {
   validation: 'auto' | 'me' | 'hand';
   objective: string | null;
   related: string[];
+  /** Mode en vigueur sur YouTube et Instagram : celui du projet, sinon celui des Réglages. */
+  publishModes: Record<string, string>;
   source: string | null;
   documents: string[];
 };
@@ -431,6 +433,7 @@ export const api = {
   languagePrepare: (gameId: string, lang: string) => invoke<void>('language_prepare', { gameId, lang }),
   languageRemove: (gameId: string, lang: string) => invoke<void>('language_remove', { gameId, lang }),
   languageActive: (gameId: string, lang: string, on: boolean) => invoke<void>('language_active', { gameId, lang, on }),
+  projectPublishMode: (gameId: string, network: string, mode: string) => invoke<void>('project_publish_mode', { gameId, network, mode }),
   setMediaUsable: (gameId: string, imageId: string, usable: boolean) =>
     invoke<void>('set_media_usable', { gameId, imageId, usable }),
   projectForm: (id: string | null) => invoke<ProjectForm>('project_form', { id }),

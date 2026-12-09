@@ -46,8 +46,8 @@ const FORMAT_LOOK: Record<string, [IconName, string]> = {
 };
 const MODES: { id: ProjectForm['validation']; icon: IconName; label: string; tag?: string; text: string; after: string }[] = [
   { id: 'hand', icon: 'copy', label: 'Je publie moi-même', tag: 'pour commencer', text: 'L’app prépare chaque post : le texte à copier, les images à enregistrer. Tu les colles sur le réseau, depuis ton Mac ou ton téléphone.', after: 'Aucun compte à connecter.' },
-  { id: 'me', icon: 'check', label: 'Je valide, l’app publie', text: 'Tu relis chaque post ; une fois validé, il part tout seul à son heure.', after: 'Il faudra connecter tes comptes, dans Réglages › Réseaux et comptes.' },
-  { id: 'auto', icon: 'zap', label: 'L’app publie seule', text: 'Les posts partent à l’heure prévue, sans attendre.', after: 'Il faudra connecter tes comptes, dans Réglages › Réseaux et comptes.' },
+  { id: 'me', icon: 'check', label: 'Je valide, l’app publie', text: 'Tu relis chaque post ; une fois validé, il part tout seul à son heure.', after: 'Il faudra connecter tes comptes, sur la page Réseaux du projet.' },
+  { id: 'auto', icon: 'zap', label: 'L’app publie seule', text: 'Les posts partent à l’heure prévue, sans attendre.', after: 'Il faudra connecter tes comptes, sur la page Réseaux du projet.' },
 ];
 const DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const DAY_NAMES = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];

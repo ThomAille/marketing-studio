@@ -84,3 +84,8 @@ pub fn language_remove(state: State<'_, AppState>, game_id: String, lang: String
 pub fn language_active(state: State<'_, AppState>, game_id: String, lang: String, on: bool) -> CmdResult<()> {
     languages::set_active(&state.ws, &game_id, &lang, on).map_err(err)
 }
+
+#[tauri::command]
+pub fn project_publish_mode(state: State<'_, AppState>, game_id: String, network: String, mode: String) -> CmdResult<()> {
+    languages::set_publish_mode(&state.ws, &game_id, &network, &mode).map_err(err)
+}

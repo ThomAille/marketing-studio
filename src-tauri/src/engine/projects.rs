@@ -110,6 +110,8 @@ pub struct ProjectView {
     pub objective: Option<String>,
     /// Autres projets que Claude lit pour écrire celui-ci.
     pub related: Vec<String>,
+    /// Mode en vigueur sur chaque réseau qui en a deux (YouTube, Instagram) : celui du projet, sinon des Réglages.
+    pub publish_modes: std::collections::BTreeMap<String, String>,
     /// Ce que Claude lit pour écrire : dossier du code (absolu) et documents.
     pub source: Option<String>,
     pub documents: Vec<String>,
@@ -262,6 +264,7 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
             validation: game.validation.clone().unwrap_or_else(|| "auto".into()),
             objective: game.objective.clone(),
             related: game.related.clone(),
+            publish_modes: super::manual::DRAFTABLE.iter().map(|n| (n.to_string(), super::manual::mode_for(&ctx.studio, game, n).to_string())).collect(),
             source: source_dir(ws, game).map(|p| p.to_string_lossy().into_owned()),
             documents: game.chat_context.iter().map(|rel| config_path(ws, game, rel)).collect(),
         });
