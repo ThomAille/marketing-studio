@@ -22,7 +22,8 @@
     },
     "macOS": {
       "signingIdentity": "-",
-      "hardenedRuntime": false,
+      "hardenedRuntime": true,
+      "entitlements": "standalone/Entitlements.plist",
       "infoPlist": "standalone/Info.plist",
       "minimumSystemVersion": "11.0"
     }
