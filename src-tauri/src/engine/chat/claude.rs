@@ -10,6 +10,9 @@ use super::{Question, QuestionOption};
 const TOOLS: &str = "Skill,WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,AskUserQuestion,ExitPlanMode,TodoWrite";
 const SECRETS: &str = "Read(./.env),Edit(./.env),Write(./.env)";
 const WRITING: &str = "Edit,Write,NotebookEdit";
+/// Toute commande et toute écriture passent par l'app (`rights::decide`) : sans cette règle, une méthode dont l'en-tête
+/// contient `allowed-tools: Bash` lancerait des commandes sans l'accord de l'utilisateur.
+const ASK: &str = r#"{"permissions":{"ask":["Bash","Edit","Write","NotebookEdit"]}}"#;
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
 pub const PLAN_ANSWER: &str = "L'app a montré ton plan à l'utilisateur. Il l'approuve en choisissant comment tu le mets en \
@@ -19,6 +22,8 @@ pub const PLAN_ANSWER: &str = "L'app a montré ton plan à l'utilisateur. Il l'a
 pub struct Setup<'a> {
     pub mode: Mode,
     pub readable: &'a [PathBuf],
+    /// Les méthodes marketing livrées avec l'app (skills.rs).
+    pub methods: &'a Path,
     pub model: Option<&'a str>,
     pub effort: Option<&'a str>,
     pub instructions: &'a str,
@@ -49,6 +54,8 @@ pub fn claude_args(s: &Setup) -> Vec<String> {
     .map(String::from)
     .to_vec();
     args.extend(["--allowedTools".into(), allowed.join(","), "--disallowedTools".into(), disallowed]);
+    args.extend(["--settings".into(), ASK.into()]);
+    args.extend(["--add-dir".into(), s.methods.display().to_string()]);
     args.extend(["--permission-mode".into(), if s.mode == Mode::Plan { "plan" } else { "manual" }.into()]);
     if let Some(m) = s.model {
         args.extend(["--model".into(), m.into()]);
@@ -149,7 +156,7 @@ mod tests {
     use super::*;
 
     fn args(mode: Mode) -> String {
-        claude_args(&Setup { mode, readable: &[], model: Some("opus"), effort: None, instructions: "R", resume: Some("s") }).join(" ")
+        claude_args(&Setup { mode, readable: &[], methods: Path::new("/w/config/methods"), model: Some("opus"), effort: None, instructions: "R", resume: Some("s") }).join(" ")
     }
 
     #[test]
@@ -158,12 +165,17 @@ mod tests {
         assert!(edit_auto.contains("--permission-prompt-tool stdio"));
         assert!(edit_auto.contains("Edit(./config/games/**)"));
         assert!(edit_auto.contains("--disallowedTools Read(./.env)"));
-        assert!(edit_auto.contains("--permission-mode manual"));
+        assert!(edit_auto.contains("--add-dir /w/config/methods --permission-mode manual"));
         assert!(edit_auto.ends_with("--model opus --append-system-prompt R --resume s"));
         let manual = args(Mode::Manual);
         assert!(!manual.contains("Edit(./config/games/**)"));
         assert!(args(Mode::Read).contains("--disallowedTools Edit,Write,NotebookEdit,Read(./.env)"));
         assert!(args(Mode::Plan).contains("--permission-mode plan"));
+        // Quel que soit le mode, une méthode ne s'autorise rien elle-même.
+        for mode in [Mode::Read, Mode::Plan, Mode::Manual, Mode::EditAuto, Mode::Auto] {
+            assert!(args(mode).contains(&format!("--settings {ASK}")));
+        }
+        assert!(serde_json::from_str::<Value>(ASK).unwrap()["permissions"]["ask"].as_array().unwrap().contains(&json!("Bash")));
         // Les demandes et les plans doivent passer par l'app : jamais autorisés d'avance.
         let allowed = edit_auto.split("--allowedTools ").nth(1).unwrap().split(' ').next().unwrap();
         assert!(!allowed.contains("AskUserQuestion") && !allowed.contains("ExitPlanMode") && !allowed.contains("Bash"));

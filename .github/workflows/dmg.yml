@@ -94,7 +94,7 @@ jobs:
         run: |
           app="src-tauri/target/universal-apple-darwin/release/bundle/macos/Marketing Studio.app"
           lipo -archs "$app/Contents/MacOS/tool-marketing"
-          for f in config/prompts/generate-posts.md config/defaults config/studio.example.json scripts/render-video.mjs src/video/index.ts package.json env.example; do
+          for f in config/prompts/generate-posts.md config/methods/.claude/skills/social-content/SKILL.md config/methods/LICENSE config/defaults config/studio.example.json scripts/render-video.mjs src/video/index.ts package.json env.example; do
             test -e "$app/Contents/Resources/seed/$f" || { echo "::error::$f manque dans le paquet"; exit 1; }
           done
           codesign --verify --deep --strict "$app"
@@ -129,7 +129,7 @@ jobs:
           3. L'app crée son dossier vide dans ~/Library/Application Support/Marketing Studio : aucun projet, aucun historique, un .env sans secret (droits 600). Les identifiants des réseaux se collent dans Réglages.
 
           **À installer sur le Mac**
-          - Claude Code, connecté (`claude` dans le Terminal), et les skills OpenClaudia dans ~/.claude/skills.
+          - Claude Code, connecté (`claude` dans le Terminal). Les méthodes marketing OpenClaudia sont livrées avec l'app.
           - Node.js LTS (nodejs.org) : l'app installe elle-même son moteur vidéo au premier lancement (quelques minutes, une seule fois).
           - Facultatif : cloudflared (Instagram), Codex (images), ffmpeg.
 

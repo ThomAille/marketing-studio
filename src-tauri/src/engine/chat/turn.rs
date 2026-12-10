@@ -256,6 +256,7 @@ async fn run(
     let args = claude_args(&Setup {
         mode,
         readable: &readable,
+        methods: &skills::shipped_dir(ws),
         model: model.as_deref(),
         effort: store.effort.as_deref().or(studio.claude_effort.as_deref()),
         instructions: &instructions,

@@ -125,8 +125,8 @@ pub fn chat_agreement_remove(state: State<'_, AppState>, pattern: String) -> Cmd
 }
 
 #[tauri::command]
-pub fn skills() -> Vec<skills::SkillInfo> {
-    skills::installed()
+pub fn skills(state: State<'_, AppState>) -> Vec<skills::SkillInfo> {
+    skills::installed(&state.ws)
 }
 
 pub(crate) type CmdResult<T> = Result<T, String>;

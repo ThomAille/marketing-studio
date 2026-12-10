@@ -19,7 +19,7 @@ Vérifie chaque outil et propose d'installer ce qui manque (Homebrew sous macOS)
 | Rust (rustup) | `rustup --version` | La bonne version (fichier `src-tauri/rust-toolchain.toml`) s'installe seule au premier `cargo`. |
 | Node.js 20 ou plus | `node --version` | Interface (Vite) et rendu vidéo (Remotion). |
 | Claude Code connecté | `claude --version` | Écrit les posts, remplit les sections de stratégie, alimente l'onglet Assistant. |
-| Skills OpenClaudia | `ls ~/.claude/skills/social-content` | Méthodes marketing que Claude charge. Installe-les dans `~/.claude/skills` depuis le dépôt `OpenClaudia/openclaudia-skills` (suis son README). Au minimum : `social-content` et `content-calendar`. |
+| Skills OpenClaudia | `ls config/methods/.claude/skills` | Méthodes marketing que Claude charge. Les onze dont l'app se sert sont livrées avec elle (`config/methods`, voir `SOURCE.md`) : rien à installer. Facultatif : d'autres skills du dépôt `OpenClaudia/openclaudia-skills` dans `~/.claude/skills`. |
 | ffmpeg | `ffmpeg -version` | Facultatif : sinon l'app prend celui livré avec Remotion. |
 | cloudflared | `cloudflared --version` | Seulement pour Instagram (`brew install cloudflared`) : Instagram télécharge la vidéo par ce tunnel. |
 | Extension Claude in Chrome | demander à l'utilisateur | Seulement pour X, publié par Claude dans Chrome. |
@@ -51,7 +51,7 @@ Pour un Mac où personne ne développe, installe l'app autonome plutôt que le d
 - **Construire le .dmg** : pousse un tag `vX.Y.Z` égal à la version de `src-tauri/tauri.conf.json` ; la CI (`.github/workflows/dmg.yml`) fait les tests puis un .dmg universel (Apple Silicon et Intel) dans un brouillon de release. On peut aussi la lancer à la main depuis l'onglet Actions (le .dmg est alors dans les artefacts), ou construire en local avec `npm run app:dmg`.
 - **Installer** : glisser l'app dans Applications. Elle est signée (Developer ID) et notarisée par Apple : elle s'ouvre normalement.
 - **Premier lancement** : l'app crée son dossier de travail vide, `~/Library/Application Support/Marketing Studio` (aucun projet, aucun historique, `config/studio.json` neutre, `.env` copié de `.env.example` aux droits 600). À chaque lancement, elle y remet à jour ses propres fichiers (prompts, gabarits vidéo, script de rendu) sans toucher à ceux de l'utilisateur. Puis elle installe son moteur vidéo avec npm dans ce dossier (Remotion et son navigateur, environ 260 Mo, une seule fois).
-- **Prérequis sur ce Mac** : Claude Code connecté et les skills OpenClaudia (tableau de l'étape 1), Node.js LTS ; le reste est facultatif. Rust et le dépôt ne servent pas. L'écran Aujourd'hui signale ce qui manque.
+- **Prérequis sur ce Mac** : Claude Code connecté (tableau de l'étape 1), Node.js LTS ; le reste est facultatif. Rust et le dépôt ne servent pas. L'écran Aujourd'hui signale ce qui manque.
 
 Le code de cette installation : `src-tauri/src/engine/install.rs` (feature Cargo `standalone`, ressources dans `src-tauri/tauri.standalone.conf.json`).
 
