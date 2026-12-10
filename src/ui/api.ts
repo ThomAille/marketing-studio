@@ -220,6 +220,8 @@ export type LanguageForm = {
   endTitle: string;
   endLines: string[];
   hashtags: string[];
+  /** Combien des premiers hashtags sont fixes ; le reste est la réserve. */
+  fixedTags: number;
   rules: string[];
   strategySlots: Slot[];
   inheritedSlots: Slot[];

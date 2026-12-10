@@ -33,7 +33,10 @@ pub struct LanguageForm {
     pub cta_links: String,
     pub end_title: String,
     pub end_lines: Vec<String>,
+    /// Les hashtags fixes, puis la réserve.
     pub hashtags: Vec<String>,
+    /// Combien des premiers sont fixes (`hashtags.core`).
+    pub fixed_tags: usize,
     pub rules: Vec<String>,
     /// Lecture seule : créneaux de la stratégie de contenu (ils priment pour la langue principale).
     #[serde(default)]
@@ -122,6 +125,7 @@ pub fn load(ws: &Workspace, id: &str, lang: &str) -> Result<LanguageForm> {
         end_title: g.end_card.title.clone(),
         end_lines: g.end_card.lines.clone(),
         hashtags: g.hashtags.core.iter().chain(&g.hashtags.pool).cloned().collect(),
+        fixed_tags: fixed_tags(&g.hashtags),
         rules: g.rules.clone(),
         inherited_slots: if strategy_slots.is_empty() { main_slots } else { strategy_slots.clone() },
         strategy_slots,
@@ -164,6 +168,14 @@ fn check(form: &LanguageForm) -> Result<()> {
     Ok(())
 }
 
+/// Nombre de hashtags fixes : celui du projet (la page Identité en accepte autant qu'on veut), 3 tant que la liste n'est pas faite.
+fn fixed_tags(h: &config::Hashtags) -> usize {
+    match h.core.is_empty() || h.pool.is_empty() {
+        true => h.core.len().max(3),
+        false => h.core.len(),
+    }
+}
+
 fn clean(v: &[String]) -> Vec<String> {
     v.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
@@ -198,7 +210,7 @@ pub fn save(ws: &Workspace, id: &str, form: &LanguageForm) -> Result<()> {
         raw["platforms"].as_array().into_iter().flatten().filter(|p| p.as_str().is_some_and(|p| !AUTO_PLATFORMS.contains(&p))).cloned().collect();
     let tags: Vec<String> =
         clean(&form.hashtags).into_iter().map(|t| if t.starts_with('#') { t } else { format!("#{t}") }).map(|t| t.replace(['-', ' '], "")).collect();
-    let (core, pool) = tags.split_at(tags.len().min(3));
+    let (core, pool) = tags.split_at(tags.len().min(form.fixed_tags));
     let t: &mut Value =
         if is_main { &mut raw } else { raw.pointer_mut(&format!("/locales/{}", form.lang)).ok_or_else(|| anyhow!("Langue absente du projet"))? };
     t["name"] = json!(form.name.trim());
@@ -344,6 +356,12 @@ mod tests {
                 fs::copy(&p, to.join(e.file_name())).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn a_project_keeps_its_number_of_fixed_hashtags() {
+        let tags = |core: usize, pool: usize| config::Hashtags { core: vec!["#a".into(); core], pool: vec!["#b".into(); pool] };
+        assert_eq!([fixed_tags(&tags(4, 10)), fixed_tags(&tags(2, 5)), fixed_tags(&tags(1, 0)), fixed_tags(&tags(0, 0))], [4, 2, 3, 3]);
     }
 
     #[test]
