@@ -12,6 +12,7 @@
     ],
     "resources": {
       "../config/prompts": "seed/config/prompts",
+      "../config/methods": "seed/config/methods",
       "../config/defaults": "seed/config/defaults",
       "../config/studio.example.json": "seed/config/studio.example.json",
       "../scripts/render-video.mjs": "seed/scripts/render-video.mjs",

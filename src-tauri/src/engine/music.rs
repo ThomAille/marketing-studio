@@ -263,7 +263,7 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
     let ready: Vec<Want> = wants.into_iter().filter(|w| charts.contains_key(w.country)).collect();
     if !ready.is_empty() && retry_ok(&file, "picks", now) {
         changed = true;
-        let answer = ask_claude(&ctx.studio, &pick_prompt(&ready, &charts)).await;
+        let answer = ask_claude(ws, &ctx.studio, &pick_prompt(&ready, &charts)).await;
         match answer.and_then(|a| json_array::<Choice>(&a)) {
             Ok(choices) => {
                 file.failed.remove("picks");

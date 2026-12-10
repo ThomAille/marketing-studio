@@ -116,7 +116,7 @@ pub async fn translate(ws: &Workspace, studio: &Studio, unit: &Game, sources: &[
         return Ok(0);
     }
     log.info(format!("{} : transcréation de {} post(s) en {} par Claude…", unit.name, todo.len(), language_name(&lang)));
-    let answer = ask_claude(studio, &build_prompt(ws, studio, unit, &todo)?).await?;
+    let answer = ask_claude(ws, studio, &build_prompt(ws, studio, unit, &todo)?).await?;
     let replies: Vec<Reply> = json_array(&answer)?;
     let known: HashSet<String> = sources.iter().map(|p| p.id.clone()).collect();
     let mut accepted: BTreeMap<String, Translation> = BTreeMap::new();

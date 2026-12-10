@@ -2,7 +2,7 @@
 //! de dépôt à côté d'elle. Son dossier de travail est ~/Library/Application Support/Marketing Studio,
 //! préparé à chaque lancement à partir des fichiers livrés dans l'app (Contents/Resources/seed) :
 //!
-//! - les fichiers de l'app (prompts, police par défaut, gabarits vidéo, script de rendu, liste des
+//! - les fichiers de l'app (prompts, méthodes marketing, police par défaut, gabarits vidéo, script de rendu, liste des
 //!   dépendances du moteur vidéo) sont remplacés à chaque lancement, pour suivre les mises à jour ;
 //! - ceux de l'utilisateur sont créés vides une seule fois, puis jamais touchés : config/games/
 //!   (aucun projet), data/ (aucun historique), .env (secrets vides, droits 600) et
@@ -28,7 +28,7 @@ use super::workspace::Workspace;
 pub const STANDALONE: bool = cfg!(feature = "standalone");
 
 /// Fichiers livrés par l'app et remplacés à chaque lancement, relatifs au dossier de travail.
-pub const APP_FILES: &[&str] = &["config/prompts", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "scripts/models", "src/video", "package.json"];
+pub const APP_FILES: &[&str] = &["config/prompts", "config/methods", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "scripts/models", "src/video", "package.json"];
 /// Modèle du .env, livré sans point pour ne pas être un fichier caché dans l'app.
 pub const ENV_EXAMPLE: &str = "env.example";
 

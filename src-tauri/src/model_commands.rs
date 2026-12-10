@@ -7,7 +7,7 @@ use tauri::State;
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::models::{self, setup, ModelId, Overview};
 use crate::engine::soundtrack::{self, Style, Track};
-use crate::engine::{bins, install};
+use crate::engine::{bins, install, skills};
 
 /// Les modèles, leur fiche, leur installation en cours, la place libre et la mémoire du Mac.
 #[tauri::command]
@@ -82,6 +82,7 @@ pub struct SetupStatus {
     pub node: Option<String>,
     pub codex: Option<String>,
     pub engine: install::EngineStatus,
+    pub methods: skills::MethodsStatus,
 }
 
 fn setup_of(state: &AppState) -> SetupStatus {
@@ -92,6 +93,7 @@ fn setup_of(state: &AppState) -> SetupStatus {
         node: path(bins::node()),
         codex: path(bins::codex()),
         engine: install::engine_status(&state.ws),
+        methods: skills::status(&state.ws),
     }
 }
 

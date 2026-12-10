@@ -6,7 +6,7 @@ import { loadModels, modelPercent, modelsFinished, modelsRunning, onModelStarted
 import { app, rerender, toast } from './state';
 
 /**
- * Ce dont l'app a besoin sur ce Mac : Claude Code, Node.js, le moteur vidéo (Remotion, installé par
+ * Ce dont l'app a besoin sur ce Mac : Claude Code, les méthodes marketing (livrées avec elle), Node.js, le moteur vidéo (Remotion, installé par
  * l'app et suivi étape par étape) et Codex, facultatif ; plus les modèles d'IA (models.ts). L'app
  * s'utilise pendant que tout s'installe : la pastille de la barre du haut suit les installations et
  * signale ce qui manque, Réglages › Installation en donne le détail. Le Mac est relu au retour dans
@@ -14,7 +14,7 @@ import { app, rerender, toast } from './state';
  */
 
 type Engine = { state: 'ready' | 'installing' | 'failed' | 'missing' | 'no-node'; step: string | null; index: number; steps: number; error: string | null };
-type Setup = { standalone: boolean; claude: string | null; node: string | null; codex: string | null; engine: Engine };
+type Setup = { standalone: boolean; claude: string | null; node: string | null; codex: string | null; engine: Engine; methods: { shipped: number; expected: number; others: number } };
 
 const S = { data: null as Setup | null, error: null as string | null, timer: 0, busy: false, autoStarted: false };
 
@@ -72,14 +72,15 @@ function installChanged() {
   else refreshPill();
 }
 
-/** Claude Code, Node.js et le moteur vidéo sont là : l'app peut tout faire. */
-export const setupReady = () => !!S.data && !!S.data.claude && !!S.data.node && S.data.engine.state === 'ready';
+/** Claude Code, les méthodes, Node.js et le moteur vidéo sont là : l'app peut tout faire. */
+export const setupReady = () => !!S.data && !!S.data.claude && methodsReady(S.data) && !!S.data.node && S.data.engine.state === 'ready';
 
 // ------------------------------------------------------------------ pastille de la barre du haut
 
-/** Ce qui manque et empêche l'app de tout faire (Claude Code, Node.js, le moteur vidéo). */
+/** Ce qui manque et empêche l'app de tout faire (Claude Code, les méthodes marketing, Node.js, le moteur vidéo). */
 function missing(s: Setup): string | null {
   if (!s.claude) return 'Claude Code';
+  if (!methodsReady(s)) return 'méthodes marketing';
   if (!s.node) return 'Node.js';
   if (s.engine.state === 'failed') return 'moteur vidéo';
   if (s.engine.state === 'missing') return 'moteur vidéo';
@@ -120,6 +121,7 @@ function popover(s: Setup) {
     ${s.claude
       ? line('ok', 'Claude Code', 'Il écrit les posts et la stratégie.')
       : line('todo', 'Claude Code', 'Sans lui, Claude ne peut rien écrire. Colle cette commande dans le Terminal, puis tape <code>claude</code> pour te connecter :', `<code class="su-cmd">${esc(CLAUDE_INSTALL)}</code><span class="ip-acts">${copyButton(CLAUDE_INSTALL)}</span>`)}
+    ${line(methodsReady(s) ? 'ok' : 'todo', 'Méthodes marketing', methodsText(s))}
     ${s.node
       ? line('ok', 'Node.js', 'Il fait tourner le moteur vidéo.')
       : line('todo', 'Node.js', 'Il fait tourner le moteur vidéo. Installe la version LTS (le fichier pour Mac), puis reviens ici.', `<span class="ip-acts"><button class="small" data-setup-open="https://nodejs.org/fr/download">${icon('external', 13)} Ouvrir nodejs.org</button></span>`)}
@@ -187,6 +189,13 @@ function engineRow(s: Setup) {
   );
 }
 
+/** Les méthodes OpenClaudia arrivent avec l'app : rien à installer. */
+const methodsReady = (s: Setup) => s.methods.shipped === s.methods.expected;
+const methodsText = (s: Setup) =>
+  methodsReady(s)
+    ? `${s.methods.shipped} méthodes OpenClaudia livrées avec l’app${s.methods.others ? `, et ${s.methods.others} autre${s.methods.others > 1 ? 's' : ''} installée${s.methods.others > 1 ? 's' : ''} sur ce Mac` : ''}.`
+    : `${s.methods.expected - s.methods.shipped} méthode${s.methods.expected - s.methods.shipped > 1 ? 's' : ''} sur ${s.methods.expected} introuvable${s.methods.expected - s.methods.shipped > 1 ? 's' : ''} : ${s.standalone ? 'relance l’app, ou réinstalle-la depuis le .dmg' : 'récupère le dossier <code>config/methods</code> du dépôt'}.`;
+
 /** La liste de ce qu'il faut sur ce Mac, avec l'état de chaque outil. */
 export function setupView() {
   const s = S.data;
@@ -200,6 +209,7 @@ export function setupView() {
           `<p>Il écrit les posts, construit la stratégie et répond dans la page Claude. Colle cette commande dans le Terminal, puis tape <code>claude</code> pour te connecter à ton compte Claude :</p><code class="su-cmd">${esc(CLAUDE_INSTALL)}</code>`,
           copyButton(CLAUDE_INSTALL),
         ),
+    row(methodsReady(s) ? 'ok' : 'todo', 'Méthodes marketing', `<p>Claude s’en sert pour la stratégie et les posts. ${methodsText(s)}</p>`),
     s.node
       ? row('ok', 'Node.js', '<p>Il fait tourner le moteur vidéo.</p>')
       : row('todo', 'Node.js', '<p>Il fait tourner le moteur vidéo. Installe la version LTS depuis nodejs.org (le fichier pour Mac), puis reviens ici.</p>', `<button class="small" data-setup-open="https://nodejs.org/fr/download">${icon('external', 13)} Ouvrir nodejs.org</button>`),

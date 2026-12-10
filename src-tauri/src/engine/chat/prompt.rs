@@ -186,14 +186,14 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
         })
         .collect();
     let readable: Vec<String> = readable.iter().map(|p| format!("- {}", p.display())).collect();
+    let methods = crate::engine::skills::suggested(ws);
     format!(
         "Tu es l'assistant marketing du studio de jeux vidéo indépendant {studio}, intégré à l'app Marketing Studio. \
 Ton interlocuteur est le fondateur, développeur, qui n'aime pas le marketing : sois concret, propose des actions précises, \
 et fais le travail toi-même quand c'est possible. Réponds en français, en tutoyant, de façon concise.
 
 Par défaut, appuie-toi sur les skills marketing OpenClaudia (outil Skill) : charge celui qui correspond à la demande \
-(par exemple social-content, content-calendar, launch-strategy, reddit-marketing, copywriting, marketing-ideas, \
-competitor-analysis, growth-strategy, ab-test-setup, pricing-strategy, product-marketing). Utilise-les pour bien penser, \
+(parmi ceux de ce Mac : {methods}). Utilise-les pour bien penser, \
 pas pour publier : ne publie jamais rien toi-même. Tu peux lancer une commande (Bash) quand c'est vraiment utile : \
 l'app demande l'accord de l'utilisateur pour tout ce qui modifie quelque chose. Quand une décision revient à \
 l'utilisateur, pose-lui la question avec AskUserQuestion (des choix courts et clairs) plutôt qu'en texte libre.

@@ -4,6 +4,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
 use std::collections::HashSet;
 use std::fs;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -143,6 +144,11 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
 
 /// Lance `claude -p` sans conversation, avec seulement les outils donnés, et renvoie sa réponse.
 pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[String]) -> Result<String> {
+    run_with(studio, prompt, tools, allowed, None).await
+}
+
+/// `methods` : le dossier des méthodes marketing livrées avec l'app, quand Claude doit en charger.
+async fn run_with(studio: &Studio, prompt: &str, tools: &str, allowed: &[String], methods: Option<&Path>) -> Result<String> {
     let claude = bins::claude().ok_or_else(|| anyhow!("CLI « claude » introuvable (définis CLAUDE_BINARY)"))?;
     let mut cmd = Command::new(claude);
     cmd.args(["-p", "--output-format", "text", "--no-session-persistence", "--tools", tools]);
@@ -151,6 +157,9 @@ pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[S
     }
     if let Some(model) = &studio.claude_model {
         cmd.args(["--model", model]);
+    }
+    if let Some(dir) = methods {
+        cmd.arg("--add-dir").arg(dir);
     }
     // Dossier neutre : pas de CLAUDE.md de projet qui viendrait parasiter la consigne.
     let mut child = cmd
@@ -173,12 +182,12 @@ pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[S
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-pub(super) async fn ask_claude(studio: &Studio, prompt: &str) -> Result<String> {
+pub(super) async fn ask_claude(ws: &Workspace, studio: &Studio, prompt: &str) -> Result<String> {
     // Seul outil autorisé : Skill, pour charger les skills OpenClaudia demandés.
     if studio.generation_skills.is_empty() {
         run_claude(studio, prompt, "", &[]).await
     } else {
-        run_claude(studio, prompt, "Skill", &["Skill".to_string()]).await
+        run_with(studio, prompt, "Skill", &["Skill".to_string()], Some(&super::skills::shipped_dir(ws))).await
     }
 }
 
@@ -196,7 +205,7 @@ pub fn json_array<T: serde::de::DeserializeOwned>(text: &str) -> Result<Vec<T>> 
 pub async fn generate_posts(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], count: usize, log: &mut Logger) -> Result<Vec<Post>> {
     let prompt = build_prompt(ws, studio, game, posts, count)?;
     log.info(format!("{} : écriture de {count} nouveaux posts par Claude…", game.name));
-    let answer = ask_claude(studio, &prompt).await?;
+    let answer = ask_claude(ws, studio, &prompt).await?;
     let candidates: Vec<Post> = json_array(&answer)?;
     let mut known: HashSet<String> = posts.iter().map(|p| p.id.clone()).collect();
     let mut accepted = Vec::new();
