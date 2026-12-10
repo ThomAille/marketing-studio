@@ -10,6 +10,7 @@ import './styles/shell.css';
 import './styles/planning.css';
 import './styles/project.css';
 import './styles/chat.css';
+import './styles/media.css';
 import './styles/atelier.css';
 import './styles/carousel.css';
 import './styles/create.css';

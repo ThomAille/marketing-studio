@@ -474,7 +474,9 @@ export async function initAtelier(refresh: () => Promise<void>) {
     } else if (e.kind === 'item' && e.item.kind === 'tool' && chat.context === d.context) reloadSoon();
     else if (e.kind === 'item' && e.item.kind === 'images' && chat.context === d.context) {
       const dir = `/config/games/${A.project}/generated/`;
-      A.generated.push(...e.item.files.filter((f) => f.includes(dir)).map((f) => `@generated/${f.split('/').pop()}`));
+      // Ni les sons, ni les essais rangés dans un sous-dossier.
+      const names = e.item.files.map((f) => f.split(dir)[1]).filter((n) => /^[^/]+\.(png|jpe?g|webp|mp4|mov|m4v|webm)$/i.test(n ?? ''));
+      A.generated.push(...names.map((n) => `@generated/${n}`).filter((n) => !A.generated.includes(n)));
     }
   });
 }

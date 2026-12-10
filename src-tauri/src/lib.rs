@@ -25,7 +25,7 @@ pub fn run() {
             std::fs::create_dir_all(ws.music())?;
             // Les vidéos, affiches et captures sont lues directement depuis data/.
             app.asset_protocol_scope().allow_directory(ws.data(), true)?;
-            // Les images générées par Codex (config/games/<jeu>/generated/), montrées dans l'assistant.
+            // Les images, vidéos et sons générés (config/games/<jeu>/generated/), montrés dans l'assistant.
             app.asset_protocol_scope().allow_directory(ws.config().join("games"), true)?;
             // App installée seule : le moteur vidéo s'installe dès le premier lancement, en fond.
             if engine::install::STANDALONE && engine::bins::node().is_some() {
@@ -59,6 +59,7 @@ pub fn run() {
             chat_commands::chat_conversations,
             chat_commands::chat_new,
             chat_commands::chat_delete,
+            chat_commands::chat_media,
             commands::chat_answer,
             commands::chat_status,
             commands::chat_set_mode,

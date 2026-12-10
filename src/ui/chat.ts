@@ -4,6 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Project, Skill } from './api';
 import { matchingSkills, menuView, toolsBar } from './chatComposer';
 import { onAttached, pickChatFiles, removeChatFile } from './chatFiles';
+import { forgetMedia, initChatMedia, refreshMedia, repaint, resolveMedia } from './chatMedia';
 import { suggestions } from './chatSide';
 import { cardOf, cards, chat, hooks, ui, type Agreement, type ChatEvent, type Status, type Store } from './chatState';
 import { initConversations, loadConversations, projectOf } from './chatThreads';
@@ -39,14 +40,24 @@ function renderItems() {
     </div>`;
     return;
   }
-  el.innerHTML = itemsView(chat.items, {
+  const view = itemsView(chat.items, {
     planOpen: !chat.busy && chat.requests.length === 0,
     revising: ui.revising,
     hideLastQuestions: chat.requests.some((r) => r.kind === 'question'),
     openSteps: ui.openSteps,
     live: chat.busy,
   });
+  repaint(el, view);
+  void resolveMedia(mediaChanged);
 }
+
+/** Change la hauteur du fil sans perdre sa fin de vue. */
+function keepDown(change: () => void) {
+  const stick = nearBottom($('#chat-log'));
+  change();
+  if (stick) scrollDown();
+}
+const mediaChanged = () => keepDown(renderItems);
 
 const renderLive = () => ($('#chat-live').innerHTML = chat.busy && (chat.streaming || !chat.requests.length) ? liveView(chat.streaming) : '');
 
@@ -158,6 +169,7 @@ function finishTurn(edited: boolean) {
   }
   void Promise.all([loadAgreements(), loadConversations()]).then(hooks.changed);
   render();
+  void refreshMedia(mediaChanged);
   hooks.changed();
   const next = chat.queue.shift();
   if (next) void send(next.text, next.skill, next.files);
@@ -234,11 +246,14 @@ const autoGrow = (el: HTMLTextAreaElement) => {
   el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
 };
 
-function onLogClick(t: HTMLElement) {
+function onLogClick(ev: MouseEvent) {
+  const t = ev.target as HTMLElement;
   const suggestion = t.closest<HTMLElement>('[data-suggest]');
   if (suggestion) return void send(suggestion.dataset.suggest ?? '');
-  const link = t.closest<HTMLAnchorElement>('a[href]');
-  if (link && /^https?:/.test(link.href)) return void openUrl(link.href);
+  const link = t.closest('a[href]')?.getAttribute('href');
+  // Un lien s'ouvre dans le navigateur, jamais à la place de l'app.
+  if (link) ev.preventDefault();
+  if (link) return void (/^https?:/.test(link) && openUrl(link));
   const card = t.closest<HTMLElement>('[data-req]');
   const r = card && chat.requests.find((x) => x.requestId === card.dataset.req);
   if (r && r.kind === 'permission') {
@@ -386,6 +401,7 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
       if (stick) scrollDown();
     } else if (e.kind === 'item') {
       if (e.item.kind === 'text' && e.item.author === 'claude') chat.streaming = '';
+      if (e.item.kind === 'images') forgetMedia(e.item.files);
       chat.items.push(e.item);
       render();
     } else if (e.kind === 'permission' || e.kind === 'question') {
@@ -421,7 +437,8 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
   });
 
   const log = $('#chat-log');
-  log.addEventListener('click', (ev) => onLogClick(ev.target as HTMLElement));
+  log.addEventListener('click', onLogClick);
+  initChatMedia(log, keepDown);
   log.addEventListener('input', (ev) => onLogInput(ev.target as HTMLInputElement));
   // Les volets d'étapes restent ouverts d'un rendu à l'autre (« toggle » ne remonte pas : capture).
   const toggled = (d: HTMLDetailsElement) => ui.openSteps[d.open ? 'add' : 'delete'](Number(d.dataset.steps));
