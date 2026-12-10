@@ -1,5 +1,6 @@
 import type { Project, Strategy } from './api';
 import type { ContentKind } from './carouselApi';
+import { audienceName } from './audiences';
 import { esc } from './format';
 import { icon, type IconName } from './icons';
 import { netName } from './posts';
@@ -23,7 +24,7 @@ export const KIND_OF: Record<string, ContentKind> = {
 };
 
 /** Une fiche de Claude (bloc ```contenu). */
-export type Fiche = { format?: string; reseau?: string; titre?: string; pilier?: string; idee?: string; brief?: string };
+export type Fiche = { format?: string; reseau?: string; titre?: string; pilier?: string; cible?: string; idee?: string; brief?: string };
 
 export const createButton = (p: Project, cls = 'primary') => `<button class="${cls}" data-create-open="${esc(p.id)}">${icon('sparkles', 15)} Créer un contenu</button>`;
 
@@ -92,7 +93,7 @@ export function createSide(p: Project, s: Strategy | null, videos: boolean, maki
             const k = kindOf(KIND_OF[i.format.toLowerCase()])!;
             return `<div class="cr-idea"><span class="cr-idea-kind" title="${esc(k.label)}">${icon(k.icon, 14)}</span>
               <span class="cr-idea-body"><span>${esc(i.title)}</span>
-                <span class="muted">${esc(k.label)}${i.platform ? ` · ${esc(netName(i.platform))}` : ''}${i.pillar ? ` · ${esc(pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar)}` : ''}${i.status === 'retenue' ? ' · retenue' : ''}</span></span>
+                <span class="muted">${esc(k.label)}${i.platform ? ` · ${esc(netName(i.platform))}` : ''}${i.pillar ? ` · ${esc(pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar)}` : ''}${i.audience ? ` · pour ${esc(audienceName(s, i.audience))}` : ''}${i.status === 'retenue' ? ' · retenue' : ''}</span></span>
               <button class="small" data-create-idea="${esc(i.id)}" ${making ? 'disabled' : ''}>Créer</button></div>`;
           }).join('')}</div>`
         : '<p class="muted">La réserve d’idées est vide : demande à Claude d’en proposer, ou mets à jour l’onglet Calendrier de la Stratégie.</p>'}
@@ -115,9 +116,9 @@ export const createEmptyChat = (s: Strategy | null) => {
 };
 
 /** Une fiche de Claude dans la conversation ; `live` : le bouton « Créer » (dans la conversation de création). */
-export function ficheView(f: Fiche, live: boolean, pillar: (id: string) => string = (id) => id) {
+export function ficheView(f: Fiche, live: boolean, pillar: (id: string) => string = (id) => id, audience: (id: string) => string = (id) => id) {
   const k = kindOf(KIND_OF[(f.format ?? '').toLowerCase()] ?? '');
-  const meta = [k?.label ?? f.format, f.reseau ? netName(f.reseau) : '', f.pilier ? pillar(f.pilier) : ''].filter(Boolean).join(' · ');
+  const meta = [k?.label ?? f.format, f.reseau ? netName(f.reseau) : '', f.pilier ? pillar(f.pilier) : '', f.cible ? `pour ${audience(f.cible)}` : ''].filter(Boolean).join(' · ');
   return `<div class="cr-fiche">
     <div class="cr-fiche-head">${icon(k?.icon ?? 'idea', 14)}<span>${esc(meta)}</span></div>
     ${f.titre ? `<strong class="cr-fiche-title">${esc(f.titre)}</strong>` : ''}

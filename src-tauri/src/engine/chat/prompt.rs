@@ -302,7 +302,7 @@ fn atelier_rules(ws: &Workspace, context: &str) -> String {
     };
     let file = format!("config/games/{project}/atelier/{id}.json");
     let written = ws.root.join(&file).exists();
-    let charter = crate::engine::identity::charter::brief(ws, project);
+    let charter = strategy::audiences::rule(ws, project) + &crate::engine::identity::charter::brief(ws, project);
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
         format!("config/games/{project}/strategy/content.json (piliers, formats, ton)")

@@ -338,20 +338,23 @@ export type CommentSettings = {
   dailyMax: number;
 };
 
+export type Persona = { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
+/** Une cible du projet ; `message` et `proof` : ce qu'on lui dit, à elle. */
+export type Audience = { id: string; name: string; who: string; situation: string; traits: string; message: string; proof: string; persona: Persona };
 export type Positioning = {
   skill?: string; updatedAt?: string;
   alternatives: string[];
   uniqueAttributes: { attribute: string; value: string }[];
-  target: { who: string; situation: string; traits: string };
+  /** De une à quatre cibles, la principale d'abord. */
+  audiences: Audience[];
   category: string;
   statement: string;
   valueProps: { benefit: string; proof: string }[];
-  persona: { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
   doNotSay: string[];
   /** Ce qui change dans une autre langue du projet. */
-  locales?: Record<string, Partial<Omit<Positioning, 'locales'>>>;
+  locales?: Record<string, Partial<Omit<Positioning, 'locales' | 'audiences'>> & { audiences?: (Partial<Audience> & { id: string })[] }>;
 };
-export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; formats?: string[] };
+export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; audiences?: string[]; formats?: string[] };
 export type ContentStrategy = {
   skill?: string; updatedAt?: string;
   goal: string;
@@ -367,7 +370,7 @@ export type ContentStrategy = {
 };
 export type Ideas = {
   skill?: string; updatedAt?: string;
-  ideas: { id: string; pillar: string; title: string; format: string; platform: string; status: string }[];
+  ideas: { id: string; pillar: string; audience?: string; title: string; format: string; platform: string; status: string }[];
   repurpose: string[];
 };
 export type Launch = {
