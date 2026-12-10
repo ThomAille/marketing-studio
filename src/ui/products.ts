@@ -13,8 +13,8 @@ const productsOf = (s: Strategy | null) => s?.positioning?.products ?? [];
 /** Nom d'un produit d'après son id (l'id lui-même si le positionnement ne le connaît pas). */
 export const productName = (s: Strategy | null, id: string) => productsOf(s).find((x) => x.id === id)?.name || id;
 
-/** Un jeu ou une marque perso n'a pas de catalogue : la page ne le propose qu'aux autres. */
-const sells = (p: Project) => p.kind !== 'jeu' && p.kind !== 'perso';
+/** Un jeu est lui-même le produit : la page ne propose un catalogue qu'aux autres (une marque perso peut vendre des livres). */
+const sells = (p: Project) => p.kind !== 'jeu';
 
 function card(s: Strategy, project: Project, x: Product) {
   const folder = project.folders?.find((f) => f.id === x.folder);
