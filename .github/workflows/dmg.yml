@@ -5,8 +5,13 @@
 #   artefacts de l'exécution.
 # - Tag vX.Y.Z poussé : en plus, un brouillon de release GitHub avec le .dmg, à publier ou non.
 #
-# Le .dmg est universel (Apple Silicon et Intel) et signé ad hoc : au premier lancement, macOS
-# demande de l'autoriser dans Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
+# Le .dmg est universel (Apple Silicon et Intel), signé avec un certificat Developer ID et notarisé par
+# Apple : il s'ouvre sans avertissement. Secrets du dépôt :
+# - APPLE_CERTIFICATE : le certificat « Developer ID Application » et sa clé, exportés en .p12, en base64 ;
+# - APPLE_CERTIFICATE_PASSWORD : le mot de passe de ce .p12 ;
+# - APPLE_API_KEY_P8, APPLE_API_KEY, APPLE_API_ISSUER : la clé d'équipe App Store Connect (contenu du .p8,
+#   Key ID, Issuer ID).
+# Seules les étapes qui signent les reçoivent, jamais npm ni la compilation des dépendances.
 name: DMG macOS
 
 on:
@@ -60,8 +65,30 @@ jobs:
           npm run build
           npm test
 
-      - name: App autonome et .dmg
-        run: npx tauri build --target universal-apple-darwin --config src-tauri/tauri.standalone.conf.json
+      - name: App autonome
+        run: npx tauri build --no-bundle --target universal-apple-darwin --config src-tauri/tauri.standalone.conf.json
+
+      - name: Signature, notarisation et .dmg
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          for s in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_KEY_P8 APPLE_API_KEY APPLE_API_ISSUER; do
+            [ -n "${!s}" ] || { echo "::error::Secret $s absent : le .dmg ne serait ni signé ni notarisé"; exit 1; }
+          done
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/notarisation.p8"
+          trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH")
+          unset APPLE_API_KEY_P8
+          export APPLE_SIGNING_IDENTITY="Developer ID Application"
+          npx tauri bundle --target universal-apple-darwin --config src-tauri/tauri.standalone.conf.json
+          # Tauri notarise l'app ; le .dmg l'est ici, pour s'ouvrir sans avertissement même hors ligne.
+          dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          xcrun notarytool submit "$dmg" --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$dmg"
 
       - name: Contrôle du paquet
         run: |
@@ -71,6 +98,14 @@ jobs:
             test -e "$app/Contents/Resources/seed/$f" || { echo "::error::$f manque dans le paquet"; exit 1; }
           done
           codesign --verify --deep --strict "$app"
+          # Runtime renforcé : sans ce droit, macOS refuserait l'import des vidéos dans Photos.
+          codesign -d --entitlements - --xml "$app" | grep -q com.apple.security.automation.apple-events
+          # Ce que fera le Mac de l'utilisateur : refuse une app ou un .dmg non notarisé.
+          dmg=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          xcrun stapler validate "$app"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type execute --verbose=2 "$app"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
           ls -la src-tauri/target/universal-apple-darwin/release/bundle/dmg/
 
       - uses: actions/upload-artifact@v4
@@ -90,7 +125,7 @@ jobs:
 
           **Installer**
           1. Ouvre le .dmg et glisse Marketing Studio dans Applications.
-          2. Premier lancement : macOS le bloque (app non notarisée). Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
+          2. Lance-la : elle est signée et notarisée par Apple.
           3. L'app crée son dossier vide dans ~/Library/Application Support/Marketing Studio : aucun projet, aucun historique, un .env sans secret (droits 600). Les identifiants des réseaux se collent dans Réglages.
 
           **À installer sur le Mac**

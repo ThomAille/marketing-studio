@@ -49,7 +49,7 @@ Dans **Réglages**, fais renseigner le nom du studio, le fuseau horaire et, si l
 Pour un Mac où personne ne développe, installe l'app autonome plutôt que le dépôt :
 
 - **Construire le .dmg** : pousse un tag `vX.Y.Z` égal à la version de `src-tauri/tauri.conf.json` ; la CI (`.github/workflows/dmg.yml`) fait les tests puis un .dmg universel (Apple Silicon et Intel) dans un brouillon de release. On peut aussi la lancer à la main depuis l'onglet Actions (le .dmg est alors dans les artefacts), ou construire en local avec `npm run app:dmg`.
-- **Installer** : glisser l'app dans Applications. Elle est signée ad hoc, pas notarisée : au premier lancement, Réglages Système › Confidentialité et sécurité › « Ouvrir quand même ».
+- **Installer** : glisser l'app dans Applications. Elle est signée (Developer ID) et notarisée par Apple : elle s'ouvre normalement.
 - **Premier lancement** : l'app crée son dossier de travail vide, `~/Library/Application Support/Marketing Studio` (aucun projet, aucun historique, `config/studio.json` neutre, `.env` copié de `.env.example` aux droits 600). À chaque lancement, elle y remet à jour ses propres fichiers (prompts, gabarits vidéo, script de rendu) sans toucher à ceux de l'utilisateur. Puis elle installe son moteur vidéo avec npm dans ce dossier (Remotion et son navigateur, environ 260 Mo, une seule fois).
 - **Prérequis sur ce Mac** : Claude Code connecté et les skills OpenClaudia (tableau de l'étape 1), Node.js LTS ; le reste est facultatif. Rust et le dépôt ne servent pas. L'écran Aujourd'hui signale ce qui manque.
 
