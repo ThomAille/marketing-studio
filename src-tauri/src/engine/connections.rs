@@ -34,6 +34,21 @@ pub struct Connection {
     pub scopes: Vec<String>,
 }
 
+/// Connexion qui vient d'être faite, et les autres comptes du réseau qu'elle a coupés (Instagram).
+#[derive(Debug, Clone, Serialize)]
+pub struct Connected {
+    #[serde(flatten)]
+    pub connection: Connection,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<String>,
+}
+
+impl From<Connection> for Connected {
+    fn from(connection: Connection) -> Self {
+        Self { connection, lost: Vec::new() }
+    }
+}
+
 /// Autorisation qui permet de lire les commentaires et d'y répondre, par réseau.
 pub fn comments_scope(network: &str) -> Option<&'static str> {
     match network {

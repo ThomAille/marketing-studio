@@ -32,6 +32,8 @@ export type Direct = {
 /** Chiffres d'une vidéo sur un réseau (absents quand le réseau ne les donne pas). */
 export type Counts = { views?: number; likes?: number; comments?: number; shares?: number };
 export type Connection = { name: string; id?: string | null; handle?: string | null; at: string; expires?: string | null };
+/** Connexion qui vient d'être faite ; `lost` : les autres comptes Instagram qu'elle a coupés. */
+export type Connected = Connection & { lost?: string[] };
 export type DirectStatus = {
   youtubeApp: boolean;
   tiktokApp: boolean;
@@ -474,7 +476,7 @@ export const api = {
   reviewStats: (gameId: string) => invoke<ReviewStats>('review_stats', { gameId }),
   saveDirectApp: (network: string, id: string, secret: string, redirect?: string, config?: string) =>
     invoke<void>('save_direct_app', { network, id, secret, redirect: redirect || null, configId: config || null }),
-  connectDirect: (network: string, account: string) => invoke<Connection>('connect_direct', { network, account }),
+  connectDirect: (network: string, account: string) => invoke<Connected>('connect_direct', { network, account }),
   disconnectDirect: (network: string, account: string) => invoke<void>('disconnect_direct', { network, account }),
   connectX: (account: string, handle: string) => invoke<Connection>('connect_x', { account, handle }),
   checkX: (account: string) => invoke<string>('check_x', { account }),

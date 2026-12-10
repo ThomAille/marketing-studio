@@ -3,7 +3,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::engine::chat::{self, rights, ChatAnswer, ChatEvent, ChatStore, LiveStatus, Mode};
-use crate::engine::connections::{self, Connection};
+use crate::engine::connections::{self, Connected, Connection};
 use crate::engine::journal::Logger;
 use crate::engine::uploadpost::Profile;
 use crate::engine::uploadpost::{Account, Client};
@@ -487,7 +487,7 @@ pub fn save_direct_app(
 /// Connecte une chaîne YouTube, un compte TikTok ou Instagram au compte `account` (jeu ou
 /// studio) : ouvre le navigateur et attend le retour (5 minutes au plus).
 #[tauri::command]
-pub async fn connect_direct(app: AppHandle, state: State<'_, AppState>, network: String, account: String) -> CmdResult<Connection> {
+pub async fn connect_direct(app: AppHandle, state: State<'_, AppState>, network: String, account: String) -> CmdResult<Connected> {
     use tauri_plugin_opener::OpenerExt;
     let account = account.trim().to_string();
     if account.is_empty() {
@@ -495,8 +495,8 @@ pub async fn connect_direct(app: AppHandle, state: State<'_, AppState>, network:
     }
     let open = |url: &str| app.opener().open_url(url, None::<&str>).map_err(|e| anyhow::anyhow!("{e}"));
     match network.as_str() {
-        "youtube" => youtube::connect(&state.ws, &account, open).await.map_err(err),
-        "tiktok" => tiktok::connect(&state.ws, &account, open).await.map_err(err),
+        "youtube" => youtube::connect(&state.ws, &account, open).await.map(Connected::from).map_err(err),
+        "tiktok" => tiktok::connect(&state.ws, &account, open).await.map(Connected::from).map_err(err),
         "instagram" => {
             let c = instagram::connect(&state.ws, &account, open).await.map_err(err)?;
             // Instagram se publie à l'heure : il faut le passage toutes les 15 minutes.
@@ -507,7 +507,7 @@ pub async fn connect_direct(app: AppHandle, state: State<'_, AppState>, network:
             let c = linkedin::connect(&state.ws, &account, open).await.map_err(err)?;
             // Les posts validés partent à l'heure : il faut le passage toutes les 15 minutes.
             schedule::ensure_due(&state.ws).map_err(err)?;
-            Ok(c)
+            Ok(c.into())
         }
         _ => Err("Réseau inconnu".into()),
     }

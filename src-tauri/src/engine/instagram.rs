@@ -21,12 +21,13 @@ use std::path::Path;
 
 use super::comments::RemoteComment;
 use super::config;
-use super::connections::{self, Connection};
+use super::connections::{self, Connected, Connection};
 use super::oauth::{self, Loopback};
 use super::stats::Counts;
 use super::tunnel;
 use super::workspace::Workspace;
 
+mod account;
 mod story;
 
 const AUTH: &str = "https://www.facebook.com/dialog/oauth";
@@ -105,31 +106,9 @@ fn token_info(v: &Value) -> (Vec<String>, Option<DateTime<Utc>>) {
     (scopes, expires)
 }
 
-/// Le compte Instagram partagé avec l'app (identifiant, @nom). S'il y en a plusieurs, celui dont
-/// le nom correspond au compte de l'app.
-fn pick_account(v: &Value, account: &str) -> Result<(String, String)> {
-    let mut list: Vec<(String, String)> = v["data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|a| {
-            let id = a["id"].as_str().map(String::from).or_else(|| a["id"].as_u64().map(|n| n.to_string()))?;
-            Some((id, a["username"].as_str().unwrap_or("").to_string()))
-        })
-        .collect();
-    let norm = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
-    match list.len() {
-        0 => bail!("Meta n'a partagé aucun compte Instagram avec l'app : recommence et choisis le compte Instagram professionnel du jeu"),
-        1 => Ok(list.remove(0)),
-        _ => list.iter().find(|(_, u)| norm(u) == norm(account)).cloned().ok_or_else(|| {
-            let names: Vec<String> = list.iter().map(|(_, u)| format!("@{u}")).collect();
-            anyhow!("Meta a partagé plusieurs comptes Instagram ({}) : recommence et ne choisis que celui du compte « {account} »", names.join(", "))
-        }),
-    }
-}
-
-/// Ouvre la connexion Meta dans le navigateur et enregistre le compte Instagram choisi.
-pub async fn connect(ws: &Workspace, account: &str, open: impl Fn(&str) -> Result<()>) -> Result<Connection> {
+/// Ouvre la connexion Meta dans le navigateur et enregistre le compte Instagram du projet. Dit aussi
+/// quels autres comptes de l'app Meta vient de couper (décochés à la connexion, voir account.rs).
+pub async fn connect(ws: &Workspace, account: &str, open: impl Fn(&str) -> Result<()>) -> Result<Connected> {
     let (app_id, secret) = connections::app_credentials(ws, "instagram")
         .ok_or_else(|| anyhow!("Renseigne d'abord l'ID et la clé secrète de ton app Meta dans les Réglages (carte Instagram)"))?;
     check_secret(&secret)?;
@@ -181,12 +160,11 @@ pub async fn connect(ws: &Workspace, account: &str, open: impl Fn(&str) -> Resul
         expires = v["expires_in"].as_i64().filter(|&s| s > 0).map(|s| now + Duration::seconds(s));
     }
     let client = Client::new(http, token.clone(), &secret, String::new());
-    let shared = client.get("me/assigned_instagram_accounts", &[("fields", "id,username")]).await?;
-    let (id, username) = pick_account(&shared, account)?;
+    let account::Shared { id, username } = account::pick(&client.shared_accounts().await?, account, &account::known(ws, account))?;
     let username = if username.is_empty() { "compte Instagram".to_string() } else { username };
     let conn = Connection { name: format!("@{username}"), id: Some(id), handle: Some(username), at: now, expires, scopes };
     connections::save(ws, "instagram", account, &token, conn.clone())?;
-    Ok(conn)
+    Ok(Connected { connection: conn, lost: account::lost(ws, account).await })
 }
 
 /// Code court d'un lien Instagram (…/p/CODE/, …/reel/CODE/), le même quel que soit le format du lien.
@@ -415,17 +393,6 @@ mod tests {
         assert_eq!(expires, None);
         let (_, expires) = token_info(&json!({ "data": { "expires_at": 1_800_000_000 } }));
         assert_eq!(expires.unwrap().timestamp(), 1_800_000_000);
-    }
-
-    #[test]
-    fn picks_the_shared_instagram_account() {
-        let one = json!({ "data": [{ "id": "1784", "username": "quiatueleroi" }] });
-        assert_eq!(pick_account(&one, "jeu").unwrap(), ("1784".into(), "quiatueleroi".into()));
-        let two = json!({ "data": [{ "id": "1", "username": "ailleaume.labs" }, { "id": "2", "username": "quiatueleroi" }] });
-        assert_eq!(pick_account(&two, "quiatueleroi").unwrap().0, "2");
-        assert_eq!(pick_account(&two, "ailleaume-labs").unwrap().0, "1");
-        assert!(pick_account(&two, "odyssea").unwrap_err().to_string().contains("@quiatueleroi"));
-        assert!(pick_account(&json!({ "data": [] }), "jeu").is_err());
     }
 
     #[test]
