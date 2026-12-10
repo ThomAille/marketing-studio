@@ -1,7 +1,9 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { attachedSet, citedView, isMedia, madeView, pathView, withMedia } from './chatMedia';
 import { esc, fileUrl } from './format';
 import { icon, type IconName } from './icons';
+import type { MediaFile } from './viewer';
 
 /** Le chat de l'assistant, comme les discussions de nakiros-app : ce qui s'affiche. */
 
@@ -86,22 +88,23 @@ export const md = (text: string) => {
   return html;
 };
 
-const line = (iconName: IconName, cls: string, verb: string, target: string) =>
-  `<div class="tool-line ${cls}">${icon(iconName, 12)}<span class="verb">${esc(verb)}</span><span class="target" title="${esc(target)}">${esc(target)}</span></div>`;
+const line = (iconName: IconName, cls: string, verb: string, target: string, view = esc(target)) =>
+  `<div class="tool-line ${cls}">${icon(iconName, 12)}<span class="verb">${esc(verb)}</span><span class="target" title="${esc(target)}">${view}</span></div>`;
 
 const skillTag = (skill?: string | null) => (skill ? `<span class="skill-tag">${icon('slash', 11)}${esc(skill)}</span>` : '');
 
 const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
 
-/** Un fichier joint : vignette pour une image, icône sinon ; `removable` dans la zone de saisie. */
+/** Un fichier joint : vignette pour une image, icône sinon ; un média s'ouvre en grand ; `removable` dans la zone de saisie. */
 export function fileChip(path: string, removable: boolean) {
   const name = path.split('/').pop() ?? path;
   const thumb = IMAGE.test(name) ? `<img src="${fileUrl(path) ?? ''}" alt="" />` : icon('file', 13);
   const remove = removable ? `<button type="button" class="ghost" data-file-remove="${esc(path)}" aria-label="Retirer ${esc(name)}">${icon('x', 12)}</button>` : '';
-  return `<span class="file-chip" title="${esc(name)}">${thumb}<span class="file-name">${esc(name)}</span>${remove}</span>`;
+  const body = `${thumb}<span class="file-name">${esc(name)}</span>`;
+  return `<span class="file-chip" title="${esc(name)}">${isMedia(name) ? `<button type="button" class="file-open" data-cm-open="${esc(path)}">${body}</button>` : body}${remove}</span>`;
 }
 
-const fileChips = (files?: string[]) => (files?.length ? `<div class="file-chips">${files.map((f) => fileChip(f, false)).join('')}</div>` : '');
+const fileChips = (files?: string[]) => (files?.length ? `<div class="file-chips" ${attachedSet(files)}>${files.map((f) => fileChip(f, false)).join('')}</div>` : '');
 
 /** État des cartes (ce que l'utilisateur est en train d'écrire ou de choisir). */
 export type CardState = {
@@ -122,15 +125,16 @@ const claudeSide = (item: Item) =>
 
 type PlanView = { open: boolean; revising: string | null };
 
-function itemView(item: Item, plan: PlanView | null): string {
+/** `cited` reçoit les médias que le texte de Claude cite. */
+function itemView(item: Item, plan: PlanView | null, cited?: Map<string, MediaFile>): string {
   switch (item.kind) {
     case 'text':
       return item.author === 'human'
         ? `<div class="msg human"><div class="bubble">${skillTag(item.skill)}${fileChips(item.files)}${item.text ? `<span>${esc(item.text).replace(/\n/g, '<br>')}</span>` : ''}</div></div>`
-        : `<div class="md">${md(item.text)}</div>`;
+        : withMedia(md(item.text), cited);
     case 'tool': {
       const t = TOOLS[item.action] ?? TOOLS.other;
-      return line(t.icon, '', t.verb, item.target);
+      return line(t.icon, '', t.verb, item.target, item.action === 'read' ? pathView(item.target) : undefined);
     }
     case 'permission':
       return `<div class="perm-line">
@@ -150,13 +154,7 @@ function itemView(item: Item, plan: PlanView | null): string {
     case 'plan':
       return planCard(item.plan, plan ?? { open: false, revising: null });
     case 'images':
-      return `<div class="gen-images">
-        <p class="req-label">${icon('image', 13)} ${item.files.length > 1 ? `${item.files.length} images générées` : 'Image générée'} avec Codex</p>
-        <div class="gen-grid">${item.files
-          .map((f) => `<figure><img src="${fileUrl(f) ?? ''}" alt="" loading="lazy" /><figcaption title="${esc(f)}">${esc(f.split('/').pop() ?? f)}</figcaption></figure>`)
-          .join('')}</div>
-        <p class="req-hint">Rangée dans le dossier generated du projet : « Analyser les nouveaux visuels » dans la médiathèque la rend utilisable dans les vidéos.</p>
-      </div>`;
+      return madeView(item.files);
     case 'notice':
       return `<div class="notice ${item.error ? 'error' : ''}">${md(item.text)}</div>`;
   }
@@ -206,7 +204,7 @@ function stepsSummary(steps: Item[], live: boolean) {
   return [...total, ...(live ? ['en cours'] : [])].join(' · ');
 }
 
-/** Reste visible dans un tour replié : la dernière réponse de Claude, ses questions, plans et images. */
+/** Reste visible dans un tour replié : la dernière réponse de Claude, ses questions, plans et médias créés. */
 const kept = (item: Item) => item.kind === 'questions' || item.kind === 'plan' || item.kind === 'images';
 
 type Opts = { planOpen: boolean; revising: string | null; hideLastQuestions: boolean; openSteps: Set<number>; live: boolean };
@@ -216,9 +214,21 @@ function turnView(group: { item: Item; i: number }[], items: Item[], opts: Opts)
   const lastPlan = items.map((i) => i.kind).lastIndexOf('plan');
   // Le plan attend l'utilisateur tant qu'il n'a rien dit depuis (Claude peut ajouter une phrase).
   const lastHuman = items.reduce((at, i, n) => ((i.kind === 'text' && i.author === 'human') || i.kind === 'answers' ? n : at), -1);
-  const view = ({ item, i }: { item: Item; i: number }) =>
-    itemView(item, item.kind === 'plan' ? { open: opts.planOpen && i === lastPlan && lastPlan > lastHuman, revising: opts.revising } : null);
   const answer = group.map((g) => g.item.kind).lastIndexOf('text');
+  // Un média refait pendant le tour ne se montre qu'une fois, à sa dernière version.
+  const made = new Set<string>();
+  const last = new Map<Item, string[]>();
+  for (const { item } of [...group].reverse()) {
+    if (item.kind !== 'images') continue;
+    last.set(item, item.files.filter((f) => !made.has(f)));
+    item.files.forEach((f) => made.add(f));
+  }
+  const cited = new Map<string, MediaFile>();
+  const view = ({ item, i }: { item: Item; i: number }) => {
+    if (item.kind === 'images') return madeView(last.get(item)!);
+    const plan = item.kind === 'plan' ? { open: opts.planOpen && i === lastPlan && lastPlan > lastHuman, revising: opts.revising } : null;
+    return itemView(item, plan, cited);
+  };
   const shown = group.filter((g, n) => n === answer || kept(g.item));
   const steps = group.filter((g, n) => n !== answer && !kept(g.item));
   const first = group[0].i;
@@ -230,7 +240,7 @@ function turnView(group: { item: Item; i: number }[], items: Item[], opts: Opts)
       </details>`
     : '';
   const author = answer >= 0 ? '<p class="author">Claude</p>' : '';
-  return `<div class="turn">${author}${folded}${shown.map(view).join('')}</div>`;
+  return `<div class="turn">${author}${folded}${shown.map(view).join('')}${citedView(cited, made)}</div>`;
 }
 
 /** Le fil : messages de l'utilisateur à droite, ce que fait Claude le long d'une ligne de couleur. */
@@ -256,7 +266,7 @@ export function itemsView(items: Item[], opts: Opts) {
 }
 
 export const liveView = (text: string) =>
-  `<div class="turn live">${text ? `<p class="author">Claude</p><div class="md">${md(text)}</div>` : '<p class="thinking">Réflexion<span>.</span><span>.</span><span>.</span></p>'}</div>`;
+  `<div class="turn live">${text ? `<p class="author">Claude</p>${withMedia(md(text))}` : '<p class="thinking">Réflexion<span>.</span><span>.</span><span>.</span></p>'}</div>`;
 
 function permissionCard(r: PermissionRequest, s: CardState) {
   const head = `<p class="req-title">${icon('shieldQuestion', 15)} Claude demande à utiliser <strong>${esc(r.tool)}</strong></p>

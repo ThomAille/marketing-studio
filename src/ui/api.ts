@@ -32,6 +32,8 @@ export type Direct = {
 /** Chiffres d'une vidéo sur un réseau (absents quand le réseau ne les donne pas). */
 export type Counts = { views?: number; likes?: number; comments?: number; shares?: number };
 export type Connection = { name: string; id?: string | null; handle?: string | null; at: string; expires?: string | null };
+/** Connexion qui vient d'être faite ; `lost` : les autres comptes Instagram qu'elle a coupés. */
+export type Connected = Connection & { lost?: string[] };
 export type DirectStatus = {
   youtubeApp: boolean;
   tiktokApp: boolean;
@@ -218,6 +220,8 @@ export type LanguageForm = {
   endTitle: string;
   endLines: string[];
   hashtags: string[];
+  /** Combien des premiers hashtags sont fixes ; le reste est la réserve. */
+  fixedTags: number;
   rules: string[];
   strategySlots: Slot[];
   inheritedSlots: Slot[];
@@ -336,20 +340,30 @@ export type CommentSettings = {
   dailyMax: number;
 };
 
+export type Persona = { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
+/** Une cible du projet ; `message` et `proof` : ce qu'on lui dit, à elle. */
+export type Audience = { id: string; name: string; who: string; situation: string; traits: string; message: string; proof: string; persona: Persona };
+/** Un produit du projet (un livre, une gamme) : ce qu'on en dit, à lui. `folder` : son dossier de la médiathèque. */
+export type Product = {
+  id: string; name: string; folder: string | null; what: string; audiences: string[];
+  message: string; proof: string; tone: string; doNotSay: string[]; link: string | null;
+};
 export type Positioning = {
   skill?: string; updatedAt?: string;
   alternatives: string[];
   uniqueAttributes: { attribute: string; value: string }[];
-  target: { who: string; situation: string; traits: string };
+  /** De une à quatre cibles, la principale d'abord. */
+  audiences: Audience[];
+  /** Absent : le projet n'a qu'un produit. */
+  products?: Product[];
   category: string;
   statement: string;
   valueProps: { benefit: string; proof: string }[];
-  persona: { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
   doNotSay: string[];
   /** Ce qui change dans une autre langue du projet. */
-  locales?: Record<string, Partial<Omit<Positioning, 'locales'>>>;
+  locales?: Record<string, Partial<Omit<Positioning, 'locales' | 'audiences' | 'products'>> & { audiences?: (Partial<Audience> & { id: string })[]; products?: (Partial<Product> & { id: string })[] }>;
 };
-export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; formats?: string[] };
+export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; audiences?: string[]; formats?: string[] };
 export type ContentStrategy = {
   skill?: string; updatedAt?: string;
   goal: string;
@@ -365,7 +379,7 @@ export type ContentStrategy = {
 };
 export type Ideas = {
   skill?: string; updatedAt?: string;
-  ideas: { id: string; pillar: string; title: string; format: string; platform: string; status: string }[];
+  ideas: { id: string; pillar: string; audience?: string; product?: string; title: string; format: string; platform: string; status: string }[];
   repurpose: string[];
 };
 export type Launch = {
@@ -474,7 +488,7 @@ export const api = {
   reviewStats: (gameId: string) => invoke<ReviewStats>('review_stats', { gameId }),
   saveDirectApp: (network: string, id: string, secret: string, redirect?: string, config?: string) =>
     invoke<void>('save_direct_app', { network, id, secret, redirect: redirect || null, configId: config || null }),
-  connectDirect: (network: string, account: string) => invoke<Connection>('connect_direct', { network, account }),
+  connectDirect: (network: string, account: string) => invoke<Connected>('connect_direct', { network, account }),
   disconnectDirect: (network: string, account: string) => invoke<void>('disconnect_direct', { network, account }),
   connectX: (account: string, handle: string) => invoke<Connection>('connect_x', { account, handle }),
   checkX: (account: string) => invoke<string>('check_x', { account }),

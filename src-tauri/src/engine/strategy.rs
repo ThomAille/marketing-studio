@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 use super::config::Slot;
 use super::workspace::Workspace;
 
+pub mod audiences;
+pub mod products;
+use audiences::Audience;
+use products::Product;
+
 pub const SECTIONS: &[&str] = &["positioning", "content", "ideas", "launch", "growth", "review"];
 
 /// Nombre écrit 8 ou "8".
@@ -39,14 +44,6 @@ pub struct AttrValue {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Target {
-    pub who: String,
-    pub situation: String,
-    pub traits: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
 pub struct ValueProp {
     pub benefit: String,
     pub proof: String,
@@ -70,13 +67,16 @@ pub struct Positioning {
     pub updated_at: Option<String>,
     pub alternatives: Vec<String>,
     pub unique_attributes: Vec<AttrValue>,
-    pub target: Target,
+    /// Une à quatre cibles, la principale d'abord (voir audiences.rs).
+    pub audiences: Vec<Audience>,
+    /// Produits dont on ne parle pas de la même façon (voir products.rs) ; vide : un seul.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub products: Vec<Product>,
     pub category: String,
     pub statement: String,
     pub value_props: Vec<ValueProp>,
-    pub persona: Persona,
     pub do_not_say: Vec<String>,
-    /// Ce qui change dans une autre langue du projet (mêmes champs : cible, preuves, doNotSay…).
+    /// Ce qui change dans une autre langue du projet (mêmes champs : cibles et produits par `id`, preuves, doNotSay…).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub locales: std::collections::BTreeMap<String, Value>,
 }
@@ -90,6 +90,9 @@ pub struct Pillar {
     pub share: f64,
     pub description: String,
     pub promotional: bool,
+    /// Ids des cibles à qui parle le pilier (vide : toutes).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub audiences: Vec<String>,
     /// Les modèles de vidéo du pilier (voir engine::templates), choisis avec social-content.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub formats: Vec<String>,
@@ -174,6 +177,12 @@ pub struct Content {
 pub struct Idea {
     pub id: String,
     pub pillar: String,
+    /// Id de la cible à qui parle l'idée (vide : celles de son pilier).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub audience: String,
+    /// Id du produit dont parle l'idée (vide : la marque).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub product: String,
     pub title: String,
     pub format: String,
     pub platform: String,
@@ -331,6 +340,12 @@ fn read<T: serde::de::DeserializeOwned>(game_dir: &Path, name: &str, errors: &mu
     }
 }
 
+/// positioning.json au format actuel (les anciens fichiers n'avaient qu'une cible).
+fn parse_positioning(mut v: Value) -> serde_json::Result<Positioning> {
+    audiences::upgrade(&mut v);
+    serde_json::from_value(v)
+}
+
 /// Stratégie de contenu seule (utilisée au chargement du jeu : piliers et créneaux).
 pub fn content_of(game_dir: &Path) -> Option<Content> {
     read(game_dir, "content", &mut Vec::new())
@@ -339,8 +354,9 @@ pub fn content_of(game_dir: &Path) -> Option<Content> {
 pub fn load(ws: &Workspace, game_id: &str) -> Strategy {
     let d = ws.game_dir(game_id);
     let mut errors = Vec::new();
+    let positioning = read(&d, "positioning", &mut errors).and_then(|v| parse_positioning(v).map_err(|e| errors.push(format!("positioning.json : {e}"))).ok());
     Strategy {
-        positioning: read(&d, "positioning", &mut errors),
+        positioning,
         content: read(&d, "content", &mut errors),
         ideas: read(&d, "ideas", &mut errors),
         launch: read(&d, "launch", &mut errors),
@@ -430,7 +446,7 @@ pub fn set_status(ws: &Workspace, game_id: &str, section: &str, id: &str, status
 }
 
 /// La stratégie vue dans une langue : `positioning.locales.<lang>` remplace les champs qu'il donne
-/// (fusionnés un niveau plus bas pour `target` et `persona`).
+/// (les cibles et les produits, un par un, d'après leur `id`).
 pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
     let mut out = s.clone();
     let Some(p) = &s.positioning else { return out };
@@ -441,8 +457,8 @@ pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
         return out;
     };
     for (k, x) in over.iter().filter(|(k, _)| k.as_str() != "locales") {
-        match (v.get_mut(k).and_then(Value::as_object_mut), x.as_object()) {
-            (Some(base), Some(patch)) => base.extend(patch.clone()),
+        match k.as_str() {
+            "audiences" | "products" => audiences::merge(&mut v[k], x),
             _ => v[k] = x.clone(),
         }
     }
@@ -450,6 +466,11 @@ pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
         out.positioning = Some(merged);
     }
     out
+}
+
+/// À qui parle un contenu et de quel produit : consigne des conversations qui en écrivent un.
+pub fn focus(ws: &Workspace, project: &str) -> String {
+    audiences::rule(ws, project) + &products::rule(ws, project)
 }
 
 /// Résumé de la stratégie pour l'écriture automatique des posts.
@@ -462,9 +483,8 @@ pub fn brief(s: &Strategy) -> String {
         for v in &p.value_props {
             out.push(format!("- Promesse : {} (preuve : {})", v.benefit, v.proof));
         }
-        if !p.persona.name.is_empty() {
-            out.push(format!("Joueur cible : {} — {}", p.persona.name, p.persona.description));
-        }
+        out.extend(audiences::brief(p));
+        out.extend(products::brief(p));
         for d in &p.do_not_say {
             out.push(format!("- À ne jamais dire : {d}"));
         }
@@ -479,7 +499,11 @@ pub fn brief(s: &Strategy) -> String {
     }
     if let Some(i) = &s.ideas {
         for idea in i.ideas.iter().filter(|x| x.status != "faite" && (x.format.is_empty() || x.format == "video")).take(12) {
-            out.push(format!("- Idée en réserve [{}] : {}", idea.pillar, idea.title));
+            let mut to = if idea.audience.is_empty() { String::new() } else { format!(", pour {}", idea.audience) };
+            if !idea.product.is_empty() {
+                to += &format!(", produit {}", idea.product);
+            }
+            out.push(format!("- Idée en réserve [{}{to}] : {}", idea.pillar, idea.title));
         }
     }
     out.join("\n")
@@ -504,18 +528,18 @@ mod tests {
 
     #[test]
     fn positioning_changes_per_language() {
-        let p: Positioning = serde_json::from_str(
+        let raw = serde_json::from_str(
             r#"{"statement":"Pour les fans","target":{"who":"Francophones","situation":"Le soir"},"doNotSay":["a"],
                 "locales":{"en":{"target":{"who":"English speakers"},"doNotSay":["Who Killed the King?"]}}}"#,
         )
         .unwrap();
-        let s = Strategy { positioning: Some(p), ..Default::default() };
+        let s = Strategy { positioning: Some(parse_positioning(raw).unwrap()), ..Default::default() };
         let en = for_lang(&s, Some("en")).positioning.unwrap();
-        assert_eq!(en.target.who, "English speakers");
-        assert_eq!(en.target.situation, "Le soir");
+        assert_eq!(en.audiences[0].who, "English speakers");
+        assert_eq!(en.audiences[0].situation, "Le soir");
         assert_eq!(en.do_not_say, vec!["Who Killed the King?".to_string()]);
         assert_eq!(en.statement, "Pour les fans");
-        assert_eq!(for_lang(&s, None).positioning.unwrap().target.who, "Francophones");
+        assert_eq!(for_lang(&s, None).positioning.unwrap().audiences[0].who, "Francophones");
         assert!(brief(&for_lang(&s, Some("en"))).contains("Who Killed the King?"));
     }
 }

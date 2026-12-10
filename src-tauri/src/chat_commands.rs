@@ -1,9 +1,9 @@
 //! Commandes de l'interface pour les conversations de l'assistant : plusieurs par projet.
 
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::commands::{err, AppState, CmdResult};
-use crate::engine::chat::{self, threads};
+use crate::engine::chat::{self, media, threads};
 
 /// Les conversations commencées d'un projet (ou de « studio »), la plus récente d'abord.
 #[tauri::command]
@@ -26,4 +26,21 @@ pub fn chat_delete(state: State<'_, AppState>, context: String) -> CmdResult<()>
     }
     chat::check_context(&state.ws, &context).map_err(err)?;
     threads::delete(&state.ws, &context).map_err(err)
+}
+
+/// Les images, vidéos et sons que désignent les chemins cités dans une conversation, pour les montrer.
+#[tauri::command]
+pub async fn chat_media(app: AppHandle, state: State<'_, AppState>, context: String, cites: Vec<String>) -> CmdResult<Vec<media::Cited>> {
+    let ws = state.ws.clone();
+    chat::check_context(&ws, &context).map_err(err)?;
+    let found = tauri::async_runtime::spawn_blocking(move || media::find(&ws, &context, &cites)).await.map_err(|e| e.to_string())?;
+    // Hors de data/ et config/ (un dossier temporaire, le dossier d'un jeu), la page ne lit que ces fichiers-là.
+    let scope = app.asset_protocol_scope();
+    for file in found.iter().flat_map(|c| &c.files) {
+        let _ = scope.allow_file(&file.path);
+        if let Some(poster) = &file.poster {
+            let _ = scope.allow_file(poster);
+        }
+    }
+    Ok(found)
 }

@@ -8,6 +8,7 @@
 mod claude;
 mod defaults;
 pub mod files;
+pub mod media;
 mod prompt;
 pub mod rights;
 pub mod threads;
@@ -97,7 +98,8 @@ pub enum Item {
     Plan {
         plan: String,
     },
-    /// Images arrivées dans un dossier `generated/` pendant le tour (Codex).
+    /// Images, vidéos et sons arrivés dans un dossier `generated/` pendant le tour (le nom date des
+    /// seules images de Codex : les conversations gardées l'utilisent).
     Images {
         files: Vec<String>,
     },

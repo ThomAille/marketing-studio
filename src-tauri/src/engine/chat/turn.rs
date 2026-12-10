@@ -6,7 +6,7 @@
 use anyhow::{anyhow, Context, Result};
 use chrono::Utc;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -22,7 +22,7 @@ use super::claude::{
     allow, claude_args, control_response, deny, detail, questions_of, short, target, user_message, Setup, PLAN_ANSWER, PLAN_TOOL, QUESTION_TOOL,
 };
 use super::rights::{self, Decision, Mode};
-use super::{check_context, project_of, prompt, set_mode, update_store, Author, ChatAnswer, ChatEvent, Item, Live, Question, QuestionAnswer};
+use super::{check_context, media, project_of, prompt, set_mode, update_store, Author, ChatAnswer, ChatEvent, Item, Live, Question, QuestionAnswer};
 
 /// Copie des fichiers que l'assistant modifie le plus souvent, pour annuler ce qui casse la configuration.
 fn snapshot(ws: &Workspace, studio: &Studio) -> BTreeMap<PathBuf, String> {
@@ -47,17 +47,6 @@ fn snapshot(ws: &Workspace, studio: &Studio) -> BTreeMap<PathBuf, String> {
     files
 }
 
-const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
-
-/// Les images des dossiers `generated/` des projets du contexte.
-fn generated_files(ws: &Workspace, games: &[String]) -> BTreeSet<PathBuf> {
-    games
-        .iter()
-        .flat_map(|id| fs::read_dir(config::generated_dir(ws, id)).into_iter().flatten().flatten().map(|e| e.path()))
-        .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str())))
-        .collect()
-}
-
 enum Pending {
     Permission { tool: String, target: String, input: Value },
     Question { questions: Vec<Question>, input: Value },
@@ -73,9 +62,9 @@ struct Turn<'a, E: Fn(ChatEvent)> {
     mode: Mode,
     interactive: bool,
     pending: HashMap<String, Pending>,
-    /// Projets du contexte, et images générées déjà montrées.
+    /// Projets du contexte, et médias de leurs dossiers `generated/` déjà montrés (avec leur date).
     games: Vec<String>,
-    seen: BTreeSet<PathBuf>,
+    seen: BTreeMap<PathBuf, u64>,
 }
 
 impl<E: Fn(ChatEvent)> Turn<'_, E> {
@@ -84,13 +73,11 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
         (self.emit)(ChatEvent::Item { item });
     }
 
-    /// Montre les images arrivées dans un dossier `generated/` depuis la dernière fois.
-    fn new_images(&mut self) {
-        let now = generated_files(self.ws, &self.games);
-        let fresh: Vec<String> = now.difference(&self.seen).map(|p| p.to_string_lossy().into_owned()).collect();
-        self.seen = now;
-        if !fresh.is_empty() {
-            self.push(Item::Images { files: fresh });
+    /// Montre les images, vidéos et sons arrivés dans un dossier `generated/` depuis la dernière fois.
+    fn new_media(&mut self, last: bool) {
+        let files = media::fresh(self.ws, &self.games, &mut self.seen, last);
+        if !files.is_empty() {
+            self.push(Item::Images { files });
         }
     }
 
@@ -125,6 +112,8 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
         }
         if tool == QUESTION_TOOL {
             if let Some(questions) = questions_of(&input).filter(|_| self.interactive) {
+                // Ce sur quoi porte la question doit être sous les yeux de l'utilisateur.
+                self.new_media(true);
                 self.push(Item::Questions { questions: questions.clone() });
                 let event = ChatEvent::Question { request_id: id.clone(), questions: questions.clone() };
                 self.live.add_pending(event.clone());
@@ -297,7 +286,7 @@ async fn run(
     let (tx, mut rx) = mpsc::unbounded_channel();
     live.begin(context, tx);
     let games: Vec<String> = studio.games.iter().filter(|g| project == "studio" || *g == project).cloned().collect();
-    let seen = generated_files(ws, &games);
+    let seen = media::made(ws, &games);
     let mut turn = Turn { ws, live, context, emit, stdin: child.stdin.take(), mode, interactive, pending: HashMap::new(), games, seen };
     turn.write(user_message(&format!("{text}{}", super::files::mention(&files)).trim_start())).await;
 
@@ -344,8 +333,8 @@ async fn run(
                         }
                     }
                     Some("control_request") if v["request"]["subtype"] == "can_use_tool" => turn.request(&v).await,
-                    // Résultat d'un outil : une commande Codex a pu déposer des images.
-                    Some("user") => turn.new_images(),
+                    // Résultat d'un outil : une commande a pu déposer une image, une vidéo ou un son.
+                    Some("user") => turn.new_media(false),
                     Some("result") => {
                         is_error = v["is_error"] == true;
                         result_text = v["result"].as_str().map(String::from);
@@ -366,7 +355,7 @@ async fn run(
     }
     turn.stdin = None;
     let status = child.wait().await.ok();
-    turn.new_images();
+    turn.new_media(true);
     let err_out = stderr_task.await.unwrap_or_default();
     if cancelled {
         turn.push(Item::notice("Interrompu.", false));

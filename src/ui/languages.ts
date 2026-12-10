@@ -176,7 +176,7 @@ export function languagesSection(p: Project) {
         <label>Titre de l’écran de fin<input data-lang="endTitle" value="${esc(f.endTitle)}" /></label>
         <label>Lignes de l’écran de fin (une par ligne)<textarea data-lang-lines="endLines" rows="2">${esc(f.endLines.join('\n'))}</textarea></label>
       </div>
-      <label>Hashtags (les 3 premiers sont toujours mis)<input data-lang-words="hashtags" value="${esc(f.hashtags.join(' '))}" /></label>
+      <label>Hashtags (${f.fixedTags > 1 ? `les ${f.fixedTags} premiers sont toujours mis` : 'le premier est toujours mis'})<input data-lang-words="hashtags" value="${esc(f.hashtags.join(' '))}" /></label>
       <label>Règles propres à cette langue (une par ligne) : mots du jeu, ce qu’on ne dit jamais…<textarea data-lang-lines="rules" rows="5">${esc(f.rules.join('\n'))}</textarea></label>
     </details>
     ${translationsBlock(p, f)}

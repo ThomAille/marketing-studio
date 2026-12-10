@@ -280,7 +280,7 @@ export const modeOf = (network: DirectNetwork, publishModes: Record<string, stri
 /** Ce qui arrive aux posts d'un compte pas encore connecté. */
 export const notLinked = (network: DirectNetwork, uploadPost: boolean) =>
   network === 'instagram'
-    ? 'Pas connecté : ses Reels sont à publier toi-même, l’app prépare la vidéo et la légende.'
+    ? 'Pas connecté : ses Reels sont à publier toi-même, l’app prépare la vidéo et la légende. À la connexion, coche chez Meta tous les comptes Instagram de tes projets : l’app prend le bon, et un compte décoché est coupé.'
     : network === 'linkedin'
       ? 'Pas connecté : les posts validés sont à coller toi-même sur LinkedIn.'
       : network === 'x'
@@ -391,7 +391,11 @@ export function initDirect(notify: (msg: string, kind?: 'info' | 'error') => voi
         rerender();
         notify(`Connexion ${label} ouverte dans ton navigateur : choisis le compte, accepte, puis reviens ici.`);
         const c = await api.connectDirect(network, account);
-        notify(`${label} connecté : ${c.name}`);
+        if (c.lost?.length) {
+          notify(`${label} connecté : ${c.name}. Mais l’app n’a plus accès à ${c.lost.join(', ')}, sans doute décoché chez Meta : déconnecte, puis reconnecte en cochant tous tes comptes Instagram.`, 'error');
+        } else {
+          notify(`${label} connecté : ${c.name}`);
+        }
       }
     } catch (e) {
       notify(String(e), 'error');

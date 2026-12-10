@@ -1,7 +1,9 @@
 import type { Counts, Positioning, Project, ReviewStats, Strategy } from './api';
+import { audienceDiff, audienceName, audiencesBlock, coverageHint, MAX_AUDIENCES, pillarAudiences } from './audiences';
 import { countsText, esc, languageLabel, shortDay, PLATFORM_LABEL } from './format';
 import { icon } from './icons';
 import { extraSkills, hasRelease, skillFor } from './kinds';
+import { productDiff, productName, productPrompt, productsBlock } from './products';
 import { templateName } from './templates';
 import { STRATEGY_PAGES, strategyTabs } from './shell';
 
@@ -57,12 +59,13 @@ function head(title: string, skill: string, filled: { skill?: string; updatedAt?
 function localeDiffs(p: Positioning) {
   const locales = Object.entries(p.locales ?? {});
   if (!locales.length) return '';
-  const known = new Set(['statement', 'target', 'valueProps', 'doNotSay']);
+  const known = new Set(['statement', 'audiences', 'products', 'valueProps', 'doNotSay']);
   return `<h4>Ce qui change par langue</h4>${locales.map(([lang, o]) => {
     const others = Object.keys(o).filter((k) => !known.has(k));
     return `<div class="card block locale-diff"><h5><span class="lang-badge">${esc(lang.toUpperCase())}</span> En ${esc(languageLabel(lang))}</h5>
       ${o.statement ? `<p><strong>Positionnement</strong> : ${esc(o.statement)}</p>` : ''}
-      ${o.target?.who ? `<p><strong>Joueur cible</strong> : ${esc(o.target.who)}</p>${o.target.situation ? `<p class="muted">${esc(o.target.situation)}</p>` : ''}` : ''}
+      ${audienceDiff(p, o.audiences ?? [])}
+      ${productDiff(p, o.products ?? [])}
       ${o.valueProps?.length ? `<p><strong>Promesses et preuves</strong></p><ul>${o.valueProps.map((v) => `<li>${esc(v.benefit)} — <span class="muted">${esc(v.proof)}</span></li>`).join('')}</ul>` : ''}
       ${o.doNotSay?.length ? `<p><strong>À ne jamais dire</strong></p>${list(o.doNotSay)}` : ''}
       ${others.length ? `<p class="muted">Aussi propre à cette langue : ${esc(others.join(', '))}</p>` : ''}
@@ -70,24 +73,24 @@ function localeDiffs(p: Positioning) {
   }).join('')}`;
 }
 
-function positioning(s: Strategy, productBlock: string) {
+function positioning(s: Strategy, project: Project, productBlock: string) {
   const p = s.positioning;
+  const game = project.kind === 'jeu';
   const top = head('Positionnement', 'product-marketing', p, 'positioning',
-    'La méthode d’April Dunford (skill product-marketing) part de ce que le joueur ferait sans ton jeu, isole ce qui n’existe que chez toi et sa valeur, puis désigne le joueur qui en profite le plus et la bonne catégorie. Elle en tire une phrase de positionnement et trois promesses avec leurs preuves. Le skill icp-builder dresse le portrait du joueur cible.');
+    'La méthode d’April Dunford (skill product-marketing) part de ce que les gens feraient sans toi, isole ce qui n’existe que chez toi et sa valeur, puis désigne ceux qui en profitent le plus et la bonne catégorie. Elle en tire une phrase de positionnement et trois promesses avec leurs preuves. Le skill icp-builder dresse le portrait de tes cibles : une seule, ou plusieurs si tu parles à des publics différents (jusqu’à quatre).');
   if (!p) return top + `<h4 class="sub">Notes libres</h4>${productBlock}`;
-  const persona = p.persona;
   return `${top}
     ${p.statement ? `<blockquote class="statement">${esc(p.statement)}</blockquote>` : ''}
+    ${audiencesBlock(p)}
+    ${productsBlock(s, project)}
+    <h4>Promesses et preuves</h4>
     <div class="value-props">${p.valueProps.map((v) => `<div class="card vp"><strong>${esc(v.benefit)}</strong><p>${esc(v.proof)}</p></div>`).join('')}</div>
     <div class="grid2">
-      <div><h4>Ce que le joueur ferait sans le jeu</h4>${list(p.alternatives)}</div>
-      <div><h4>Catégorie</h4><p>${esc(p.category || '—')}</p><h4>Joueur cible</h4><p>${esc(p.target.who)}</p><p class="muted">${esc(p.target.situation)}</p></div>
+      <div><h4>${game ? 'Ce que le joueur ferait sans le jeu' : 'Ce qu’ils feraient sans toi'}</h4>${list(p.alternatives)}</div>
+      <div><h4>Catégorie</h4><p>${esc(p.category || '—')}</p></div>
     </div>
     <h4>Ce qui n'existe que chez toi</h4>
     <table class="table"><tbody>${p.uniqueAttributes.map((a) => `<tr><td>${esc(a.attribute)}</td><td class="muted">→ ${esc(a.value)}</td></tr>`).join('')}</tbody></table>
-    ${persona.name ? `<div class="card persona"><h4>${esc(persona.name)}</h4><p>${esc(persona.description)}</p>
-      <div class="grid2"><div><h5>Ce qui l'agace</h5>${list(persona.pains)}</div><div><h5>Ce qu'il cherche</h5>${list(persona.goals)}</div>
-      <div><h5>Ses objections</h5>${list(persona.objections)}</div><div><h5>Où le trouver</h5>${list(persona.channels)}</div></div></div>` : ''}
     ${p.doNotSay.length ? `<h4>À ne jamais dire</h4>${list(p.doNotSay)}` : ''}
     ${localeDiffs(p)}
     <h4 class="sub">Notes libres</h4>${productBlock}`;
@@ -107,7 +110,8 @@ function content(s: Strategy) {
       ${slots ? `<div class="card kpi"><span>Vidéos publiées</span><strong>${slots}</strong></div>` : ''}
     </div>
     <h4>Piliers</h4>
-    <div class="bars">${c.pillars.map((p) => `<div class="bar-row"><span class="bar-label">${esc(p.name)}${p.promotional ? ' <span class="pill">promo</span>' : ''}</span><span class="bar"><i style="width:${Math.min(100, p.share)}%"></i></span><span class="bar-value">${p.share} %</span><p class="muted bar-desc">${esc(p.description)}</p>${p.formats?.length ? `<p class="bar-desc formats">${icon('clapper', 12)} ${p.formats.map((f) => `<span class="pill">${esc(templateName(f))}</span>`).join(' ')}</p>` : ''}</div>`).join('')}</div>
+    ${coverageHint(s)}
+    <div class="bars">${c.pillars.map((p) => `<div class="bar-row"><span class="bar-label">${esc(p.name)}${p.promotional ? ' <span class="pill">promo</span>' : ''}</span><span class="bar"><i style="width:${Math.min(100, p.share)}%"></i></span><span class="bar-value">${p.share} %</span><p class="muted bar-desc">${esc(p.description)}</p>${pillarAudiences(s, p)}${p.formats?.length ? `<p class="bar-desc formats">${icon('clapper', 12)} ${p.formats.map((f) => `<span class="pill">${esc(templateName(f))}</span>`).join(' ')}</p>` : ''}</div>`).join('')}</div>
     <div class="grid2">
       <div><h4>Jours thématiques</h4><table class="table"><tbody>${c.themeDays.map((t) => `<tr><td>${DAY[t.day] ?? t.day}</td><td>${esc(t.theme)}</td><td class="muted">${esc(c.pillars.find((p) => p.id === t.pillar)?.name ?? t.pillar)}</td></tr>`).join('')}</tbody></table></div>
       <div><h4>Fréquence par réseau</h4><table class="table"><tbody>${c.frequency.map((f) => `<tr><td>${esc(net(f.platform))}</td><td>${f.perWeek} / semaine</td><td class="muted">${esc(f.best)}</td></tr>`).join('')}</tbody></table></div>
@@ -140,7 +144,7 @@ function calendar(s: Strategy, project: Project) {
       <div class="ideas">${i.ideas.filter((x) => x.pillar === g).map((x) => `
         <div class="card idea ${x.status === 'faite' ? 'off' : ''}">
           <span>${esc(x.title)}</span>
-          <span class="muted">${esc(x.format)}${x.platform ? ` · ${esc(net(x.platform))}` : ''}</span>
+          <span class="muted">${esc(x.format)}${x.platform ? ` · ${esc(net(x.platform))}` : ''}${x.product ? ` · ${esc(productName(s, x.product))}` : ''}${x.audience ? ` · pour ${esc(audienceName(s, x.audience))}` : ''}</span>
           <select data-status="ideas|${esc(x.id)}">${['idee', 'retenue', 'faite'].map((st) => `<option value="${st}" ${x.status === st ? 'selected' : ''}>${{ idee: 'Idée', retenue: 'Retenue', faite: 'Faite' }[st]}</option>`).join('')}</select>
         </div>`).join('')}</div>`).join('')}
     ${i.repurpose.length ? `<h4>À recycler</h4>${list(i.repurpose)}` : ''}`;
@@ -339,7 +343,7 @@ export function sectionView(id: SectionId, s: Strategy, project: Project, stats:
   tabbed = STRATEGY_PAGES.has(id);
   const errors = s.errors.length ? `<p class="error-box">Section illisible : ${esc(s.errors.join(' ; '))}</p>` : '';
   const body = {
-    positioning: () => positioning(s, productBlock),
+    positioning: () => positioning(s, project, productBlock),
     content: () => content(s),
     calendar: () => calendar(s, project),
     launch: () => launch(s),
@@ -362,7 +366,7 @@ const LABEL_OF: Record<string, string> = {
 };
 
 /** Méthode que l'assistant charge pour construire la section, selon le type de projet et ses réseaux. */
-export const buildSkill = (section: string, project: Project) => skillFor(section, project);
+export const buildSkill = (section: string, project: Project) => (section === 'audience' ? 'icp-builder' : section === 'product' ? 'product-marketing' : skillFor(section, project));
 
 /** Pour la revue : ce que montre la page Bilan, en texte (réseaux comparés, puis chaque vidéo). */
 function reviewFigures(stats: ReviewStats) {
@@ -393,13 +397,21 @@ Chaque vidéo, la plus vue d'abord${all.length > 30 ? ` (les 30 premières sur $
 ${videos.join('\n')}`;
 }
 
+/** Message pour l'assistant : ajouter une cible au positionnement, sans refaire le reste. */
+function audiencePrompt(project: Project, s: Strategy) {
+  const now = (s.positioning?.audiences ?? []).map((a) => audienceName(s, a.id)).join(', ');
+  return `Ajoute une cible au positionnement de ${project.name} avec la méthode OpenClaudia icp-builder.${now ? ` Cibles actuelles, à garder telles quelles : ${now}.` : ''} Lis d'abord config/prompts/sections.md (\`audiences\`, ${MAX_AUDIENCES} au plus), la fiche produit et config/games/${project.id}/strategy/positioning.json. Demande-moi qui est cette nouvelle cible et ce que les documents ne disent pas d'elle, puis ajoute-la au fichier sans changer le reste.${s.content ? ' Ensuite, propose-moi ce qui change dans la stratégie de contenu pour lui parler aussi (piliers et leurs `audiences`, réseaux), et ne l’écris qu’après mon accord.' : ''}`;
+}
+
 /** Message pour l'assistant : construire ou mettre à jour une section avec sa méthode. */
 export function buildPrompt(section: string, project: Project, s: Strategy, stats: ReviewStats | null) {
+  if (section === 'audience') return audiencePrompt(project, s);
+  if (section === 'product') return productPrompt(project, s);
   const file = `config/games/${project.id}/strategy/${section}.json`;
   const exists = !!(s as Record<string, unknown>)[section];
   const others = extraSkills(section, project);
   const extra = others.length
-    ? ` Utilise aussi ${others.length > 1 ? 'les skills' : 'le skill'} ${others.join(', ')}${section === 'positioning' ? ` pour ${project.kind === 'jeu' ? 'le joueur cible' : 'le lecteur cible'}` : section === 'content' ? ' pour adapter les formats à chaque réseau' : ''}.`
+    ? ` Utilise aussi ${others.length > 1 ? 'les skills' : 'le skill'} ${others.join(', ')}${section === 'positioning' ? ` pour les cibles (une seule ou plusieurs)` : section === 'content' ? ' pour adapter les formats à chaque réseau' : ''}.`
     : '';
   const what = project.kind === 'perso' ? 'C’est ma marque perso : écris à la première personne, avec ma voix.' : '';
   const release = section === 'launch' && !hasRelease(project.kind) ? ' Le projet n’a pas de sortie prévue : propose plutôt un temps fort (lancement d’une offre, d’une série).' : '';

@@ -29,6 +29,16 @@ content-calendar et social-content, et propose à l'utilisateur de la construire
         (Ok(s), Ok(g)) => config::auto_platforms(&s, &g).iter().map(|n| publish::label(n).to_string()).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     };
+    let mut focus = strategy::audiences::rule(ws, project);
+    if !focus.is_empty() {
+        focus += " Dans la fiche, ajoute `\"cible\"` : l'id de la cible. Sur plusieurs contenus, alterne les cibles pour n'en oublier aucune.";
+    }
+    let products = strategy::products::rule(ws, project);
+    if !products.is_empty() {
+        focus += &products;
+        focus += " Dans la fiche, ajoute `\"produit\"` : l'id du produit (rien pour la marque). Sur plusieurs contenus, répartis-les entre les \
+produits, avec plus de place à celui qui sort ou se vend en ce moment ; demande lequel si rien ne le dit.";
+    }
     format!(
         "
 
@@ -47,7 +57,7 @@ jour idéalement ; social-content : des sondages, des questions et des curseurs 
 avec un sticker, l'utilisateur la publie depuis son téléphone ;
   - `text` : un post texte (LinkedIn, X, Threads, Bluesky) : un avis, une histoire vécue, une leçon, une question.
 - Réseaux du projet : {networks}. Choisis le format d'après ce que le sujet doit faire (faire commenter, apprendre, montrer, raconter) et \
-d'après le mélange de formats de la stratégie : ce qui manque cette semaine compte plus que ce qui a déjà été fait.
+d'après le mélange de formats de la stratégie : ce qui manque cette semaine compte plus que ce qui a déjà été fait.{focus}
 - Quand l'utilisateur demande quoi publier : propose 2 ou 3 contenus, deux lignes chacun au plus : le format, le réseau, le pilier, l'idée, \
 et pourquoi maintenant. Quand il en choisit un, ou dès qu'il dit ce qu'il veut faire, écris sa fiche dans un bloc de code `contenu` (un \
 objet JSON, une fiche par bloc), par exemple :
@@ -84,7 +94,7 @@ pub fn text(ws: &Workspace, project: &str, id: &str) -> String {
         return String::new();
     };
     let (skill, rule) = method(&draft.channel);
-    let charter = crate::engine::identity::charter::brief(ws, project);
+    let charter = strategy::focus(ws, project) + &crate::engine::identity::charter::brief(ws, project);
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
         format!("config/games/{project}/strategy/content.json (piliers, ton) et config/games/{project}/product.md")

@@ -236,6 +236,13 @@ WordPress pour un article) / `status: draft` / `---`, puis le texte en Markdown.
 la page Aujourd'hui. Reddit : respecte les règles de chaque communauté, apporte de la valeur, pas de pub déguisée. \
 Discord : 2000 caractères max.
 
+Images, vidéos et sons : l'app les montre dans la conversation, où l'utilisateur les agrandit ou les écoute d'un clic. Ceux qui \
+arrivent dans config/games/<jeu>/generated/ s'affichent tout seuls ; pour un autre, écris son chemin complet entre accents graves \
+(`data/renders/<jeu>/<nom>.mp4`) dans ton message. Dès que l'utilisateur doit regarder, écouter ou choisir, montre-lui les fichiers \
+ainsi, avec un nom clair pour chacun, plutôt que de les ouvrir avec `open`. Mets dans generated/ ce qui peut servir aux contenus (la \
+médiathèque le propose), dans generated/essais/ ce qui est à juger (montage, musique, voix, variante), et garde tes fichiers \
+intermédiaires ailleurs.
+
 {codex}
 {focus}
 {skill}
@@ -295,7 +302,7 @@ fn atelier_rules(ws: &Workspace, context: &str) -> String {
     };
     let file = format!("config/games/{project}/atelier/{id}.json");
     let written = ws.root.join(&file).exists();
-    let charter = crate::engine::identity::charter::brief(ws, project);
+    let charter = strategy::focus(ws, project) + &crate::engine::identity::charter::brief(ws, project);
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
         format!("config/games/{project}/strategy/content.json (piliers, formats, ton)")

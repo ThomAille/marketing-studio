@@ -134,13 +134,6 @@ textarea.req-input { resize: none; }
 .req { grid-template-columns: minmax(0, 1fr); }
 .turn .md pre, .req .md pre { max-width: 100%; overflow-x: auto; }
 
-/* Images générées avec Codex */
-.gen-images { display: grid; gap: 8px; }
-.gen-grid { display: flex; flex-wrap: wrap; gap: 10px; }
-.gen-grid figure { margin: 0; width: 180px; display: grid; gap: 4px; }
-.gen-grid img { width: 180px; height: 180px; object-fit: cover; border-radius: var(--r-md); border: 1px solid var(--border-subtle); background: var(--bg-sunken); }
-.gen-grid figcaption { font: 11px var(--font-mono); color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 /* Un tour de Claude replié : sa réponse reste visible, ce qu'il a fait passe dans « N étapes » */
 .ai-steps { display: grid; gap: 6px; }
 .ai-steps > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; justify-self: start; max-width: 100%; font: 12px var(--font-mono); color: var(--fg-subtle); padding: 2px 8px 2px 4px; border-radius: var(--r-sm); }
@@ -157,8 +150,10 @@ textarea.req-input { resize: none; }
 #chat-files:empty { display: none; }
 .file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; font: 12px var(--font-mono); color: var(--fg-muted); background: var(--bg-raised); border: 1px solid var(--border-subtle); border-radius: var(--r-sm); padding: 2px 4px 2px 3px; }
 .file-chip img { width: 28px; height: 28px; object-fit: cover; border-radius: var(--r-xs); flex: none; }
-.file-chip > svg { margin-left: 4px; flex: none; }
+.file-chip > svg, .file-open > svg { margin-left: 4px; flex: none; }
+.file-open { min-width: 0; padding: 0; gap: 6px; border: none; background: transparent; font: inherit; color: inherit; }
+.file-open:hover .file-name { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
 .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.file-chip button { padding: 2px; height: auto; color: var(--fg-subtle); flex: none; }
+.file-chip button:not(.file-open) { padding: 2px; height: auto; color: var(--fg-subtle); flex: none; }
 .msg.human .file-chip { background: var(--bg-surface); }
 .composer.dropping { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }

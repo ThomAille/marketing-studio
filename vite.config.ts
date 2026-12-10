@@ -5,6 +5,9 @@ import { defineConfig } from 'vite';
 // sinon Vite se met sur ::1 à côté du serveur qui tient 127.0.0.1 et la fenêtre affiche l'autre app.
 export default defineConfig({
   clearScreen: false,
+  // .env garde les secrets du studio, pas des réglages de l'interface. L'app le réécrit à chaque
+  // renouvellement de jeton (TikTok) : Vite ne doit pas le lire, sinon il redémarre et recharge la fenêtre.
+  envDir: false,
   server: {
     host: '127.0.0.1',
     port: 1450,

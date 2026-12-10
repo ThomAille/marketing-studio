@@ -95,7 +95,8 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
             .iter()
             .map(|p| {
                 let formats = if p.formats.is_empty() { String::new() } else { format!(" [modèles : {}]", p.formats.join(", ")) };
-                format!("`{}` {} ({} %{}) : {}{formats}", p.id, p.name, p.share, if p.promotional { ", promotion" } else { "" }, p.description)
+                let to = super::strategy::audiences::of_pillar(p);
+                format!("`{}` {} ({} %{}{to}) : {}{formats}", p.id, p.name, p.share, if p.promotional { ", promotion" } else { "" }, p.description)
             })
             .collect();
         format!(

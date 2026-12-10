@@ -7,8 +7,10 @@ import { prefillChat, sendChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks } from './chatState';
 import { fences } from './chatView';
 import { KIND_OF, bestNetwork, createEmptyChat, createSide, createWork, ficheView, kindOf, type Fiche } from './createView';
+import { audienceName } from './audiences';
 import { makesVideos } from './kinds';
 import { netName } from './posts';
+import { productName } from './products';
 import { app, currentProject, loadStrategy, toast } from './state';
 
 /**
@@ -133,7 +135,7 @@ function fromIdea(p: Project, id: string) {
     title: idea.title,
     idea: idea.id,
     say: () =>
-      `Monte ${k.a} de l’idée « ${idea.title} » (réserve d’idées${pillar ? `, pilier ${pillar}` : ''}${idea.platform ? `, pour ${netName(idea.platform)}` : ''}) : propose l’angle en une phrase, puis écris directement une première version.`,
+      `Monte ${k.a} de l’idée « ${idea.title} » (réserve d’idées${pillar ? `, pilier ${pillar}` : ''}${idea.product ? `, produit « ${productName(s, idea.product)} »` : ''}${idea.audience ? `, cible ${audienceName(s, idea.audience)}` : ''}${idea.platform ? `, pour ${netName(idea.platform)}` : ''}) : propose l’angle en une phrase, puis écris directement une première version.`,
   });
 }
 
@@ -185,8 +187,7 @@ function fiche(body: string) {
     const f = JSON.parse(body) as Fiche;
     if (!f || typeof f !== 'object' || Array.isArray(f)) return null;
     const p = currentProject();
-    const pillars = (p && strategyOf(p)?.content?.pillars) || [];
-    return ficheView(f, !!p && chat.context === creationContext(p.id), (id) => pillars.find((x) => x.id === id)?.name ?? id);
+    return ficheView(f, !!p && chat.context === creationContext(p.id), p ? strategyOf(p) : null);
   } catch {
     return null;
   }
