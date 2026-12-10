@@ -144,7 +144,7 @@ fn build_prompt(ws: &Workspace, input: &Input) -> Result<String> {
     let game = input.game;
     let lang = game.language.as_str();
     let s = strategy::for_lang(&strategy::load(ws, &game.id), Some(lang));
-    let do_not_say = s.positioning.as_ref().map(|p| p.do_not_say.iter().map(|d| format!("- {d}")).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+    let do_not_say = s.positioning.as_ref().map(|p| strategy::products::never_say(p).iter().map(|d| format!("- {d}")).collect::<Vec<_>>().join("\n")).unwrap_or_default();
     let riddle = match (input.riddle, input.solution) {
         (false, _) => "Ce post n'est pas une énigme.".to_string(),
         (true, None) => "Ce post est une ÉNIGME et sa solution n'est PAS encore publiée. Tu ne la connais pas : ne devine pas, \

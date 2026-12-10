@@ -3,6 +3,7 @@ import { audienceDiff, audienceName, audiencesBlock, coverageHint, MAX_AUDIENCES
 import { countsText, esc, languageLabel, shortDay, PLATFORM_LABEL } from './format';
 import { icon } from './icons';
 import { extraSkills, hasRelease, skillFor } from './kinds';
+import { productDiff, productName, productPrompt, productsBlock } from './products';
 import { templateName } from './templates';
 import { STRATEGY_PAGES, strategyTabs } from './shell';
 
@@ -58,12 +59,13 @@ function head(title: string, skill: string, filled: { skill?: string; updatedAt?
 function localeDiffs(p: Positioning) {
   const locales = Object.entries(p.locales ?? {});
   if (!locales.length) return '';
-  const known = new Set(['statement', 'audiences', 'valueProps', 'doNotSay']);
+  const known = new Set(['statement', 'audiences', 'products', 'valueProps', 'doNotSay']);
   return `<h4>Ce qui change par langue</h4>${locales.map(([lang, o]) => {
     const others = Object.keys(o).filter((k) => !known.has(k));
     return `<div class="card block locale-diff"><h5><span class="lang-badge">${esc(lang.toUpperCase())}</span> En ${esc(languageLabel(lang))}</h5>
       ${o.statement ? `<p><strong>Positionnement</strong> : ${esc(o.statement)}</p>` : ''}
       ${audienceDiff(p, o.audiences ?? [])}
+      ${productDiff(p, o.products ?? [])}
       ${o.valueProps?.length ? `<p><strong>Promesses et preuves</strong></p><ul>${o.valueProps.map((v) => `<li>${esc(v.benefit)} — <span class="muted">${esc(v.proof)}</span></li>`).join('')}</ul>` : ''}
       ${o.doNotSay?.length ? `<p><strong>À ne jamais dire</strong></p>${list(o.doNotSay)}` : ''}
       ${others.length ? `<p class="muted">Aussi propre à cette langue : ${esc(others.join(', '))}</p>` : ''}
@@ -80,6 +82,7 @@ function positioning(s: Strategy, project: Project, productBlock: string) {
   return `${top}
     ${p.statement ? `<blockquote class="statement">${esc(p.statement)}</blockquote>` : ''}
     ${audiencesBlock(p)}
+    ${productsBlock(s, project)}
     <h4>Promesses et preuves</h4>
     <div class="value-props">${p.valueProps.map((v) => `<div class="card vp"><strong>${esc(v.benefit)}</strong><p>${esc(v.proof)}</p></div>`).join('')}</div>
     <div class="grid2">
@@ -141,7 +144,7 @@ function calendar(s: Strategy, project: Project) {
       <div class="ideas">${i.ideas.filter((x) => x.pillar === g).map((x) => `
         <div class="card idea ${x.status === 'faite' ? 'off' : ''}">
           <span>${esc(x.title)}</span>
-          <span class="muted">${esc(x.format)}${x.platform ? ` · ${esc(net(x.platform))}` : ''}${x.audience ? ` · pour ${esc(audienceName(s, x.audience))}` : ''}</span>
+          <span class="muted">${esc(x.format)}${x.platform ? ` · ${esc(net(x.platform))}` : ''}${x.product ? ` · ${esc(productName(s, x.product))}` : ''}${x.audience ? ` · pour ${esc(audienceName(s, x.audience))}` : ''}</span>
           <select data-status="ideas|${esc(x.id)}">${['idee', 'retenue', 'faite'].map((st) => `<option value="${st}" ${x.status === st ? 'selected' : ''}>${{ idee: 'Idée', retenue: 'Retenue', faite: 'Faite' }[st]}</option>`).join('')}</select>
         </div>`).join('')}</div>`).join('')}
     ${i.repurpose.length ? `<h4>À recycler</h4>${list(i.repurpose)}` : ''}`;
@@ -363,7 +366,7 @@ const LABEL_OF: Record<string, string> = {
 };
 
 /** Méthode que l'assistant charge pour construire la section, selon le type de projet et ses réseaux. */
-export const buildSkill = (section: string, project: Project) => (section === 'audience' ? 'icp-builder' : skillFor(section, project));
+export const buildSkill = (section: string, project: Project) => (section === 'audience' ? 'icp-builder' : section === 'product' ? 'product-marketing' : skillFor(section, project));
 
 /** Pour la revue : ce que montre la page Bilan, en texte (réseaux comparés, puis chaque vidéo). */
 function reviewFigures(stats: ReviewStats) {
@@ -403,6 +406,7 @@ function audiencePrompt(project: Project, s: Strategy) {
 /** Message pour l'assistant : construire ou mettre à jour une section avec sa méthode. */
 export function buildPrompt(section: string, project: Project, s: Strategy, stats: ReviewStats | null) {
   if (section === 'audience') return audiencePrompt(project, s);
+  if (section === 'product') return productPrompt(project, s);
   const file = `config/games/${project.id}/strategy/${section}.json`;
   const exists = !!(s as Record<string, unknown>)[section];
   const others = extraSkills(section, project);

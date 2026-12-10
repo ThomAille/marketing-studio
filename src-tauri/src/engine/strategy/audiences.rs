@@ -76,7 +76,7 @@ pub fn upgrade(v: &mut Value) {
     }
 }
 
-/// Applique les cibles d'une langue sur celles du projet : même `id`, seuls les champs donnés changent.
+/// Applique les cibles (ou les produits) d'une langue sur ceux du projet : même `id`, seuls les champs donnés changent.
 pub fn merge(base: &mut Value, patch: &Value) {
     let (Some(list), Some(patches)) = (base.as_array_mut(), patch.as_array()) else { return };
     for x in patches.iter().filter_map(Value::as_object) {

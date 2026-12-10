@@ -341,18 +341,25 @@ export type CommentSettings = {
 export type Persona = { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
 /** Une cible du projet ; `message` et `proof` : ce qu'on lui dit, à elle. */
 export type Audience = { id: string; name: string; who: string; situation: string; traits: string; message: string; proof: string; persona: Persona };
+/** Un produit du projet (un livre, une gamme) : ce qu'on en dit, à lui. `folder` : son dossier de la médiathèque. */
+export type Product = {
+  id: string; name: string; folder: string | null; what: string; audiences: string[];
+  message: string; proof: string; tone: string; doNotSay: string[]; link: string | null;
+};
 export type Positioning = {
   skill?: string; updatedAt?: string;
   alternatives: string[];
   uniqueAttributes: { attribute: string; value: string }[];
   /** De une à quatre cibles, la principale d'abord. */
   audiences: Audience[];
+  /** Absent : le projet n'a qu'un produit. */
+  products?: Product[];
   category: string;
   statement: string;
   valueProps: { benefit: string; proof: string }[];
   doNotSay: string[];
   /** Ce qui change dans une autre langue du projet. */
-  locales?: Record<string, Partial<Omit<Positioning, 'locales' | 'audiences'>> & { audiences?: (Partial<Audience> & { id: string })[] }>;
+  locales?: Record<string, Partial<Omit<Positioning, 'locales' | 'audiences' | 'products'>> & { audiences?: (Partial<Audience> & { id: string })[]; products?: (Partial<Product> & { id: string })[] }>;
 };
 export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; audiences?: string[]; formats?: string[] };
 export type ContentStrategy = {
@@ -370,7 +377,7 @@ export type ContentStrategy = {
 };
 export type Ideas = {
   skill?: string; updatedAt?: string;
-  ideas: { id: string; pillar: string; audience?: string; title: string; format: string; platform: string; status: string }[];
+  ideas: { id: string; pillar: string; audience?: string; product?: string; title: string; format: string; platform: string; status: string }[];
   repurpose: string[];
 };
 export type Launch = {

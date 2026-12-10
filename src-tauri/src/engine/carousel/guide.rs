@@ -80,7 +80,7 @@ pub fn rules(ws: &Workspace, project: &str, id: &str) -> String {
     };
     let (w, h) = model::size(&ratio);
     let network = super::super::publish::label(&channel);
-    let charter = strategy::audiences::rule(ws, project) + &crate::engine::identity::charter::brief(ws, project);
+    let charter = strategy::focus(ws, project) + &crate::engine::identity::charter::brief(ws, project);
     let (what, body) = match kind.as_str() {
         "image" => (
             format!("POST IMAGE — tu prépares un seul post image, `{id}`, pour {network}, avec l'utilisateur qui le regarde dans l'Atelier pendant \

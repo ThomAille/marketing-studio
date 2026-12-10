@@ -50,6 +50,8 @@
 .audience summary { cursor: pointer; font-weight: 500; }
 .audience details[open] summary { margin-bottom: 8px; }
 .audience-say h5 { margin-top: 2px; }
+.audience header { flex-wrap: wrap; }
+.product-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
 .bars { display: grid; gap: 10px; }
 .bar-row { display: grid; grid-template-columns: 210px 1fr 96px; gap: 12px; align-items: center; font-size: 13px; }
 .bar { position: relative; height: 8px; border-radius: 999px; background: var(--bg-raised); }
