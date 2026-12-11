@@ -16,6 +16,8 @@ export const C = {
   block: null as string | null,
   editing: null as string | null,
   tab: 'slide' as SideTab,
+  /** Ce que la médiathèque choisit : l'image de la diapositive, ou sa photo de fond. */
+  mediaFor: 'image' as 'image' | 'fond',
   /** Mode commentaire : un clic sur la diapositive pose un retour pour Claude. */
   commenting: false,
   pin: null as { x: number; y: number; block: string | null } | null,

@@ -82,6 +82,16 @@ export function drawSelection() {
   sel.classList.toggle('editing', !!C.editing);
 }
 
+/** Taille du texte de chaque bloc de texte de la diapositive affichée (px sur 1080). */
+export function sizesNow(): Record<string, number> {
+  const out: Record<string, number> = {};
+  document.querySelectorAll<HTMLElement>('#cs-frame .cs [data-b]').forEach((el) => {
+    const name = el.dataset.b!;
+    if (name !== 'image' && name !== 'sticker') out[name] = parseFloat(getComputedStyle(el).fontSize) || 0;
+  });
+  return out;
+}
+
 /** Taille du texte du bloc choisi, telle que la diapositive l'affiche (px sur 1080). */
 export function blockSize(): number | null {
   const el = blockEl(C.block);

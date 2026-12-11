@@ -22,6 +22,12 @@ export type Look = {
   icon: string | null;
   backdrop: string | null;
 };
+/** Un fond du projet : une image (photo, fond composé) ou une couleur avec un effet. */
+export type Backdrop = {
+  id: string; name: string; image?: string | null; color: string; color2?: string | null; effect?: string | null; veil?: number | null; focus?: [number, number] | null;
+};
+/** Sa vignette, dessinée par le moteur des diapositives. */
+export type BackdropSwatch = { id: string; name: string; image: boolean; html: string };
 export type Charter = {
   handle: string;
   logoOn: string[];
@@ -29,6 +35,10 @@ export type Charter = {
   tone: string;
   rules: { address?: 'tu' | 'vous'; emojis?: number; words: string[]; avoid: string[] };
   hashtags: string[];
+  titleScale: number;
+  textScale: number;
+  backgrounds: Backdrop[];
+  background: string | null;
 };
 export type FontChoice = { source: string; label: string; origin: 'projet' | 'ajoutée' | 'app'; path: string };
 export type Identity = {
@@ -43,7 +53,7 @@ export type Identity = {
   defaultHandle: string;
 };
 export type Tile = { kind: 'carousel' | 'image' | 'story'; label: string; html: string; width: number; height: number };
-export type Samples = { css: string; tiles: Tile[]; caption: string | null; text: { network: string; body: string } | null };
+export type Samples = { css: string; tiles: Tile[]; caption: string | null; text: { network: string; body: string } | null; backdrops: BackdropSwatch[] };
 export type Palette = { gold: string; accent: string; ink: string; parchment: string; shade: string };
 export type ColorKey = 'gold' | 'accent' | 'ink' | 'parchment' | 'shade';
 export type FontRole = 'font' | 'titleFont';
@@ -199,13 +209,15 @@ function videoCard(p: Project, d: Identity, look: Look, picker: Picker | null) {
 
 export type FormState = { family: (f: FontChoice) => string; allFonts: Set<FontRole>; picker: Picker | null; undo: string | null };
 
-/** La colonne de gauche : couleurs, polices, logo et signature. */
-export function leftColumn(p: Project, d: Identity, look: Look, c: Charter, o: FormState) {
+/** La colonne de gauche : couleurs, polices (et taille des textes), fonds des visuels, logo et signature. */
+export function leftColumn(p: Project, d: Identity, look: Look, c: Charter, o: FormState, slides: { sizes: string; backdrops: string }) {
   // Sans fond choisi, les vidéos prennent le violet nuit d'origine et les diapositives l'encre.
   return `${colorsCard(p, look, makesVideos(p.formats) ? d.defaultShade : look.ink, o.picker, o.undo, makesVideos(p.formats) ? 'celui d’origine' : 'l’encre')}
     ${sec('type', 'Polices', `
       ${fontsBlock('titleFont', 'Titres <span class="muted">· couvertures, titres des diapositives, écran de fin</span>', d.endTitle || p.name, d.fonts, look.titleFont, o.family, o.allFonts.has('titleFont'))}
-      ${fontsBlock('font', 'Textes <span class="muted">· textes, cartes, accroches, légendes</span>', 'Ton accroche, avec un mot en couleur', d.fonts, look.font, o.family, o.allFonts.has('font'))}`)}
+      ${fontsBlock('font', 'Textes <span class="muted">· textes, cartes, accroches, légendes</span>', 'Ton accroche, avec un mot en couleur', d.fonts, look.font, o.family, o.allFonts.has('font'))}
+      ${slides.sizes}`)}
+    ${slides.backdrops}
     ${logoCard(p, look, c, d.defaultHandle, o.picker)}`;
 }
 

@@ -3,7 +3,7 @@ import { api } from './api';
 import { attachChat, detachChat, suspendAtelier } from './atelier';
 import { $, paint, painted } from './atelierState';
 import { carouselApi, type CarouselDetail, type Design, type SlideDesign } from './carouselApi';
-import { blockSize, fitFrame, renderStage } from './carouselCanvas';
+import { blockSize, fitFrame, renderStage, sizesNow } from './carouselCanvas';
 import { C, creatingIn, forgetCarousel, openCarouselOf, type SideTab } from './carouselState';
 import { barView, sideView, stripView, toolsView, workView } from './carouselView';
 import { setChatContext } from './chat';
@@ -276,7 +276,7 @@ export function renderCarousel(stale = false) {
   renderStage(d);
   paint($('#cs-strip'), stripView(d));
   const side = $('#cs-side');
-  if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), makesVideos(p.formats)));
+  if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), makesVideos(p.formats), sizesNow()));
 }
 
 /** Changement de page : le chat retourne à l'assistant. */

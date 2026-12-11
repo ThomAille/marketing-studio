@@ -118,3 +118,22 @@
 .card-tile { display: grid; gap: 8px; justify-items: center; padding: 14px 12px 10px; background: var(--bg-sunken); font-weight: 400; }
 .card-tile.on { border-color: var(--project, var(--accent)); box-shadow: var(--ring); }
 .card-demo { padding: 8px 14px; font-weight: 700; font-size: 14px; box-shadow: 0 6px 16px oklch(0 0 0 / 0.25); }
+
+/* ---------- taille des textes et fonds des visuels */
+.id-size { display: grid; grid-template-columns: 56px 26px minmax(80px, 1fr) 26px 44px 72px; gap: 6px; align-items: center; }
+.id-size input[type='range'], .bk-veil input[type='range'] { accent-color: var(--project, var(--accent)); }
+.id-size .icon-btn { width: 26px; height: 26px; padding: 4px; }
+.bk-grid { display: grid; grid-template-columns: repeat(auto-fill, 86px); gap: 8px; }
+.bk-tile { display: grid; gap: 4px; padding: 4px; justify-items: stretch; background: var(--bg-surface); font-weight: 400; min-width: 0; }
+.bk-tile.on { border-color: var(--project, var(--accent)); box-shadow: var(--ring); }
+.bk-tile.add { place-items: center; align-content: center; min-height: 119px; border-style: dashed; color: var(--fg-subtle); font-size: 11px; line-height: 1.25; text-align: center; background: transparent; }
+/* Vignette d'une diapositive de 1080 × 1350, réduite à 76 × 95. */
+.bk-thumb { position: relative; width: 76px; height: 95px; overflow: hidden; border-radius: 6px; background: var(--bg-sunken); }
+.bk-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(0.0704); pointer-events: none; }
+.bk-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--fg-muted); text-align: left; }
+.bk-edit { display: grid; gap: 12px; padding: 12px; border-radius: var(--r-md); background: var(--bg-sunken); }
+.bk-edit .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.bk-veil { display: grid; grid-template-columns: auto minmax(80px, 1fr) auto auto; gap: 8px; align-items: center; }
+.bk-hex { position: relative; width: 26px; height: 26px; border-radius: 50%; overflow: hidden; border: 2px dashed var(--border-strong); cursor: pointer; }
+.bk-hex.on { border-style: solid; box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--accent); }
+.bk-hex input { position: absolute; inset: -6px; width: 40px; height: 40px; padding: 0; border: none; cursor: pointer; }

@@ -1,5 +1,6 @@
 import type { Project } from './api';
 import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
+import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { dateShort, esc, fileUrl } from './format';
 import { formatMenu } from './formatSwitch';
@@ -172,10 +173,19 @@ const sketch = (l: Layout) => {
   return `<span class="cs-sketch">${parts[l.id] ?? ''}</span>`;
 };
 
-const field = (name: string, label: string, value: string, rows: number) =>
-  rows > 1
-    ? `<label>${label}<textarea data-cs-field="${name}" rows="${rows}">${esc(value)}</textarea></label>`
-    : `<label>${label}<input data-cs-field="${name}" value="${esc(value)}" /></label>`;
+/** La taille d'un bloc, à côté de son champ : celle retouchée, sinon celle que la diapositive affiche. */
+function sizeControl(name: string, set: number | undefined, sizes: Record<string, number>) {
+  const now = Math.round(set ?? sizes[name] ?? 0);
+  if (!now) return '';
+  return `<span class="cs-fsize" title="Taille du texte${set ? ' (retouchée)' : ''}"><button class="icon-btn" type="button" data-cs-fsize="${name}|-4" aria-label="Plus petit">${icon('minus', 11)}</button><span class="cs-mono ${set ? 'set' : ''}">${now}</span><button class="icon-btn" type="button" data-cs-fsize="${name}|4" aria-label="Plus grand">${icon('plus', 11)}</button></span>`;
+}
+
+const field = (name: string, label: string, value: string, rows: number, size = '') => {
+  const head = `<span class="cs-field-head"><span>${label}</span>${size}</span>`;
+  return rows > 1
+    ? `<label>${head}<textarea data-cs-field="${name}" rows="${rows}">${esc(value)}</textarea></label>`
+    : `<label>${head}<input data-cs-field="${name}" value="${esc(value)}" /></label>`;
+};
 
 /** Placer le bloc par rapport à la diapositive (ses marges), pas seulement son texte dans son cadre. */
 const PLACES = [
@@ -250,21 +260,21 @@ function imageBox(p: Project, d: CarouselDetail, s: SlideDesign) {
   </div>`;
 }
 
-function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null) {
+function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: Record<string, number>) {
   const s = d.design.slides[C.slide];
   if (!s)
     return isStory(d)
       ? `<div class="side-empty"><p class="muted">Pas encore d’écran.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter un écran</button></div>`
       : `<div class="side-empty"><p class="muted">Pas encore de diapositive.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter une diapositive</button></div>`;
   const lay = layoutOf(d, s);
-  const bg = s.background ?? '';
+  const sz = (b: string) => sizeControl(b, s.edits?.[b]?.size, sizes);
   const fields = lay.blocks
     .filter((b) => b !== 'image')
     .map((b) =>
-      b === 'kicker' ? field('kicker', 'Surtitre', s.kicker ?? '', 1)
-      : b === 'number' ? field('number', 'Chiffre', s.number ?? '', 1)
-      : b === 'title' ? field('title', lay.id === 'citation' ? 'Citation' : 'Titre', s.title ?? '', 2)
-      : field('text', lay.id === 'liste' ? 'Points (un par ligne)' : lay.id === 'citation' ? 'Auteur' : 'Texte', s.text ?? '', lay.id === 'liste' ? 5 : 4),
+      b === 'kicker' ? field('kicker', 'Surtitre', s.kicker ?? '', 1, sz(b))
+      : b === 'number' ? field('number', 'Chiffre', s.number ?? '', 1, sz(b))
+      : b === 'title' ? field('title', lay.id === 'citation' ? 'Citation' : 'Titre', s.title ?? '', 2, sz(b))
+      : field('text', lay.id === 'liste' ? 'Points (un par ligne)' : lay.id === 'citation' ? 'Auteur' : 'Texte', s.text ?? '', lay.id === 'liste' ? 5 : 4, sz(b)),
     )
     .join('');
   const n = d.design.slides.length;
@@ -273,13 +283,9 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null) {
     <div class="cs-group"><span class="cs-label">Mise en page</span>
       <div class="cs-layouts">${d.layouts.map((l) => `<button class="cs-layout ${l.id === lay.id ? 'on' : ''}" data-cs-layout="${l.id}" title="${esc(`${l.role} : ${l.hint}`)}">${sketch(l)}<span>${esc(l.label)}</span></button>`).join('')}</div>
     </div>
-    <div class="cs-group"><span class="cs-label">Fond</span>
-      <div class="cs-row"><button class="cs-swatch auto ${bg ? '' : 'on'}" data-cs-bg="" title="Celui de la mise en page">A</button>${d.backgrounds
-        .map(([name, c]) => `<button class="cs-swatch ${bg === name ? 'on' : ''}" style="--c:${esc(c)}" data-cs-bg="${esc(name)}" title="${esc(COLOR_LABEL[name] ?? name)}"></button>`)
-        .join('')}<button class="small ${bg === 'image' ? 'on' : ''}" data-cs-bg="image" ${s.image ? '' : 'disabled title="Choisis d’abord une image"'}>${icon('image', 13)} Image</button></div>
-    </div>
+    ${backdropBox(p, d, s)}
     ${fields ? `<div class="cs-group cs-fields"><span class="cs-label">Textes</span>${fields}
-      <p class="muted small-text">**mot** met un mot en couleur · double-clic sur la diapositive pour écrire dessus.</p></div>` : ''}
+      <p class="muted small-text">**mot** met un mot en couleur · − et + changent la taille d’un texte ; celle de tous les visuels se règle dans Identité · double-clic sur la diapositive pour écrire dessus.</p></div>` : ''}
     ${imageBox(p, d, s)}
     ${isStory(d) ? stickerBox(d, s) : ''}
     ${d.format === 'image' && n <= 1 ? '' : `<div class="cs-group"><span class="cs-label">${unitOf(d)} ${C.slide + 1}</span>
@@ -301,22 +307,26 @@ function mediaTab(p: Project, d: CarouselDetail) {
   const q = C.filter.trim().toLowerCase();
   const shown = q ? items.filter((m) => m.id.includes(q) || m.description.toLowerCase().includes(q)) : items;
   // Les images de Codex et les fichiers ajoutés se choisissent avant même l'analyse de Claude.
-  const fresh = waitingPicks(p.id, 'data-cs-use', s.image, C.filter);
+  const fond = C.mediaFor === 'fond';
+  const chosen = fond ? (s.background?.startsWith('photo:') ? s.background.slice(6) : undefined) : s.image;
+  const fresh = waitingPicks(p.id, 'data-cs-use', chosen, C.filter);
   const known = shown
     .map(
-      (m) => `<button class="pick ${m.usable ? '' : 'off'} ${s.image === m.id ? 'on' : ''}" data-cs-use="${esc(m.id)}" title="${esc(m.description || m.id)}${m.usable ? '' : ' (exclu des vidéos)'}">
+      (m) => `<button class="pick ${m.usable ? '' : 'off'} ${chosen === m.id ? 'on' : ''}" data-cs-use="${esc(m.id)}" title="${esc(m.description || m.id)}${m.usable ? '' : ' (exclu des vidéos)'}">
         <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
     )
     .join('');
   return `<div class="side-body">
-    <p class="muted small-text">L’image choisie va sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${layoutOf(d, s).blocks.includes('image') ? '' : ' (elle passe en « Image en haut »)'}.</p>
+    <p class="muted small-text">${fond
+      ? `La photo choisie va <strong>en fond</strong> ${isStory(d) ? 'de l’écran' : 'de la diapositive'} ${C.slide + 1}, sous les textes. <button class="link-btn" data-cs-media-image>Choisir plutôt son image</button>`
+      : `L’image choisie va sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${layoutOf(d, s).blocks.includes('image') ? '' : ' (elle passe en « Image en haut »)'}.`}</p>
     <div class="media-search">${icon('search', 14)}<input type="search" data-cs-filter placeholder="Chercher dans les descriptions" value="${esc(C.filter)}" /></div>
     <div class="pick-grid">${fresh}${fresh && known ? '<p class="pick-label">Médiathèque</p>' : ''}${known || (fresh ? '' : '<p class="muted">Pas de visuel : ajoute des fichiers dans la médiathèque du projet.</p>')}</div>
   </div>`;
 }
 
-export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean) {
-  const body = C.tab === 'post' ? postPublishTab(p, d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow);
+export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean, sizes: Record<string, number> = {}) {
+  const body = C.tab === 'post' ? postPublishTab(p, d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow, sizes);
   const error = d.error ? `<div class="problems"><strong>${icon('alert', 13)} La maquette écrite ne se lit pas</strong><span>${esc(d.error)}</span><span>L’aperçu montre la dernière version gardée.</span></div>` : '';
   return `${tabs(d)}${error}${body}`;
 }

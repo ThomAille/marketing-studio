@@ -21,7 +21,8 @@ pub const COVER_WORDS_MAX: usize = 12;
 
 /// Les blocs d'une diapositive ; `sticker` : celui d'un écran de story (voir story.rs), posé dans Instagram.
 pub const BLOCKS: &[&str] = &["kicker", "title", "text", "number", "image", "sticker"];
-/// Fonds : couleurs de l'identité visuelle, ou l'image de la diapositive en plein cadre.
+/// Fonds : couleurs de l'identité visuelle, ou l'image de la diapositive en plein cadre. Aussi : #rrggbb, un fond
+/// du projet (`fond:<id>`) ou une photo de fond (`photo:<visuel>`), voir backdrop.rs.
 pub const BACKGROUNDS: &[&str] = &["clair", "sombre", "vive", "accent", "image"];
 /// Couleurs de texte qu'un bloc peut prendre.
 pub const COLORS: &[&str] = &["encre", "papier", "vive", "accent", "blanc"];
@@ -168,9 +169,15 @@ impl BlockEdit {
 #[serde(rename_all = "camelCase", default)]
 pub struct SlideDesign {
     pub layout: String,
-    /// Un des BACKGROUNDS, ou #rrggbb ; absent : celui de la mise en page.
+    /// Un des BACKGROUNDS, #rrggbb, `fond:<id>` ou `photo:<visuel>` ; absent : le fond par défaut du projet, sinon celui de la mise en page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
+    /// Effet sur un fond de couleur (voir backdrop::EFFECTS).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effect: Option<String>,
+    /// Voile sur un fond d'image : négatif clair, positif sombre ; absent : automatique.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub veil: Option<f32>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub kicker: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -241,9 +248,20 @@ fn alias(id: &str) -> &'static str {
     }
 }
 
-fn is_hex(s: &str) -> bool {
-    let h = s.strip_prefix('#').unwrap_or("");
-    (h.len() == 6 || h.len() == 3) && h.chars().all(|c| c.is_ascii_hexdigit())
+use super::backdrop::{self, is_hex};
+
+/// Un fond de diapositive valable, remis au propre ; `None` sinon.
+fn background(b: &str) -> Option<String> {
+    let b = b.trim();
+    if let Some(id) = b.strip_prefix("fond:") {
+        let id = backdrop::slug(id);
+        return (!id.is_empty()).then(|| format!("fond:{id}"));
+    }
+    if let Some(r) = b.strip_prefix("photo:") {
+        return backdrop::image_ref(r).map(|r| format!("photo:{r}"));
+    }
+    let b = b.to_lowercase();
+    (BACKGROUNDS.contains(&b.as_str()) || is_hex(&b)).then_some(b)
 }
 
 fn clamp(v: Option<f32>, lo: f32, hi: f32) -> Option<f32> {
@@ -259,7 +277,9 @@ pub fn normalize(d: &mut Design) {
     d.slides.truncate(MAX_SLIDES);
     for s in &mut d.slides {
         s.layout = alias(&s.layout).to_string();
-        s.background = s.background.take().map(|b| b.trim().to_lowercase()).filter(|b| BACKGROUNDS.contains(&b.as_str()) || is_hex(b));
+        s.background = s.background.take().and_then(|b| background(&b));
+        s.effect = s.effect.take().map(|e| e.trim().to_lowercase()).filter(|e| backdrop::effect_ok(e));
+        s.veil = backdrop::veil(s.veil);
         s.image = s.image.take().map(|i| i.trim().to_string()).filter(|i| !i.is_empty());
         s.fit = s.fit.take().filter(|f| f == "cover" || f == "contain");
         s.focus = s.focus.map(|[x, y]| [x.clamp(0.0, 100.0), y.clamp(0.0, 100.0)]).filter(|f| f.iter().all(|v| v.is_finite()));
@@ -394,6 +414,13 @@ mod tests {
         assert_eq!((e["title"].y, e["title"].size, e["title"].align.as_deref(), e["title"].color.as_deref()), (Some(150.0), Some(400.0), None, Some("#abc")));
         let s = &d.slides[2];
         assert_eq!((s.background.as_deref(), s.image.as_deref(), s.fit.as_deref(), s.focus, s.text.as_str()), (None, None, None, Some([100.0, 0.0]), "x"));
+        let mut b: Design = serde_json::from_str(
+            r##"{"slides":[{"background":"fond:Aquarelle Bleue","effect":"Grain","veil":-2},{"background":"photo:@medias/Classe 1.JPG","effect":"paillettes"},{"background":"photo:../x.png"},{"background":"fond:"}]}"##,
+        )
+        .unwrap();
+        normalize(&mut b);
+        let got: Vec<_> = b.slides.iter().map(|s| (s.background.as_deref(), s.effect.as_deref(), s.veil)).collect();
+        assert_eq!(got, [(Some("fond:aquarelle-bleue"), Some("grain"), Some(-0.85)), (Some("photo:@medias/Classe 1.JPG"), None, None), (None, None, None), (None, None, None)]);
         // Rien d'inutile n'est écrit dans le fichier.
         let json = serde_json::to_string(&d.slides[2]).unwrap();
         assert_eq!(json, r#"{"layout":"texte","text":"x","focus":[100.0,0.0]}"#);

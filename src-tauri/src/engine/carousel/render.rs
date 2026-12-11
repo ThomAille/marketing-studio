@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::super::config::{self, Game};
 use super::super::workspace::Workspace;
+use super::backdrop::{self, Backdrop};
 use super::model::{self, BlockEdit, Design};
 
 const CSS: &str = include_str!("slide.css");
@@ -87,7 +88,7 @@ pub fn contrast(a: &str, b: &str) -> f32 {
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-fn best<'a>(bg: &str, options: &[&'a str]) -> &'a str {
+pub(super) fn best<'a>(bg: &str, options: &[&'a str]) -> &'a str {
     options.iter().copied().max_by(|a, b| contrast(a, bg).total_cmp(&contrast(b, bg))).unwrap_or("#ffffff")
 }
 
@@ -110,11 +111,27 @@ pub struct Look {
     /// Logo de la dernière diapositive, et logo du coin de chaque diapositive, selon la charte.
     pub logo: Option<PathBuf>,
     pub corner: Option<PathBuf>,
+    /// Taille des titres et des textes, en proportion de celle des mises en page (1 : telle quelle).
+    pub title_scale: f32,
+    pub text_scale: f32,
+    /// Les fonds du projet (photos, fonds composés, couleurs avec effet), et celui des diapositives qui n'en choisissent pas.
+    pub backdrops: Vec<Backdrop>,
+    pub default_backdrop: Option<String>,
+}
+
+/// Taille des titres ou des textes, en proportion : de 0,6 à 1,6 ; 1 sans réglage.
+pub fn scale(v: Option<f32>) -> f32 {
+    v.filter(|x| x.is_finite()).map(|x| (x.clamp(0.6, 1.6) * 100.0).round() / 100.0).unwrap_or(1.0)
 }
 
 impl Look {
+    /// Un fond du projet par son id.
+    pub fn backdrop(&self, id: &str) -> Option<&Backdrop> {
+        self.backdrops.iter().find(|b| b.id == id)
+    }
+
     /// (fond, texte, mise en avant) d'un fond nommé ou #rrggbb.
-    fn colors(&self, background: &str) -> (String, String, String) {
+    pub fn colors(&self, background: &str) -> (String, String, String) {
         let bg = match background {
             "clair" => self.paper.clone(),
             "vive" => self.vive.clone(),
@@ -201,6 +218,10 @@ pub fn look(ws: &Workspace, game: &Game, channel: &str) -> Look {
         swipe: swipe(&game.language),
         corner: logo.clone().filter(|_| b.logo_on("coin")),
         logo: logo.filter(|_| b.logo_on("fin")),
+        title_scale: scale(b.title_scale),
+        text_scale: scale(b.text_scale),
+        backdrops: b.backgrounds.clone(),
+        default_backdrop: b.background.clone().filter(|id| b.backgrounds.iter().any(|x| &x.id == id)),
     }
 }
 
@@ -213,13 +234,16 @@ pub fn css(look: &Look, urls: &Urls) -> String {
     };
     format!(
         "{title}{text}.cs {{ --c-encre: {ink}; --c-papier: {paper}; --c-vive: {vive}; --c-accent: {accent}; --c-blanc: #ffffff;\n  \
---f-title: \"CsTitle\", \"CsText\", Geist, -apple-system, sans-serif; --f-text: \"CsText\", Geist, -apple-system, sans-serif; }}\n{CSS}",
+--f-title: \"CsTitle\", \"CsText\", Geist, -apple-system, sans-serif; --f-text: \"CsText\", Geist, -apple-system, sans-serif; \
+--k-title: {kt}; --k-text: {kx}; }}\n{CSS}",
         title = face("CsTitle", &look.title_font),
         text = face("CsText", &look.text_font),
         ink = look.ink,
         paper = look.paper,
         vive = look.vive,
         accent = look.accent,
+        kt = look.title_scale,
+        kx = look.text_scale,
     )
 }
 
@@ -285,12 +309,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize) -> String {
     // L'image passe en fond : plein cadre, fond « image », ou couverture illustrée sans fond choisi.
     let full = matches!(lay.id, "plein-cadre" | "photo") || named == Some("image") || (lay.id == "couverture" && named.is_none() && picture.is_some());
     let backdrop = if full { picture.clone() } else { None };
-    let (bg, fg, hi) = if backdrop.is_some() {
-        let hi = best(&ctx.look.shade, &[&ctx.look.vive, &ctx.look.accent]).to_string();
-        (ctx.look.shade.clone(), "#ffffff".to_string(), hi)
-    } else {
-        ctx.look.colors(if full { "sombre" } else { s.background() })
-    };
+    let painted = backdrop::paint(ctx, s, lay.id, full, backdrop.as_deref());
     let focus = s.focus.map(|[x, y]| format!("--focus:{x}% {y}%;")).unwrap_or_default();
     let fit = s.fit.as_deref().map(|f| format!("--fit:{f};")).unwrap_or_default();
     let edit = |b: &str| s.edits.get(b);
@@ -351,20 +370,12 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize) -> String {
     if let (Some(p), false, false) = (&ctx.look.corner, ctx.story, lay.id == "fin") {
         blocks += &format!(r#"<img class="corner" src="{}" alt="">"#, esc(&ctx.urls.of(p)));
     }
-    let back = match &backdrop {
-        Some(p) if lay.id == "photo" => format!(r#"<img class="bgimg" src="{}" alt="" style="{focus}">"#, esc(&ctx.urls.of(p))),
-        Some(p) => format!(
-            r#"<img class="bgimg" src="{}" alt="" style="{focus}"><i class="veil{}"></i>"#,
-            esc(&ctx.urls.of(p)),
-            if matches!(lay.id, "plein-cadre" | "couverture") { "" } else { " even" }
-        ),
-        None => r#"<i class="band"></i>"#.to_string(),
-    };
+    let backdrop::Painted { html: back, bg, fg, hi, image: full, shadow } = painted;
     format!(
-        r#"<section class="cs l-{layout} r-{ratio}{full}" data-i="{i}" style="--h:{h}px;--bg:{bg};--fg:{fg};--hi:{hi}">{back}{blocks}{foot}</section>"#,
+        r#"<section class="cs l-{layout} r-{ratio}{full}" data-i="{i}" style="--h:{h}px;--bg:{bg};--fg:{fg};--hi:{hi};--sh:{shadow}">{back}{blocks}{foot}</section>"#,
         layout = lay.id,
         ratio = d.ratio.replace(':', "-"),
-        full = format!("{}{}", if backdrop.is_some() { " full" } else { "" }, if ctx.story { " story" } else { "" }),
+        full = format!("{}{}", if full { " full" } else { "" }, if ctx.story { " story" } else { "" }),
     )
 }
 
@@ -396,6 +407,10 @@ mod tests {
             swipe: "Glisse",
             logo: Some("/img/logo.png".into()),
             corner: None,
+            title_scale: 1.0,
+            text_scale: 1.0,
+            backdrops: Vec::new(),
+            default_backdrop: None,
         }
     }
 

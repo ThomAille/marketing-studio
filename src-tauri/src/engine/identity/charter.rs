@@ -1,12 +1,14 @@
-//! La charte de la page Identité au-delà des couleurs : signature, places du logo, style des visuels,
-//! ton et hashtags. Enregistrée dans game.json (`brand.handle`, `brand.logoOn`, `brand.style`, `tone`,
-//! `toneRules`, `hashtags.core`) sans refaire l'aperçu vidéo.
+//! La charte de la page Identité au-delà des couleurs : taille des textes et fonds des visuels, signature,
+//! places du logo, style des visuels, ton et hashtags. Enregistrée dans game.json (`brand.titleScale`,
+//! `brand.textScale`, `brand.backgrounds`, `brand.background`, `brand.handle`, `brand.logoOn`, `brand.style`,
+//! `tone`, `toneRules`, `hashtags.core`) sans refaire l'aperçu vidéo.
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 
+use crate::engine::carousel::backdrop::{self, Backdrop};
 use crate::engine::carousel::render;
 use crate::engine::config::{self, Game, ToneRules, VisualStyle, LOGO_PLACES};
 use crate::engine::workspace::Workspace;
@@ -26,6 +28,20 @@ pub struct Charter {
     pub rules: ToneRules,
     /// Les hashtags de chaque post (`hashtags.core`).
     pub hashtags: Vec<String>,
+    /// Taille des titres et des textes des visuels, en proportion (1 : celle des mises en page).
+    #[serde(default = "one")]
+    pub title_scale: f32,
+    #[serde(default = "one")]
+    pub text_scale: f32,
+    /// Les fonds des visuels, et celui des diapositives qui n'en choisissent pas.
+    #[serde(default)]
+    pub backgrounds: Vec<Backdrop>,
+    #[serde(default)]
+    pub background: Option<String>,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 pub fn of(game: &Game) -> Charter {
@@ -36,6 +52,10 @@ pub fn of(game: &Game) -> Charter {
         tone: game.tone.clone(),
         rules: game.tone_rules.clone().unwrap_or_default(),
         hashtags: game.hashtags.core.clone(),
+        title_scale: render::scale(game.brand.title_scale),
+        text_scale: render::scale(game.brand.text_scale),
+        backgrounds: game.brand.backgrounds.clone(),
+        background: game.brand.background.clone(),
     }
 }
 
@@ -108,6 +128,18 @@ fn checked(game: &Game, c: &Charter) -> Result<Charter> {
         }
     }
     refs.truncate(MAX_REFS);
+    let backgrounds = backdrop::normalize_all(&c.backgrounds);
+    for b in &backgrounds {
+        if let Some(r) = b.image.as_deref() {
+            match game.images.get(r) {
+                Some(def) if def.video.is_some() => bail!("Fond « {} » : « {r} » est un clip vidéo ; choisis une image", b.name),
+                Some(_) => {}
+                None if r.starts_with(config::GENERATED) || r.starts_with(config::IMPORTED) => {}
+                None => bail!("Fond « {} » : « {r} » n'est pas dans la médiathèque", b.name),
+            }
+        }
+    }
+    let background = c.background.clone().filter(|id| backgrounds.iter().any(|b| &b.id == id));
     Ok(Charter {
         handle: c.handle.trim().to_string(),
         logo_on: LOGO_PLACES.iter().filter(|p| c.logo_on.iter().any(|x| x == *p)).map(|p| p.to_string()).collect(),
@@ -115,7 +147,16 @@ fn checked(game: &Game, c: &Charter) -> Result<Charter> {
         tone: c.tone.trim().to_string(),
         rules,
         hashtags: hashtags(&c.hashtags),
+        title_scale: render::scale(Some(c.title_scale)),
+        text_scale: render::scale(Some(c.text_scale)),
+        backgrounds,
+        background,
     })
+}
+
+/// En JSON, avec les nombres tels qu'on les écrit (1.2, pas 1.2000000476837158 : `json!` passe les f32 en f64).
+fn short<T: Serialize>(v: &T) -> Result<Value> {
+    Ok(serde_json::from_str(&serde_json::to_string(v)?)?)
 }
 
 /// Enregistre la charte dans game.json (remis tel quel si le projet ne se charge plus) ; renvoie ce qui a été retenu.
@@ -141,6 +182,21 @@ pub fn save(ws: &Workspace, project: &str, charter: &Charter) -> Result<Charter>
         false => g.as_object_mut().map(|o| o.insert("toneRules".into(), json!(c.rules))),
     };
     g["hashtags"]["core"] = json!(c.hashtags);
+    let brand = g["brand"].as_object_mut().context("game.json sans « brand »")?;
+    for (key, v) in [("titleScale", c.title_scale), ("textScale", c.text_scale)] {
+        match (v - 1.0).abs() < 0.005 {
+            true => brand.remove(key),
+            false => brand.insert(key.into(), short(&v)?),
+        };
+    }
+    match c.backgrounds.is_empty() {
+        true => brand.remove("backgrounds"),
+        false => brand.insert("backgrounds".into(), short(&c.backgrounds)?),
+    };
+    match &c.background {
+        None => brand.remove("background"),
+        Some(id) => brand.insert("background".into(), json!(id)),
+    };
 
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_string_pretty(&g)? + "\n")?;
@@ -157,6 +213,13 @@ pub fn save(ws: &Workspace, project: &str, charter: &Charter) -> Result<Charter>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_stay_short() {
+        assert_eq!(short(&1.2f32).unwrap().to_string(), "1.2");
+        let b = vec![Backdrop { id: "a".into(), veil: Some(0.3), ..Default::default() }];
+        assert_eq!(short(&b).unwrap()[0]["veil"].to_string(), "0.3");
+    }
 
     #[test]
     fn hashtags_are_cleaned() {

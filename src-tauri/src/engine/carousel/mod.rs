@@ -7,6 +7,7 @@
 //! carrousel plutôt qu'une vidéo ou un post texte. Un post image (`format: image`) est un carrousel
 //! d'une seule diapositive ; une story Instagram (`format: story`), 1 à 7 écrans en 9:16 (story.rs).
 
+pub mod backdrop;
 mod export;
 pub mod guide;
 pub mod history;
@@ -301,6 +302,11 @@ pub struct Detail {
     pub sticker_kinds: &'static [(&'static str, &'static str)],
     /// Les couleurs du projet : fonds (clair, sombre, vive, accent) et couleurs de texte (encre, papier, vive, accent, blanc).
     pub backgrounds: Vec<[String; 2]>,
+    /// Les fonds du projet (page Identité), avec leur vignette ; et celui des diapositives qui n'en choisissent pas.
+    pub backdrops: Vec<Swatch>,
+    pub default_backdrop: Option<String>,
+    /// Les effets d'un fond de couleur : (id, nom).
+    pub effects: &'static [(&'static str, &'static str)],
     pub colors: Vec<[String; 2]>,
     pub networks: Vec<String>,
     pub versions: Vec<history::Info>,
@@ -310,6 +316,27 @@ pub struct Detail {
     /// Fichiers que l'aperçu doit pouvoir lire (polices, images hors des dossiers de l'app).
     #[serde(skip)]
     pub files: Vec<PathBuf>,
+}
+
+/// Un fond du projet dans l'éditeur : sa vignette (une diapositive vide dessinée par le moteur).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Swatch {
+    pub id: String,
+    pub name: String,
+    pub image: bool,
+    pub html: String,
+}
+
+/// Les vignettes des fonds du projet.
+pub fn swatches(look: &render::Look, urls: &render::Urls, image: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<Swatch> {
+    look.backdrops
+        .iter()
+        .map(|b| {
+            let file = b.image.as_deref().and_then(image);
+            Swatch { id: b.id.clone(), name: b.name.clone(), image: file.is_some(), html: backdrop::thumb(look, urls, b, file) }
+        })
+        .collect()
 }
 
 /// Tout ce que l'Atelier montre d'un carrousel. `asset_base` : le préfixe des fichiers dans l'app.
@@ -329,6 +356,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
     let mut files: Vec<PathBuf> = [look.title_font.clone(), look.text_font.clone(), look.logo.clone(), look.corner.clone()].into_iter().flatten().collect();
     let image = |r: &str| render::image_file(ws, &game, r);
     files.extend(design.slides.iter().filter_map(|s| s.image.as_deref()).filter_map(image));
+    files.extend(backdrop::files(&look, &design, &image));
     let ctx = render::Ctx { look: &look, urls: render::Urls::Asset(asset_base), image: &image, app: true, story: draft.format == "story" };
     let slides = (0..design.slides.len()).map(|i| render::slide(&ctx, &design, i)).collect();
     let pictures = design.slides.iter().map(|s| s.image.as_deref().and_then(image).map(|p| p.to_string_lossy().into_owned())).collect();
@@ -352,6 +380,9 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         caption: draft.caption,
         problems: problems(&design, &draft.format),
         css: render::css(&look, &ctx.urls),
+        backdrops: swatches(&look, &ctx.urls, &image),
+        default_backdrop: look.default_backdrop.clone(),
+        effects: backdrop::EFFECTS,
         slides,
         pictures,
         width,

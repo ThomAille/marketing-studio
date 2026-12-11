@@ -8,6 +8,7 @@ import { ensureCss } from './carouselCanvas';
 import { esc } from './format';
 import { boardHead, boardTiles, stick } from './identityBoard';
 import { styleCard, toneCard } from './identityCharter';
+import { backdropsCard, initSlides, onSlidesClick, onSlidesInput, paintBackdropThumbs, resetSlides, sizesBlock } from './identitySlides';
 import {
   colorOf, leftColumn, momentsView, ROLES, skeleton, videoColumn,
   type Charter, type ColorKey, type EndSlot, type FontChoice, type FontRole, type Identity, type Look, type Palette, type Picker, type Samples,
@@ -99,6 +100,7 @@ async function refreshSamples() {
     I.samples = s;
     ensureCss(s.css);
     renderBoard();
+    paintBackdropThumbs(s.backdrops);
   } catch (e) {
     if (seq === I.samplesSeq) toast(String(e), 'error');
   }
@@ -266,6 +268,7 @@ export function renderIdentity() {
   if (I.project !== p.id) {
     destroyPlayer();
     Object.assign(I, { project: p.id, data: null, look: null, charter: null, samples: null, mounted: null, picker: null, undo: null, moment: 'hook' });
+    resetSlides();
     void load(p.id);
   }
   if (I.mounted !== p.id) {
@@ -280,8 +283,11 @@ export function renderIdentity() {
   const editing = document.activeElement?.matches?.('#identity-form input, #identity-form textarea');
   const o = { family, allFonts: I.allFonts, picker: I.picker, undo: I.undo?.label ?? null };
   if (!editing) {
+    const l = I.look;
+    const named = { clair: l.parchment, sombre: l.shade ?? l.ink, vive: l.gold, accent: l.accent };
+    const slides = { sizes: sizesBlock(I.charter), backdrops: backdropsCard(p, I.charter, I.samples?.backdrops, named) };
     paint($('#identity-form'), `<div class="id-cols">
-      <div class="id-col">${leftColumn(p, I.data, I.look, I.charter, o)}</div>
+      <div class="id-col">${leftColumn(p, I.data, I.look, I.charter, o, slides)}</div>
       <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.picker)}</div></div>`);
   }
   renderStage();
@@ -377,6 +383,8 @@ function onClick(t: HTMLElement) {
     I.undo = null;
     return change((l) => Object.assign(l, { gold: before.gold, accent: before.accent, ink: before.ink, parchment: before.parchment, shade: before.shade }));
   }
+  const p = currentProject();
+  if (p && onSlidesClick(p, t)) return null;
   const place = data('data-logo-on');
   if (place) return charterChange((c) => (c.logoOn = toggle(c.logoOn, place)));
   const ref = data('data-ref-toggle') ?? data('data-ref-remove');
@@ -406,11 +414,23 @@ function charterField(t: HTMLInputElement | HTMLTextAreaElement) {
   });
 }
 
+/** Pendant qu'on fait glisser un curseur de la charte : l'aperçu suit, l'enregistrement attend la fin du geste. */
+function charterLive(mutate: (c: Charter) => void) {
+  if (!I.charter) return;
+  mutate(I.charter);
+  I.charterPending = true;
+  window.clearTimeout(I.charterTimer);
+  I.charterTimer = window.setTimeout(() => void saveCharter(), 900);
+  refreshSoon();
+}
+
 export function initIdentity() {
   const root = $('#view-identity')!;
+  initSlides({ charter: () => I.charter, change: charterChange, live: charterLive, rerender: renderIdentity });
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
+    if (onSlidesInput(t, false)) return;
     if (t.dataset.color) liveColor(t.dataset.color as ColorKey, t.value);
     else if (t.dataset.charterHandle !== undefined && I.charter) {
       I.charter.handle = t.value;
@@ -422,6 +442,7 @@ export function initIdentity() {
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;
+    if (onSlidesInput(t, true)) return;
     if (t.dataset.charter) return charterField(t);
     const key = (t.dataset.color ?? t.dataset.hex) as ColorKey | undefined;
     if (!key || !I.look || !I.data) return;
@@ -440,7 +461,7 @@ export function initIdentity() {
   root.addEventListener('keydown', (ev) => {
     const t = ev.target as HTMLInputElement;
     if (ev.key !== 'Enter') return;
-    if (t.dataset.hex || t.dataset.charterHandle !== undefined || (t.dataset.charter && t.tagName === 'INPUT')) return t.blur();
+    if (t.dataset.hex || t.dataset.charterHandle !== undefined || t.dataset.bkName !== undefined || (t.dataset.charter && t.tagName === 'INPUT')) return t.blur();
     const key = t.dataset.wordAdd as 'words' | 'avoid' | undefined;
     if (key && t.value.trim()) {
       ev.preventDefault();

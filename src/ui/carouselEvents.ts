@@ -6,7 +6,7 @@ import {
   renderCarousel, save, settings, snapshot, status, take, undoRedo,
 } from './carousel';
 import { carouselApi, type CarouselDetail } from './carouselApi';
-import { bindCanvas, blockSize, nudge, pinMessage, place } from './carouselCanvas';
+import { bindCanvas, blockSize, nudge, pinMessage, place, sizesNow } from './carouselCanvas';
 import { C, openCarousel, type SideTab } from './carouselState';
 import { beforeFormatChange } from './formatSwitch';
 import { refreshWaiting } from './media';
@@ -67,9 +67,15 @@ function onClick(t: HTMLElement) {
   }
   if (t.closest('[data-cs-add]')) return addSlide();
   const tab = data('data-cs-tab');
-  if (tab) {
-    C.tab = tab as SideTab;
-    if (tab === 'media') refreshWaiting(d.gameId);
+  if (tab || t.closest('[data-cs-bgphoto]')) {
+    // « Une photo en fond… » ouvre la médiathèque pour le fond ; les autres boutons, pour l'image de la diapositive.
+    C.mediaFor = tab ? 'image' : 'fond';
+    C.tab = (tab ?? 'media') as SideTab;
+    if (C.tab === 'media') refreshWaiting(d.gameId);
+    return renderCarousel();
+  }
+  if (t.closest('[data-cs-media-image]')) {
+    C.mediaFor = 'image';
     return renderCarousel();
   }
   return onSlideClick(t, data, d);
@@ -81,6 +87,15 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
   if (lay) return changeSlide((s) => void (s.layout = lay), 'mise en page');
   const bg = data('data-cs-bg');
   if (bg !== null) return changeSlide((s) => void (s.background = bg || undefined), 'fond');
+  const effect = data('data-cs-effect');
+  if (effect !== null) return changeSlide((s) => void (s.effect = effect || undefined), 'effet du fond');
+  if (t.closest('[data-cs-veil-auto]')) return changeSlide((s) => void delete s.veil, 'voile automatique');
+  const fsize = data('data-cs-fsize');
+  if (fsize) {
+    const [b, by] = fsize.split('|');
+    const now = d.design.slides[C.slide]?.edits?.[b]?.size ?? sizesNow()[b] ?? 40;
+    return changeSlide((s) => void (s.edits = { ...s.edits, [b]: { ...s.edits?.[b], size: Math.max(12, Math.round(now + Number(by))) } }), undefined, `size-${C.slide}-${b}`);
+  }
   const size = data('data-cs-size');
   if (size && C.block) {
     const now = d.design.slides[C.slide]?.edits?.[C.block]?.size ?? blockSize() ?? 40;
@@ -119,6 +134,10 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
       if (s.background === 'image') delete s.background;
     }, 'image retirée');
   const use = data('data-cs-use');
+  if (use && C.mediaFor === 'fond') {
+    Object.assign(C, { tab: 'slide', mediaFor: 'image' });
+    return changeSlide((s) => void (s.background = `photo:${use}`), 'photo de fond');
+  }
   if (use) {
     C.tab = 'slide';
     return changeSlide((s) => {
@@ -152,6 +171,21 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
     return renderCarousel();
   }
   return null;
+}
+
+/** Le voile suit le curseur sur l'aperçu ; le rendu (et la couleur du texte) suit au relâché. */
+function liveVeil(v: number) {
+  const slide = $('#cs-frame .cs');
+  const img = slide?.querySelector('.bgimg');
+  if (!slide || !img) return;
+  let veil = slide.querySelector<HTMLElement>('.veil');
+  if (!veil) {
+    veil = document.createElement('i');
+    veil.className = 'veil';
+    img.after(veil);
+  }
+  veil.className = 'veil';
+  veil.style.background = `rgba(${v < 0 ? '255,255,255' : '0,0,0'},${Math.abs(v)})`;
 }
 
 export async function initCarousel(refresh: () => Promise<void>, rerender: () => void) {
@@ -203,6 +237,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
       if (b) b.style.fontSize = `${t.value}px`;
       return;
     }
+    if (t.matches('[data-cs-veil]')) return liveVeil(Number(t.value) / 100);
     if (t.matches('[data-cs-focus]')) {
       const axis = Number(t.dataset.csFocus);
       const s = d.design.slides[C.slide];
@@ -227,6 +262,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
       const b = C.block;
       return changeSlide((s) => void (s.edits = { ...s.edits, [b]: { ...s.edits?.[b], size: Number(t.value) } }), 'taille du texte');
     }
+    if (t.matches('[data-cs-veil]')) return changeSlide((s) => void (s.veil = Number(t.value) / 100), 'voile');
     if (t.matches('[data-cs-focus]')) {
       const axis = Number(t.dataset.csFocus);
       return changeSlide((s) => {
