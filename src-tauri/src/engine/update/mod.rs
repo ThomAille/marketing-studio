@@ -1,7 +1,9 @@
 //! Nouvelle version de l'app : la dernière release publiée sur GitHub (les brouillons et les
 //! préversions n'y comptent pas), comparée à la version de l'app. GitHub est relu au plus toutes les
 //! 6 heures (une heure après un échec) ; la réponse et la version remise à plus tard sont gardées
-//! dans data/update.json.
+//! dans data/update.json. L'app installée depuis le .dmg se met ensuite à jour seule (apply.rs).
+
+pub mod apply;
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Duration, Utc};
@@ -40,6 +42,29 @@ struct Saved {
     error: Option<String>,
     /// Version remise à plus tard : plus de pastille pour elle, la ligne reste dans Réglages.
     dismissed: Option<String>,
+    /// Version que l'app vient d'installer, annoncée une fois au lancement suivant.
+    installed: Option<String>,
+}
+
+/// La mise à jour automatique, pour l'app installée depuis le .dmg.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Auto {
+    /// off (dossier de développement), idle (rien à faire), manual (l'app ne peut pas se remplacer :
+    /// `reason`), downloading (`pct`), checking, ready (s'installe en quittant l'app), failed (`reason`).
+    pub state: &'static str,
+    pub pct: Option<u8>,
+    pub reason: Option<String>,
+}
+
+impl Auto {
+    fn of(state: &'static str) -> Self {
+        Self { state, pct: None, reason: None }
+    }
+
+    fn because(state: &'static str, reason: String) -> Self {
+        Self { state, pct: None, reason: Some(reason) }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -54,6 +79,9 @@ pub struct UpdateStatus {
     pub error: Option<String>,
     /// App installée depuis le .dmg ; sinon, dossier de développement mis à jour avec git.
     pub standalone: bool,
+    pub auto: Auto,
+    /// La version que l'app vient d'installer (une seule fois, au premier lancement qui suit).
+    pub just_updated: Option<String>,
 }
 
 pub fn current() -> &'static str {
@@ -155,9 +183,40 @@ fn due(saved: &Saved, now: DateTime<Utc>) -> bool {
     }
 }
 
-fn status(saved: &Saved) -> UpdateStatus {
+/// Où en est la mise à jour automatique de cette version.
+fn auto(ws: &Workspace, latest: Option<&Release>, available: bool) -> Auto {
+    if !install::STANDALONE {
+        return Auto::of("off");
+    }
+    let Some(latest) = latest.filter(|_| available) else {
+        return Auto::of("idle");
+    };
+    if apply::staged(ws).is_some_and(|(v, _)| v == latest.version) {
+        return Auto::of("ready");
+    }
+    match apply::prep() {
+        Some(apply::Prep::Downloading { pct, .. }) => return Auto { state: "downloading", pct, reason: None },
+        Some(apply::Prep::Checking { .. }) => return Auto::of("checking"),
+        Some(apply::Prep::Failed { version, error }) if version == latest.version => return Auto::because("failed", error),
+        _ => {}
+    }
+    let Some(app) = apply::bundle() else {
+        return Auto::because("manual", "l’app ne tourne pas depuis son paquet .app".into());
+    };
+    if let Some(why) = apply::blocker(&app) {
+        return Auto::because("manual", why);
+    }
+    if latest.dmg.is_none() {
+        return Auto::because("manual", "aucun .dmg n’est joint à cette version sur GitHub".into());
+    }
+    Auto::of("idle")
+}
+
+fn status(ws: &Workspace, saved: &Saved) -> UpdateStatus {
     let available = saved.latest.as_ref().is_some_and(|r| newer(&r.version, current()));
     UpdateStatus {
+        auto: auto(ws, saved.latest.as_ref(), available),
+        just_updated: None,
         current: current().to_string(),
         available,
         dismissed: available && saved.latest.as_ref().map(|r| &r.version) == saved.dismissed.as_ref(),
@@ -172,6 +231,7 @@ fn status(saved: &Saved) -> UpdateStatus {
 pub async fn check(ws: &Workspace, force: bool) -> UpdateStatus {
     let mut saved = load(ws);
     let now = Utc::now();
+    let just_updated = saved.installed.take().filter(|v| v == current());
     if force || due(&saved, now) {
         match fetch().await {
             Ok(r) => {
@@ -182,8 +242,42 @@ pub async fn check(ws: &Workspace, force: bool) -> UpdateStatus {
         }
         saved.tried_at = Some(now);
         let _ = save(ws, &saved);
+    } else if just_updated.is_some() {
+        let _ = save(ws, &saved);
     }
-    status(&saved)
+    UpdateStatus { just_updated, ..status(ws, &saved) }
+}
+
+/// La version à télécharger et préparer maintenant, et l'app à remplacer ; la préparation est
+/// réservée (`apply::claim`) : un seul téléchargement à la fois. Après un échec, seulement sur demande.
+pub fn to_prepare(st: &UpdateStatus, force: bool) -> Option<(Release, std::path::PathBuf)> {
+    let latest = st.latest.as_ref()?;
+    let ok = st.auto.state == "idle" || (force && st.auto.state == "failed");
+    if !st.available || !ok || latest.dmg.is_none() {
+        return None;
+    }
+    let app = apply::bundle()?;
+    apply::claim(&latest.version).then(|| (latest.clone(), app))
+}
+
+/// Retient la version installée, pour l'annoncer au lancement suivant.
+fn installed(ws: &Workspace, version: &str) {
+    let mut saved = load(ws);
+    saved.installed = Some(version.to_string());
+    let _ = save(ws, &saved);
+}
+
+/// À la fermeture de l'app : la version prête prend la place de l'ancienne.
+pub fn install_on_exit(ws: &Workspace) {
+    if !install::STANDALONE {
+        return;
+    }
+    let mut log = super::journal::Logger::new(ws);
+    match apply::install(ws) {
+        Ok(Some(v)) => log.info(format!("Mise à jour : Marketing Studio {v} installée, elle s'ouvrira au prochain lancement")),
+        Ok(None) => {}
+        Err(e) => log.error(format!("Mise à jour : {e:#}")),
+    }
 }
 
 /// « Plus tard » : plus de pastille pour cette version ; la suivante la fera revenir.
@@ -191,7 +285,7 @@ pub fn dismiss(ws: &Workspace, version: &str) -> Result<UpdateStatus> {
     let mut saved = load(ws);
     saved.dismissed = Some(version.to_string());
     save(ws, &saved)?;
-    Ok(status(&saved))
+    Ok(status(ws, &saved))
 }
 
 #[cfg(test)]
@@ -244,13 +338,16 @@ mod tests {
     #[test]
     fn a_dismissed_version_hides_until_the_next_one() {
         let release = |v: &str| Some(Release { version: v.into(), ..Default::default() });
+        let ws = Workspace { root: std::env::temp_dir().join(format!("upd-status-{}", std::process::id())) };
         let mut s = Saved { latest: release("99.0.0"), dismissed: Some("99.0.0".into()), ..Default::default() };
-        let st = status(&s);
+        let st = status(&ws, &s);
         assert!(st.available && st.dismissed);
         s.latest = release("99.0.1");
-        assert!(!status(&s).dismissed);
+        assert!(!status(&ws, &s).dismissed);
         s.latest = release(current());
-        assert!(!status(&s).available);
+        assert!(!status(&ws, &s).available);
+        // Dossier de développement : jamais de mise à jour automatique.
+        assert_eq!(status(&ws, &s).auto.state, if install::STANDALONE { "idle" } else { "off" });
     }
 
     /// `cargo test --lib live_latest_release -- --ignored --nocapture` : interroge le vrai GitHub.

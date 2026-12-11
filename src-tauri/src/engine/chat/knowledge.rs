@@ -32,7 +32,8 @@ nouveaux visuels » les fait décrire et cadrer, après quoi ils servent aux con
   - Réglages du projet : fiche produit, langues, horaires et liens.
 - Réglages : Apps des réseaux (à brancher une fois), Claude (mode d'accord, modèle), Commentaires, Automatisation (le passage \
 quotidien), Installation (la version de l'app, Node, Claude, Codex et les modèles d'IA locaux : musique, voix, vidéo). Quand une \
-nouvelle version de l'app est publiée sur GitHub, une pastille « Nouvelle version » l'annonce en haut, avec le .dmg à télécharger.
+nouvelle version de l'app est publiée sur GitHub, une pastille « Nouvelle version » l'annonce en haut ; l'app installée la télécharge seule et \
+l'installe quand on la quitte (ou tout de suite avec « Redémarrer et mettre à jour »).
 - Ce qu'elle fait seule : chaque jour à {time}, elle relève les chiffres des posts publiés, fait écrire de nouvelles vidéos quand \
 la réserve d'un projet ne couvre plus {bank} jours, traduit, monte les vidéos (modèles de montage : {templates} ; musique et voix off \
 du projet) et les programme {ahead} jours à l'avance. Toutes les 15 minutes, elle publie ce qui est dû et lit les commentaires : \

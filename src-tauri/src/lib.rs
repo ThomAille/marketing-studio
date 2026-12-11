@@ -38,6 +38,10 @@ pub fn run() {
                     }
                 });
             }
+            // Une mise à jour préparée pour une version déjà installée ne sert plus.
+            if engine::install::STANDALONE {
+                engine::update::apply::tidy(&ws);
+            }
             app.manage(commands::AppState::new(ws));
             Ok(())
         })
@@ -124,6 +128,7 @@ pub fn run() {
             voice_commands::atelier_voice,
             update_commands::update_status,
             update_commands::update_dismiss,
+            update_commands::update_restart,
             model_commands::setup_status,
             model_commands::setup_install_engine,
             model_commands::models_status,
@@ -173,8 +178,16 @@ pub fn run() {
             commands::connect_x,
             commands::check_x,
         ])
-        .run(tauri::generate_context!())
-        .expect("erreur au lancement de Marketing Studio");
+        .build(tauri::generate_context!())
+        .expect("erreur au lancement de Marketing Studio")
+        .run(|app, event| {
+            // En quittant l'app : la nouvelle version prête prend sa place (app installée seulement).
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<commands::AppState>() {
+                    engine::update::install_on_exit(&state.ws);
+                }
+            }
+        });
 }
 
 fn cli_context() -> Option<(Workspace, tokio::runtime::Runtime)> {
