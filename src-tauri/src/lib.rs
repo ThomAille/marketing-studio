@@ -8,6 +8,7 @@ mod media_commands;
 mod model_commands;
 pub mod engine;
 mod post_commands;
+mod update_commands;
 mod voice_commands;
 
 use tauri::Manager;
@@ -36,6 +37,10 @@ pub fn run() {
                         log.error(format!("Moteur vidéo : {e:#}"));
                     }
                 });
+            }
+            // Une mise à jour préparée pour une version déjà installée ne sert plus.
+            if engine::install::STANDALONE {
+                engine::update::apply::tidy(&ws);
             }
             app.manage(commands::AppState::new(ws));
             Ok(())
@@ -121,6 +126,9 @@ pub fn run() {
             voice_commands::voice_keep,
             voice_commands::voice_remove,
             voice_commands::atelier_voice,
+            update_commands::update_status,
+            update_commands::update_dismiss,
+            update_commands::update_restart,
             model_commands::setup_status,
             model_commands::setup_install_engine,
             model_commands::models_status,
@@ -170,14 +178,27 @@ pub fn run() {
             commands::connect_x,
             commands::check_x,
         ])
-        .run(tauri::generate_context!())
-        .expect("erreur au lancement de Marketing Studio");
+        .build(tauri::generate_context!())
+        .expect("erreur au lancement de Marketing Studio")
+        .run(|app, event| {
+            // En quittant l'app : la nouvelle version prête prend sa place (app installée seulement).
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<commands::AppState>() {
+                    engine::update::install_on_exit(&state.ws);
+                }
+            }
+        });
 }
 
 fn cli_context() -> Option<(Workspace, tokio::runtime::Runtime)> {
     let ws = Workspace::locate().map_err(|e| eprintln!("{e:#}")).ok()?;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| eprintln!("{e}")).ok()?;
     Some((ws, runtime))
+}
+
+/// Les outils de création de l'assistant (`studio …`, voir engine/toolbox).
+pub fn run_tool_cli(args: &[String]) -> i32 {
+    engine::toolbox::cli::run(args)
 }
 
 /// Passage quotidien sans interface (`tool-marketing --daily`, lancé par launchd).

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use super::{dir, installed, missing, setup, ModelId, RUNNING};
+use super::{dir, installed, missing, setup, ModelId};
 
 /// Le planificateur qui écrit la structure du morceau : le 4B, le meilleur ; le 1.7B s'il manque.
 pub const LM: &str = "acestep-5Hz-lm-4B";
@@ -89,7 +89,7 @@ pub async fn compose(req: &Request, out: &Path) -> Result<Metas> {
     let checkpoints = link_checkpoints(&home)?;
     let lm = if checkpoints.join(LM).is_dir() { LM } else { LM_SMALL };
     let server = code.join(".venv/bin/acestep-api");
-    let _turn = RUNNING.lock().await;
+    let _turn = super::turn().await?;
     let port = free_port()?;
     let log = home.join("server.log");
     let file = fs::File::create(&log)?;

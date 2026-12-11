@@ -116,8 +116,18 @@ pub fn files(ws: &Workspace, project: &str) -> Vec<PathBuf> {
     f
 }
 
+/// Nom d'un nouveau morceau : sa date, puis de quoi ne pas en écraser un autre.
+pub fn new_name() -> Result<String> {
+    Ok(format!("{}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S"), random_hex(2)?))
+}
+
 /// Compose un morceau dans le style du projet (2 à 3 min pour 60 s sur un Mac M5).
 pub async fn compose(ws: &Workspace, project: &str) -> Result<Track> {
+    compose_as(ws, project, &new_name()?).await
+}
+
+/// Compose un morceau du projet dans data/music/<projet>/<name>.mp3.
+pub async fn compose_as(ws: &Workspace, project: &str, name: &str) -> Result<Track> {
     check_project(ws, project)?;
     let style = style(ws, project);
     if style.prompt.is_empty() {
@@ -127,7 +137,6 @@ pub async fn compose(ws: &Workspace, project: &str) -> Result<Track> {
     let d = dir(ws, project);
     fs::create_dir_all(&d)?;
     let now = chrono::Local::now();
-    let name = format!("{}-{}", now.format("%Y%m%d-%H%M%S"), random_hex(2)?);
     let mp3 = d.join(format!("{name}.mp3"));
     let metas = music::compose(&req, &mp3).await?;
     let track = Track {

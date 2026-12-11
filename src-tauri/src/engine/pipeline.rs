@@ -84,6 +84,15 @@ pub fn fmt_local(tz: Tz, t: DateTime<Utc>) -> String {
 
 struct RunLock(std::path::PathBuf);
 
+/// Un passage tourne en ce moment (ici ou lancé par launchd) : son verrou a moins de 3 heures.
+pub fn run_in_progress(ws: &Workspace) -> bool {
+    fs::metadata(ws.data().join(".run.lock"))
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|m| m.elapsed().ok())
+        .is_some_and(|age| age < std::time::Duration::from_secs(3 * 3600))
+}
+
 impl RunLock {
     fn try_acquire(ws: &Workspace) -> Result<Option<Self>> {
         fs::create_dir_all(ws.data())?;

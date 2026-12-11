@@ -5,6 +5,7 @@
 
 pub mod music;
 pub mod setup;
+pub mod video;
 pub mod voice;
 
 use serde::{Deserialize, Serialize};
@@ -187,6 +188,28 @@ pub fn forget_size(id: ModelId) {
 /// Un seul modèle tourne à la fois : deux ensemble ne tiendraient pas en mémoire.
 pub static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Le tour d'un modèle, gardé tant qu'il travaille.
+pub struct Turn {
+    _here: tokio::sync::MutexGuard<'static, ()>,
+    _mac: fs::File,
+}
+
+/// Attend que plus aucun modèle ne travaille sur ce Mac : ni dans ce processus (RUNNING), ni dans un
+/// autre (l'app, son passage quotidien, les commandes `studio` de l'assistant), grâce à un fichier
+/// verrouillé dans le dossier des modèles.
+pub async fn turn() -> anyhow::Result<Turn> {
+    let here = RUNNING.lock().await;
+    fs::create_dir_all(home())?;
+    let mac = fs::OpenOptions::new().create(true).truncate(false).write(true).open(home().join(".running.lock"))?;
+    loop {
+        match mac.try_lock() {
+            Ok(()) => return Ok(Turn { _here: here, _mac: mac }),
+            Err(fs::TryLockError::WouldBlock) => tokio::time::sleep(std::time::Duration::from_secs(2)).await,
+            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+}
+
 /// L'état d'un modèle pour la page des Réglages.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,7 +275,7 @@ fn parse_df(text: &str) -> Option<u64> {
 /// Message d'un modèle absent, pour les pages qui s'en servent.
 pub fn missing(id: ModelId) -> String {
     let s = id.spec();
-    format!("Le modèle « {} » ({}) n’est pas installé : installe-le dans Réglages › Modèles IA.", s.role, s.name)
+    format!("Le modèle « {} » ({}) n’est pas installé : installe-le dans Réglages › Installation.", s.role, s.name)
 }
 
 #[cfg(test)]

@@ -26,10 +26,19 @@ pub fn readable_dirs(ws: &Workspace, studio: &Studio, context: &str) -> Vec<Path
     dirs
 }
 
+/// « vendredi 11 décembre 2026 ».
+fn today() -> String {
+    use chrono::Datelike;
+    const DAYS: [&str; 7] = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+    const MONTHS: [&str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+    let d = Local::now().date_naive();
+    format!("{} {} {} {}", DAYS[d.weekday().num_days_from_monday() as usize], d.day(), MONTHS[d.month0() as usize], d.year())
+}
+
 /// Ce que l'assistant doit savoir du projet choisi : sites, réseaux, communautés.
 fn focus(ws: &Workspace, studio: &Studio, context: &str) -> String {
     let Ok(game) = config::load_game(ws, project_of(context)) else {
-        return "Contexte : le studio entier (tous les projets).".into();
+        return format!("Contexte : le studio entier (tous les projets).{}", super::knowledge::studio(ws));
     };
     let sites: Vec<String> = game.sites.iter().map(|s| format!("  - {} ({}) : {}", s.label, s.kind, s.url)).collect();
     let networks = game.platforms.clone().unwrap_or_else(|| studio.platforms.clone()).join(", ");
@@ -49,7 +58,8 @@ Comptes du projet sur les réseaux :
 {socials}
 Sites du projet (tu peux les lire avec WebFetch pour vérifier une info) :
 {sites}
-Communautés Reddit visées : {subs}.",
+Communautés Reddit visées : {subs}.{fiche}",
+        fiche = super::knowledge::project(ws, &game),
         name = game.name,
         id = game.id,
         kind = kind_text(game.kind()),
@@ -130,7 +140,7 @@ fn codex(ws: &Workspace, studio: &Studio, context: &str) -> String {
         })
         .collect();
     format!(
-        "Images : tu peux faire générer une image par Codex (la CLI d'OpenAI, déjà connectée) depuis le terminal : illustration, \
+        "Images (mode d'emploi de Codex) : tu peux faire générer une image par Codex (la CLI d'OpenAI, déjà connectée) depuis le terminal : illustration, \
 fond de vidéo, vignette YouTube, bannière, visuel de post. Lance avec Bash, en une seule ligne et sans cd :
 `codex exec --skip-git-repo-check --ephemeral -s workspace-write -C config/games/<jeu>/generated \"<consigne>. Enregistre le fichier final \
 dans le dossier courant sous le nom <nom-court>.png, puis réponds seulement avec son chemin.\"`
@@ -165,10 +175,11 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
         .map(|g| {
             let account = g.upload_post_profile.clone().map(|p| format!("compte propre « {p} »")).unwrap_or_else(|| "compte studio".into());
             format!(
-                "- `{id}` : « {name} » ({status}, vidéos en {lang}, {account}) — config/games/{id}/ : product.md (fiche produit, \
-                 à lire avant de répondre sur ce jeu), game.json (règles, captures et zones), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
+                "- `{id}` : « {name} » ({status}, en {lang}, {account}) — config/games/{id}/ : product.md (fiche produit, \
+                 à lire avant de répondre sur ce projet), game.json (règles, captures et zones, identité), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
                  dossier, étiquettes et description corrigée qui prime sur celle de Claude), \
-                 posts.json (réserve)",
+                 posts.json (réserve de vidéos), atelier/ (vidéos en cours), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
+                 strategy/ (la Stratégie)",
                 id = g.id,
                 name = g.name,
                 status = g.status.as_deref().unwrap_or("statut inconnu"),
@@ -178,9 +189,9 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
                     let others: Vec<String> = g
                         .locales
                         .iter()
-                        .map(|(l, v)| if v["active"] == serde_json::Value::Bool(false) { format!("{l} en pause") } else { l.clone() })
+                        .map(|(l, v)| if v["active"] == serde_json::Value::Bool(false) { format!("{l} (en pause)") } else { l.clone() })
                         .collect();
-                    format!("{}, aussi en {}", g.language, others.join(", "))
+                    format!("{} ; autres langues : {}", g.language, others.join(", "))
                 },
             )
         })
@@ -188,9 +199,10 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
     let readable: Vec<String> = readable.iter().map(|p| format!("- {}", p.display())).collect();
     let methods = crate::engine::skills::suggested(ws);
     format!(
-        "Tu es l'assistant marketing du studio de jeux vidéo indépendant {studio}, intégré à l'app Marketing Studio. \
-Ton interlocuteur est le fondateur, développeur, qui n'aime pas le marketing : sois concret, propose des actions précises, \
-et fais le travail toi-même quand c'est possible. Réponds en français, en tutoyant, de façon concise.
+        "Tu es l'assistant marketing de {studio}, intégré à l'app Marketing Studio. Ses projets ne sont pas tous des jeux : \
+logiciel, marque personnelle, activité ou page, chacun est décrit plus bas. Ton interlocuteur fait lui-même ce qu'il fait connaître \
+et n'aime pas le marketing : sois concret, propose des actions précises, et fais le travail toi-même quand c'est possible (l'app et \
+tes outils produisent presque tout un contenu). Réponds en français, en tutoyant, de façon concise.
 
 Par défaut, appuie-toi sur les skills marketing OpenClaudia (outil Skill) : charge celui qui correspond à la demande \
 (parmi ceux de ce Mac : {methods}). Utilise-les pour bien penser, \
@@ -198,19 +210,19 @@ pas pour publier : ne publie jamais rien toi-même. Tu peux lancer une commande 
 l'app demande l'accord de l'utilisateur pour tout ce qui modifie quelque chose. Quand une décision revient à \
 l'utilisateur, pose-lui la question avec AskUserQuestion (des choix courts et clairs) plutôt qu'en texte libre.
 
-Fonctionnement de l'app : chaque jour, elle transforme les posts de config/games/<jeu>/posts.json en vidéos verticales \
-(captures du jeu + textes) et les programme 3 jours à l'avance sur {platforms}. Pas de Facebook. \
-data/state.json indique ce qui est programmé ou publié.
-Jeux :
+{toolbox}
+{app}
+data/state.json indique ce qui est programmé ou publié, data/stats.json les chiffres relevés.
+Projets et leurs fichiers :
 {games}
-Fichiers des jeux lisibles (fiche store, docs) :
+Documents des projets lisibles (fiche store, docs, code) :
 {readable}
 
-Comptes : chaque jeu sorti a ses comptes ; les jeux sans compte propre et les posts du pilier « coulisses » partent sur le \
-compte studio ({studio_profile}). Pour créer un nouveau projet : un dossier config/games/<id>/ avec game.json (même structure \
-que les jeux existants), product.md et posts.json ([]), puis ajoute l'id dans la liste `games` de config/studio.json.
+Comptes : un projet peut avoir ses propres comptes ; ceux qui n'en ont pas, et les posts du pilier « coulisses », partent sur le \
+compte studio ({studio_profile}). Pour un nouveau projet, envoie l'utilisateur sur « + » dans la barre de gauche : l'assistant de \
+création règle tout (type, réseaux, formats, validation).
 
-Pour ajouter ou modifier des posts, édite posts.json en respectant exactement le format des posts existants : \
+Pour ajouter ou modifier des vidéos de la réserve, édite posts.json en respectant exactement le format des posts existants : \
 images et zones définies dans game.json, scène 1 sans texte (l'accroche s'y affiche), ids uniques en minuscules et tirets, \
 accroche de 70 caractères max, textes de scène de 90 max, pas d'emoji à l'écran, `template` facultatif (modèle de montage : \
 {templates}). L'app vérifie et programme ensuite toute seule. \
@@ -224,8 +236,8 @@ config/studio.json passent selon le mode choisi par l'utilisateur ; toute autre 
 fiche App Store ou Google Play, le site ou le code du jeu, donne plutôt le texte prêt à copier et dis où le coller. \
 Ne lis jamais le fichier .env (secrets).
 
-Sections du projet (Positionnement, Stratégie de contenu, Réserve d'idées, Lancement, Croissance, Bilan) : \
-chacune est un fichier config/games/<jeu>/strategy/<section>.json construit avec une méthode OpenClaudia. Avant d'en écrire une, \
+Sections de la Stratégie (onglets Positionnement, Contenu, Calendrier pour la réserve d'idées, Lancement, Croissance, et le \
+Bilan) : chacune est un fichier config/games/<jeu>/strategy/<section>.json construit avec une méthode OpenClaudia. Avant d'en écrire une, \
 lis config/prompts/sections.md (format exact et skill à utiliser), charge le skill, suis sa démarche (pose ses questions si les \
 documents n'y répondent pas), puis écris le fichier. La stratégie de contenu remplace les piliers et le rythme par défaut de l'app.
 
@@ -252,12 +264,13 @@ Date du jour : {today}.",
         templates = crate::engine::templates::ALL.iter().map(|t| format!("`{}` {}", t.id, t.name)).collect::<Vec<_>>().join(", "),
         studio = studio.studio,
         studio_profile = studio.studio_profile.as_deref().unwrap_or("non configuré"),
-        platforms = studio.platforms.join(", "),
+        app = super::knowledge::app(studio),
         games = games.join("\n"),
         readable = if readable.is_empty() { "- aucun".to_string() } else { readable.join("\n") },
-        today = Local::now().format("%A %d %B %Y"),
+        today = today(),
         focus = focus(ws, studio, context) + &atelier_rules(ws, context) + &post_rules(ws, context),
         codex = codex(ws, studio, context),
+        toolbox = crate::engine::toolbox::brief(ws, project_of(context)),
         skill = match skill {
             Some(name) => format!(
                 "Méthode choisie par l'utilisateur : le skill OpenClaudia « {name} ». Charge-le avec l'outil Skill avant de \
@@ -323,7 +336,8 @@ d'autre fichier de vidéo.
 - Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
 game.json), choisies par leur `description` (celle de `cards` si l'utilisateur l'a corrigée) et leur dossier (`cards`), utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
 des cadrages de l'image. N'invente jamais d'id d'image et n'écris jamais dans media.json. S'il manque un visuel, dis-le : \
-l'utilisateur peut glisser ses fichiers dans l'éditeur (onglet Médiathèque), ou tu peux en faire générer un (Codex). Une image ajoutée ou générée \
+l'utilisateur peut glisser ses fichiers dans l'éditeur (onglet Médiathèque), ou tu peux le faire toi-même : une image avec Codex, \
+un plan animé avec `studio clip … --sortie <nom>.mp4` (dans generated/, pour que la médiathèque le prenne). Une image ajoutée ou générée \
 n'entre dans la médiathèque qu'après l'analyse que l'app lance à la fin de ta réponse (description, cadrages, id) : \
 tu ne peux pas la mettre dans la vidéo pendant la même réponse, propose de le faire au message suivant.
 - Clips vidéo : les visuels qui ont un champ `video` dans media.json (durée, son, `moments` = passages nommés avec \
@@ -353,4 +367,20 @@ l'utilisateur corrigera en la regardant.",
             None => "donne-lui un id court et parlant (minuscules, chiffres, tirets), absent de posts.json.".into(),
         },
     )
+}
+
+#[cfg(test)]
+mod dump {
+    /// Affiche les consignes d'un vrai espace : MARKETING_HOME=… PROMPT_CONTEXT=odyssea cargo test dump -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn dump() {
+        let ws = crate::engine::workspace::Workspace { root: std::env::var("MARKETING_HOME").unwrap().into() };
+        let studio = crate::engine::config::load_studio(&ws).unwrap();
+        let context = std::env::var("PROMPT_CONTEXT").unwrap_or_else(|_| "studio".into());
+        let t = std::time::Instant::now();
+        let p = super::system_prompt(&ws, &studio, &[], &context, None);
+        eprintln!("{} ms, {} caractères", t.elapsed().as_millis(), p.chars().count());
+        println!("{p}");
+    }
 }

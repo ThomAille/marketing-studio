@@ -5,6 +5,7 @@ import { DIRECT, networkCard, networkState, networkUses, savedMessage, type Dire
 import { dateShort, esc } from './format';
 import { modelsView } from './models';
 import { loadInstall, setupView } from './setup';
+import { updateView } from './update';
 import type { SettingsSection } from './state';
 
 type Ctx = { health: Health | null; projects: Project[]; section: SettingsSection };
@@ -25,7 +26,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: stri
   {
     id: 'models',
     label: 'Installation',
-    lead: 'Ce dont l’app a besoin sur ce Mac : les outils, le moteur vidéo, et les modèles d’IA qui tournent ici sans abonnement (voix off, musique, clips animés), chacun installé à la demande.',
+    lead: 'La version de l’app, et ce dont elle a besoin sur ce Mac : les outils, le moteur vidéo, et les modèles d’IA qui tournent ici sans abonnement (voix off, musique, clips animés), chacun installé à la demande.',
   },
 ];
 
@@ -215,7 +216,7 @@ function view() {
     meta.id === 'claude' ? claudeView()
     : meta.id === 'comments' ? commentsView(projects)
     : meta.id === 'auto' ? autoView(health, f)
-    : meta.id === 'models' ? `<h2 class="su-title">Les outils</h2>${setupView()}<h2 class="su-title">Les modèles d’IA</h2>${modelsView()}`
+    : meta.id === 'models' ? `<h2 class="su-title">Version de l’app</h2>${updateView()}<h2 class="su-title">Les outils</h2>${setupView()}<h2 class="su-title">Les modèles d’IA</h2>${modelsView()}`
     : networksView(health, projects, f);
   return `
   <div class="page settings">

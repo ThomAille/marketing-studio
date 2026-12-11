@@ -32,6 +32,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          # L'historique et les tags : les nouveautés de la release vont du tag précédent à celui-ci.
+          fetch-depth: 0
 
       - name: Version du tag = version de l'app
         if: startsWith(github.ref, 'refs/tags/v')
@@ -120,7 +123,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cat > notes.md <<'EOF'
+          # « Nouveautés » : les titres des commits depuis le tag précédent. L'app les montre quand
+          # elle annonce la nouvelle version (src-tauri/src/engine/update.rs).
+          prev=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          changes=""
+          if [ -n "$prev" ]; then
+            changes=$(git log --no-merges --format='- %s' "$prev..${GITHUB_REF_NAME}" | grep -vE '^- Version [0-9]' | head -n 20 || true)
+          fi
+          : > notes.md
+          if [ -n "$changes" ]; then
+            printf '## Nouveautés\n%s\n\n' "$changes" > notes.md
+          fi
+          cat >> notes.md <<'EOF'
           Marketing Studio en .dmg (Apple Silicon et Intel), pour un Mac sans le dépôt.
 
           **Installer**
