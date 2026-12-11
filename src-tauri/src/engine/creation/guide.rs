@@ -34,7 +34,12 @@ content-calendar et social-content, et propose à l'utilisateur de la construire
         focus += " Dans la fiche, ajoute `\"cible\"` : l'id de la cible. Sur plusieurs contenus, alterne les cibles pour n'en oublier aucune.";
     }
     let products = strategy::products::rule(ws, project);
-    if !products.is_empty() {
+    let offers = strategy::load(ws, project).positioning.is_some_and(|p| !p.offers.is_empty());
+    if offers {
+        focus += &products;
+        focus += " Dans la fiche, ajoute `\"offre\"` : l'id de l'offre, et `\"produit\"` : l'id du produit s'il en est un (rien pour la marque). \
+Sur plusieurs contenus, répartis-les entre les offres, avec plus de place à celle qui se vend en ce moment ; demande laquelle si rien ne le dit.";
+    } else if !products.is_empty() {
         focus += &products;
         focus += " Dans la fiche, ajoute `\"produit\"` : l'id du produit (rien pour la marque). Sur plusieurs contenus, répartis-les entre les \
 produits, avec plus de place à celui qui sort ou se vend en ce moment ; demande lequel si rien ne le dit.";

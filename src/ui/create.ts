@@ -10,7 +10,7 @@ import { KIND_OF, bestNetwork, createEmptyChat, createSide, createWork, ficheVie
 import { audienceName } from './audiences';
 import { makesVideos } from './kinds';
 import { netName } from './posts';
-import { productName } from './products';
+import { offerLabel } from './products';
 import { app, currentProject, loadStrategy, toast } from './state';
 
 /**
@@ -135,7 +135,7 @@ function fromIdea(p: Project, id: string) {
     title: idea.title,
     idea: idea.id,
     say: () =>
-      `Monte ${k.a} de l’idée « ${idea.title} » (réserve d’idées${pillar ? `, pilier ${pillar}` : ''}${idea.product ? `, produit « ${productName(s, idea.product)} »` : ''}${idea.audience ? `, cible ${audienceName(s, idea.audience)}` : ''}${idea.platform ? `, pour ${netName(idea.platform)}` : ''}) : propose l’angle en une phrase, puis écris directement une première version.`,
+      `Monte ${k.a} de l’idée « ${idea.title} » (réserve d’idées${pillar ? `, pilier ${pillar}` : ''}${idea.offer || idea.product ? `, ${idea.product ? 'produit' : 'offre'} « ${offerLabel(s, idea.offer, idea.product)} »` : ''}${idea.audience ? `, cible ${audienceName(s, idea.audience)}` : ''}${idea.platform ? `, pour ${netName(idea.platform)}` : ''}) : propose l’angle en une phrase, puis écris directement une première version.`,
   });
 }
 

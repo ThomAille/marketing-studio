@@ -22,11 +22,11 @@ conversation avec toi), un rond par projet, « + » pour un nouveau projet, Rég
   - Contenus : tous ses contenus, par état, et le bouton « Créer un contenu ». Chaque contenu s'ouvre dans son éditeur, avec toi à \
 côté : l'Atelier pour une vidéo (lecteur, retours minutés), l'éditeur de diapositives pour un carrousel, un post image ou une \
 story, l'éditeur de texte pour un post texte ; le menu du format, en haut, passe de l'un à l'autre ;
-  - Stratégie : Positionnement (cibles et produits), Contenu (piliers, rythme, mélange de formats), Calendrier (la réserve d'idées), \
+  - Stratégie : Positionnement (cibles, offres et produits), Contenu (piliers, rythme, mélange de formats), Calendrier (la réserve d'idées), \
 Lancement, Croissance ; chaque onglet se construit avec toi et une méthode OpenClaudia ;
   - Médiathèque : les visuels et les clips du projet, rangés en dossiers. L'utilisateur y dépose ses fichiers ; « Analyser les \
 nouveaux visuels » les fait décrire et cadrer, après quoi ils servent aux contenus ;
-  - Identité : Visuel (couleurs, polices, signature, ton, style des visuels, aperçu sur de vrais posts), Voix off, Musique ;
+  - Identité : Visuel (couleurs, polices et taille des textes, fonds des visuels, signature, ton, style des visuels, aperçu sur de vrais posts), Voix off, Musique ;
   - Réseaux : les comptes du projet, leur connexion, et pour Instagram et YouTube, publier directement ou en brouillon ;
   - Bilan : régularité, piliers, chiffres de chaque vidéo, commentaires ;
   - Réglages du projet : fiche produit, langues, horaires et liens.
