@@ -8,6 +8,7 @@ import { nextPublication } from './week';
 import { hasRelease, makesVideos, needsSchedule, statusLabel } from './kinds';
 import { postStep } from './lexicon';
 import { installPill } from './setup';
+import { updatePill } from './update';
 import { ALL, NONE, folderName, openFolder } from './library';
 import { librarySubnav } from './libraryView';
 import { toConnect } from './networksPage';
@@ -212,7 +213,7 @@ function topbar() {
     : r.view === 'assistant' ? ['', 'Claude']
     : r.view === 'settings' ? ['Réglages', SETTINGS_MENU.find((m) => m.id === (r.section ?? 'networks'))?.label ?? '']
     : ['', ''];
-  return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div><span id="inst-slot">${installPill()}</span>${autoPill()}`;
+  return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div><span id="upd-slot">${updatePill()}</span><span id="inst-slot">${installPill()}</span>${autoPill()}`;
 }
 
 let shellRoute = '';
@@ -224,9 +225,11 @@ export function renderShell() {
   // Le détail de l'installation reste ouvert quand la barre se redessine, pas quand on change de page.
   const here = JSON.stringify(route);
   const instOpen = !!document.querySelector('#inst-slot details[open]') && here === shellRoute;
+  const updOpen = !!document.querySelector('#upd-slot details[open]') && here === shellRoute;
   shellRoute = here;
   $('#topbar').innerHTML = topbar();
   if (instOpen) document.querySelector('#inst-slot details')?.setAttribute('open', '');
+  if (updOpen) document.querySelector('#upd-slot details')?.setAttribute('open', '');
   const r = app.route;
   const p = currentProject();
   $('#sidebar').innerHTML =

@@ -50,6 +50,7 @@ pub mod toolbox;
 pub mod translate;
 pub mod tunnel;
 pub mod unlinked;
+pub mod update;
 pub mod uploadpost;
 pub mod validate;
 pub mod views;

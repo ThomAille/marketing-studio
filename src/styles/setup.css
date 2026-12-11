@@ -41,3 +41,16 @@
 .ip-note { font-size: 11.5px; color: var(--fg-subtle) !important; }
 .ip-bar { display: block; height: 4px; border-radius: 999px; background: var(--bg-sunken); overflow: hidden; }
 .ip-bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.8s ease; }
+
+/* Nouvelle version : pastille aux couleurs de l'accent, et son détail */
+.inst-menu > summary > .inst-pill.new { border-color: color-mix(in oklch, var(--accent) 45%, transparent); background: var(--accent-soft); color: var(--accent-strong); }
+.inst-pill.new b { color: var(--accent-strong); }
+.inst-pill.new .inst-dot { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 25%, transparent); }
+.inst-menu .upd-pop { width: 420px; display: flex; flex-direction: column; gap: 8px; white-space: normal; }
+.upd-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--fg); }
+.upd-title b { font-weight: 600; }
+.upd-text { margin: 0; font-size: 12.5px; color: var(--fg-muted); line-height: 1.45; }
+.upd-changes, .upd-steps { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg-muted); line-height: 1.45; display: flex; flex-direction: column; gap: 3px; }
+.upd-pop .ed-pop-label { margin: 4px 0 0; }
+.upd-acts { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+.upd-card .su-text > p + p, .upd-card .upd-changes, .upd-card .upd-steps { margin-top: 6px; }

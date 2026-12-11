@@ -51,6 +51,7 @@ import { initSettings, loadSettings, renderSettings } from './ui/settings';
 import { loadTemplates } from './ui/templates';
 import { initModels } from './ui/models';
 import { initSetup, loadInstall } from './ui/setup';
+import { initUpdate, loadUpdate } from './ui/update';
 import { initNewProject, openNewProject } from './ui/newProject';
 import { initMusic, musicRouteChanged } from './ui/music';
 import { initVoice, voiceRouteChanged } from './ui/voice';
@@ -347,6 +348,7 @@ initVoice();
 initMusic();
 initModels();
 initSetup();
+initUpdate();
 initNewProject(() => refresh(true));
 void loadTemplates().then(rerender);
 void initChat(
@@ -361,6 +363,7 @@ void initChat(
 // L'app s'utilise tout de suite : l'installation se suit dans la barre du haut. Sans projet, la fenêtre
 // « Ton premier projet ».
 void loadInstall();
+void loadUpdate();
 void refresh(true).then(() => {
   onRoute();
   if (!app.projects.length) void openNewProject();

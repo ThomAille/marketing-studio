@@ -8,6 +8,7 @@ mod media_commands;
 mod model_commands;
 pub mod engine;
 mod post_commands;
+mod update_commands;
 mod voice_commands;
 
 use tauri::Manager;
@@ -121,6 +122,8 @@ pub fn run() {
             voice_commands::voice_keep,
             voice_commands::voice_remove,
             voice_commands::atelier_voice,
+            update_commands::update_status,
+            update_commands::update_dismiss,
             model_commands::setup_status,
             model_commands::setup_install_engine,
             model_commands::models_status,
