@@ -343,9 +343,14 @@ export type CommentSettings = {
 export type Persona = { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
 /** Une cible du projet ; `message` et `proof` : ce qu'on lui dit, à elle. */
 export type Audience = { id: string; name: string; who: string; situation: string; traits: string; message: string; proof: string; persona: Persona };
-/** Un produit du projet (un livre, une gamme) : ce qu'on en dit, à lui. `folder` : son dossier de la médiathèque. */
+/** Une offre du projet (un service aux écoles, une précommande) : sa cible, ce qu'on en dit, son prix, ce qu'on demande de faire. */
+export type Offer = {
+  id: string; name: string; what: string; audiences: string[];
+  message: string; proof: string; tone: string; price: string; action: string; doNotSay: string[]; link: string | null;
+};
+/** Un produit du projet (un livre, une gamme) : ce qu'on en dit, à lui. `offer` : son offre ; `folder` : son dossier de la médiathèque. */
 export type Product = {
-  id: string; name: string; folder: string | null; what: string; audiences: string[];
+  id: string; name: string; offer?: string; folder: string | null; what: string; audiences: string[];
   message: string; proof: string; tone: string; doNotSay: string[]; link: string | null;
 };
 export type Positioning = {
@@ -354,6 +359,8 @@ export type Positioning = {
   uniqueAttributes: { attribute: string; value: string }[];
   /** De une à quatre cibles, la principale d'abord. */
   audiences: Audience[];
+  /** Absent : le projet n'a qu'une offre. */
+  offers?: Offer[];
   /** Absent : le projet n'a qu'un produit. */
   products?: Product[];
   category: string;
@@ -361,7 +368,7 @@ export type Positioning = {
   valueProps: { benefit: string; proof: string }[];
   doNotSay: string[];
   /** Ce qui change dans une autre langue du projet. */
-  locales?: Record<string, Partial<Omit<Positioning, 'locales' | 'audiences' | 'products'>> & { audiences?: (Partial<Audience> & { id: string })[]; products?: (Partial<Product> & { id: string })[] }>;
+  locales?: Record<string, Partial<Omit<Positioning, 'locales' | 'audiences' | 'offers' | 'products'>> & { audiences?: (Partial<Audience> & { id: string })[]; offers?: (Partial<Offer> & { id: string })[]; products?: (Partial<Product> & { id: string })[] }>;
 };
 export type Pillar = { id: string; name: string; share: number; description: string; promotional: boolean; audiences?: string[]; formats?: string[] };
 export type ContentStrategy = {
@@ -379,7 +386,7 @@ export type ContentStrategy = {
 };
 export type Ideas = {
   skill?: string; updatedAt?: string;
-  ideas: { id: string; pillar: string; audience?: string; product?: string; title: string; format: string; platform: string; status: string }[];
+  ideas: { id: string; pillar: string; audience?: string; offer?: string; product?: string; title: string; format: string; platform: string; status: string }[];
   repurpose: string[];
 };
 export type Launch = {

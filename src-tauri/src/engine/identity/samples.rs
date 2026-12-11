@@ -42,6 +42,8 @@ pub struct Samples {
     /// La légende du dernier post image ou carrousel, sous sa vignette.
     pub caption: Option<String>,
     pub text: Option<TextSample>,
+    /// Les fonds du projet, dessinés avec les réglages en cours.
+    pub backdrops: Vec<carousel::Swatch>,
     /// Polices et images que la page doit pouvoir lire.
     #[serde(skip)]
     pub files: Vec<PathBuf>,
@@ -74,6 +76,10 @@ fn slide_look(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, chann
     let on = |p: &str| charter.logo_on.iter().any(|x| x == p);
     l.logo = logo.clone().filter(|_| on("fin"));
     l.corner = logo.filter(|_| on("coin"));
+    l.title_scale = render::scale(Some(charter.title_scale));
+    l.text_scale = render::scale(Some(charter.text_scale));
+    l.backdrops = charter.backgrounds.clone();
+    l.default_backdrop = charter.background.clone().filter(|id| l.backdrops.iter().any(|b| &b.id == id));
     l.handle = match charter.handle.trim() {
         "" => render::handle(game, channel),
         h => h.to_string(),
@@ -98,6 +104,7 @@ impl Painter<'_> {
         let ctx = render::Ctx { look: &l, urls: render::Urls::Asset(self.base), image: &image, app: false, story: kind == "story" };
         let html = render::slide(&ctx, design, i);
         let (width, height) = model::size(&design.ratio);
+        self.files.extend(carousel::backdrop::files(&l, design, &image));
         self.files.extend([l.title_font, l.text_font, l.logo, l.corner].into_iter().flatten());
         self.files.extend(design.slides.get(i).and_then(|s| s.image.as_deref()).and_then(image));
         self.tiles.push(Tile { kind, label: label.to_string(), html, width, height });
@@ -184,7 +191,12 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
         .map(|d| TextSample { network: crate::engine::publish::label(&d.channel).to_string(), body: cut(&d.body, TEXT_MAX) });
 
     let l = slide_look(ws, game, look, charter, &channel);
-    Samples { css: render::css(&l, &render::Urls::Asset(base)), tiles: p.tiles, caption, text, files: p.files }
+    let urls = render::Urls::Asset(base);
+    let image = |r: &str| render::image_file(ws, game, r);
+    let backdrops = carousel::swatches(&l, &urls, &image);
+    let mut files = p.files;
+    files.extend(carousel::backdrop::files(&l, &Design::default(), &image));
+    Samples { css: render::css(&l, &urls), tiles: p.tiles, caption, text, backdrops, files }
 }
 
 #[cfg(test)]

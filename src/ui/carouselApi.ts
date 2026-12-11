@@ -8,7 +8,12 @@ export type BlockEdit = { x?: number; y?: number; w?: number; h?: number; size?:
 export type Sticker = { kind: string; text?: string; options?: string[]; answer?: number; url?: string; emoji?: string; date?: string };
 export type SlideDesign = {
   layout: string;
+  /** clair, sombre, vive, accent, image, #rrggbb, `fond:<id>` (un fond du projet) ou `photo:<visuel>`. */
   background?: string;
+  /** Effet sur un fond de couleur (dégradé, grain…). */
+  effect?: string;
+  /** Voile sur un fond d'image : de -0.85 (clair) à 0.85 (sombre) ; absent : automatique. */
+  veil?: number;
   kicker?: string;
   title?: string;
   text?: string;
@@ -55,6 +60,11 @@ export type CarouselDetail = {
   /** [nom, couleur] : fonds et couleurs de texte de l'identité visuelle. */
   backgrounds: [string, string][];
   colors: [string, string][];
+  /** Les fonds du projet (page Identité), avec leur vignette, et celui des diapositives qui n'en choisissent pas. */
+  backdrops: { id: string; name: string; image: boolean; html: string }[];
+  defaultBackdrop: string | null;
+  /** [id, nom] des effets d'un fond de couleur. */
+  effects: [string, string][];
   networks: string[];
   versions: Version[];
   context: string;

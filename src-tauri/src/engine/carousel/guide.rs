@@ -10,6 +10,44 @@ fn layouts() -> String {
     LAYOUTS.iter().map(|l| format!("    - `{}` ({}) : {}", l.id, l.role, l.hint)).collect::<Vec<_>>().join("\n")
 }
 
+/// Les fonds que la maquette peut prendre, avec ceux du projet (page Identité).
+fn backgrounds(ws: &Workspace, project: &str) -> String {
+    let game = super::super::config::load_game(ws, project).ok();
+    let own = game.as_ref().map(|g| g.brand.backgrounds.clone()).unwrap_or_default();
+    let default = game.as_ref().and_then(|g| g.brand.background.clone()).filter(|id| own.iter().any(|b| &b.id == id));
+    let effects = super::backdrop::EFFECTS.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ");
+    let mut out = format!(
+        "`background`, facultatif : clair, sombre, vive, accent (les couleurs de l'identité visuelle du projet), #rrggbb, image (l'image de la \
+diapositive en plein cadre), `photo:<visuel>` (une photo de la médiathèque en fond, l'image de la diapositive restant libre pour un autre \
+visuel){}. `effect`, sur un fond de couleur : {effects}. `veil`, sur un fond d'image : de -0.85 (voile clair, texte sombre) à 0.85 (voile \
+sombre, texte clair) ; sans `veil`, l'app pose le plus léger qui rend le texte lisible : n'en écris que sur demande.",
+        if own.is_empty() { "" } else { ", ou un fond du projet, `fond:<id>`" }
+    );
+    if !own.is_empty() {
+        let list = own
+            .iter()
+            .map(|b| {
+                let what = match (&b.image, &b.effect) {
+                    (Some(_), _) => "image".to_string(),
+                    (None, Some(e)) => format!("{} avec effet {e}", b.color),
+                    (None, None) => b.color.clone(),
+                };
+                format!("`fond:{}` « {} » ({what})", b.id, b.name)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        out += &format!(" Les fonds du projet : {list}.");
+    }
+    out += &match default {
+        Some(id) => format!(
+            " Sans `background`, une diapositive prend le fond par défaut du projet, `fond:{id}` : c'est la charte, n'en change que pour varier le \
+rythme ou sur demande."
+        ),
+        None => " Chaque mise en page a le sien : ne l'écris que pour varier le rythme.".into(),
+    };
+    out
+}
+
 /// La légende, réseau par réseau (social-content).
 fn caption_rule(channel: &str) -> &'static str {
     match channel {
@@ -121,8 +159,7 @@ garde le reste de l'en-tête tel quel et n'y écris pas d'heure.
 {layouts}
   - `kicker` : surtitre court, facultatif. `title` : le titre. `text` : le texte (`**mot**` le met en couleur ; dans `liste`, une ligne par point). \
 `number` : le chiffre de `chiffre`. Un champ vide s'omet.
-  - `background`, facultatif : clair, sombre, vive, accent (les couleurs de l'identité visuelle du projet), image (l'image de la diapositive en \
-plein cadre) ou #rrggbb. Chaque mise en page a le sien : ne l'écris que pour varier le rythme.
+  - {backgrounds}
   - `image` : un visuel de la médiathèque (une clé `images` de config/games/{project}/media.json ou de game.json, choisie par sa `description`, \
 utilisable, pas un clip vidéo), ou un fichier `@generated/<nom>.png` ou `@medias/<nom>`. N'invente jamais de clé. Pour une image qui n'existe pas encore, \
 n'écris pas `image` mais `imagePrompt` : ce qu'elle doit montrer ; l'utilisateur la fait dessiner par Codex depuis l'Atelier. Pas d'image sur \
@@ -130,7 +167,8 @@ chaque diapositive : seulement là où elle aide.
   - `fit` (\"cover\" par défaut, \"contain\" pour l'image entière) et `focus` ([x, y] en %, le point gardé au cadrage) : seulement sur demande.
   - `edits` : les blocs que l'utilisateur a déplacés ou retouchés à la souris, par exemple {{\"title\": {{\"x\": 8, \"y\": 30, \"w\": 84, \"size\": 96, \
 \"align\": \"center\", \"color\": \"vive\"}}}} (position et largeur en % de la diapositive, taille en pixels sur 1080 de large, couleurs : encre, \
-papier, vive, accent, blanc). Garde-les tels quels. N'en écris que si l'utilisateur demande de déplacer, agrandir, aligner ou colorer un bloc ; \
+papier, vive, accent, blanc). La taille des textes de toutes les diapositives se règle dans l'identité du projet : `size` ne sert qu'à \
+un bloc précis. Garde-les tels quels. N'en écris que si l'utilisateur demande de déplacer, agrandir, aligner ou colorer un bloc ; \
 pour remettre un bloc dans sa mise en page, retire son entrée.
 {plan}
 {caption}
@@ -142,5 +180,6 @@ puis réponds par une ligne par retour (ce que tu as changé), sans répéter to
 - Demande vague : propose l'angle en une phrase et écris directement une première version complète ; l'utilisateur corrigera en la regardant.",
         plan = plan(&kind),
         layouts = layouts(),
+        backgrounds = backgrounds(ws, project),
     )
 }

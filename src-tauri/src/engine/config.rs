@@ -171,6 +171,16 @@ pub struct Brand {
     pub logo_on: Option<Vec<String>>,
     #[serde(default)]
     pub style: Option<VisualStyle>,
+    /// Taille des titres et des textes des visuels, en proportion (1 : celle des mises en page).
+    #[serde(default)]
+    pub title_scale: Option<f32>,
+    #[serde(default)]
+    pub text_scale: Option<f32>,
+    /// Les fonds des visuels (photos, fonds composés, couleurs avec effet), et celui des diapositives par défaut.
+    #[serde(default)]
+    pub backgrounds: Vec<crate::engine::carousel::backdrop::Backdrop>,
+    #[serde(default)]
+    pub background: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

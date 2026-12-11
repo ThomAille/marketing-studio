@@ -1,6 +1,7 @@
 /* Diapositive de carrousel : la même feuille sert à l'Atelier (aperçu et retouche) et aux exports
    (PDF, PNG). Tailles en pixels pour une diapositive de 1080 de large. Couleurs posées par
-   diapositive : --bg (fond), --fg (texte), --hi (mise en avant). */
+   diapositive : --bg (fond), --fg (texte), --hi (mise en avant), --sh (ombre du texte sur une image).
+   --k-title et --k-text : la taille des titres et des textes choisie dans l'identité du projet (1 : telle quelle). */
 .cs {
   --fg2: color-mix(in srgb, var(--fg) 80%, var(--bg));
   position: relative; box-sizing: border-box; width: 1080px; height: var(--h, 1350px); overflow: hidden;
@@ -14,41 +15,47 @@
 .cs .b { margin: 0; position: relative; z-index: 2; overflow-wrap: break-word; }
 .cs .b.placed { position: absolute; }
 .cs mark { background: none; color: var(--hi); }
-.cs .b-kicker { font-size: 30px; line-height: 1.25; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hi); }
-.cs .b-title { font-family: var(--f-title); font-size: 84px; line-height: 1.06; font-weight: 700; letter-spacing: -0.01em; }
-.cs .b-text { font-size: 42px; line-height: 1.42; color: var(--fg2); }
-.cs .b-number { font-family: var(--f-title); font-size: 300px; line-height: 0.92; font-weight: 700; letter-spacing: -0.03em; color: var(--hi); }
+.cs .b-kicker { font-size: calc(30px * var(--k-text, 1)); line-height: 1.25; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--hi); }
+.cs .b-title { font-family: var(--f-title); font-size: calc(84px * var(--k-title, 1)); line-height: 1.06; font-weight: 700; letter-spacing: -0.01em; }
+.cs .b-text { font-size: calc(42px * var(--k-text, 1)); line-height: 1.42; color: var(--fg2); }
+.cs .b-number { font-family: var(--f-title); font-size: calc(300px * var(--k-title, 1)); line-height: 0.92; font-weight: 700; letter-spacing: -0.03em; color: var(--hi); }
 .cs .b-image { flex: 0 0 auto; height: 46%; border-radius: 28px; overflow: hidden; background: color-mix(in srgb, var(--fg) 8%, transparent); }
 .cs .b-image img { display: block; width: 100%; height: 100%; object-fit: var(--fit, cover); object-position: var(--focus, 50% 50%); }
 .cs .b-image.wanted { display: flex; align-items: center; justify-content: center; padding: 48px; border: 5px dashed color-mix(in srgb, var(--fg) 28%, transparent); background: none; font-size: 30px; line-height: 1.4; text-align: center; color: var(--fg2); }
 .cs .bgimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--focus, 50% 50%); z-index: 0; }
 .cs .veil { position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 22%, rgba(0, 0, 0, 0.6) 52%, rgba(0, 0, 0, 0.9) 100%); }
 .cs .veil.even { background: rgba(0, 0, 0, 0.55); }
+/* Fonds composés : une couleur et son effet (dégradé, halo, grain, papier, formes, points, lignes) */
+.cs .bk { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.cs .bk.tex { background-size: 360px 360px; mix-blend-mode: overlay; }
+.cs .bk.vignette { box-shadow: inset 0 0 240px rgba(60, 40, 10, 0.2); }
+.cs .blob { position: absolute; z-index: 0; aspect-ratio: 1; border-radius: 50%; filter: blur(70px); opacity: 0.7; pointer-events: none; }
+.cs .thumb-aa { position: absolute; left: 96px; bottom: 120px; font-size: 300px; line-height: 1; }
 .cs .foot { position: absolute; left: 96px; right: 96px; bottom: 70px; z-index: 3; display: flex; justify-content: space-between; align-items: center; gap: 24px; font-size: 28px; font-weight: 600; color: var(--fg2); }
 .cs .foot .swipe { color: var(--hi); }
 .cs .corner { position: absolute; top: 52px; right: 52px; z-index: 3; height: 104px; width: auto; max-width: 260px; object-fit: contain; border-radius: 18px; }
-.cs.full .b, .cs.full .foot { text-shadow: 0 2px 22px rgba(0, 0, 0, 0.55); }
+.cs.full .b, .cs.full .foot { text-shadow: 0 2px 22px var(--sh, rgba(0, 0, 0, 0.55)); }
 
 /* Mises en page */
 .cs.l-couverture { justify-content: flex-end; }
-.cs.l-couverture .b-title { font-size: 112px; line-height: 1.02; }
+.cs.l-couverture .b-title { font-size: calc(112px * var(--k-title, 1)); line-height: 1.02; }
 .cs.l-image-haut { justify-content: flex-start; gap: 30px; }
 .cs.l-image-haut .b-image:not(.placed) { flex: 1 1 0; min-height: 30%; height: auto; }
-.cs.l-image-haut .b-title { font-size: 64px; }
-.cs.l-image-haut .b-text { font-size: 38px; }
+.cs.l-image-haut .b-title { font-size: calc(64px * var(--k-title, 1)); }
+.cs.l-image-haut .b-text { font-size: calc(38px * var(--k-text, 1)); }
 .cs.l-plein-cadre { justify-content: flex-end; }
 .cs.l-chiffre { gap: 28px; }
-.cs.l-chiffre .b-title { font-size: 60px; }
-.cs.l-citation .b-title { font-size: 70px; line-height: 1.16; }
+.cs.l-chiffre .b-title { font-size: calc(60px * var(--k-title, 1)); }
+.cs.l-citation .b-title { font-size: calc(70px * var(--k-title, 1)); line-height: 1.16; }
 .cs.l-citation .b-title::before { content: "\201C"; display: block; height: 110px; font-size: 240px; line-height: 0.75; color: var(--hi); }
-.cs.l-citation .b-text { font-size: 32px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-.cs.l-liste .b-title { font-size: 72px; }
+.cs.l-citation .b-text { font-size: calc(32px * var(--k-text, 1)); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.cs.l-liste .b-title { font-size: calc(72px * var(--k-title, 1)); }
 .cs .b-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 24px; counter-reset: n; }
-.cs .b-list li { counter-increment: n; display: flex; gap: 28px; align-items: flex-start; font-size: 42px; line-height: 1.3; }
+.cs .b-list li { counter-increment: n; display: flex; gap: 28px; align-items: flex-start; font-size: calc(42px * var(--k-text, 1)); line-height: 1.3; }
 .cs .b-list li::before { content: counter(n); flex: none; display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; margin-top: -2px; border-radius: 50%; background: var(--hi); color: var(--bg); font-size: 32px; font-weight: 700; }
 .cs.l-photo .foot { display: none; }
 .cs.l-fin { align-items: center; text-align: center; }
-.cs.l-fin .b-title { font-size: 92px; }
+.cs.l-fin .b-title { font-size: calc(92px * var(--k-title, 1)); }
 .cs.l-fin .b-image { width: 260px; height: 260px; border-radius: 60px; background: none; }
 .cs.l-fin .b-image img { object-fit: contain; }
 

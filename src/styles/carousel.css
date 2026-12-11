@@ -122,3 +122,16 @@
 .cs-draw textarea { font-size: 12.5px; resize: vertical; }
 .cs-pick-thumb { aspect-ratio: 1; }
 .cs-work .pick.on { border-color: var(--accent); background: var(--accent-soft); }
+
+/* Fonds du projet (vignettes de diapositives vides, 1080 × 1350 réduites à 44 × 55) et taille de chaque texte */
+.cs-bks { display: flex; flex-wrap: wrap; gap: 6px; }
+.cs-bk { position: relative; padding: 2px; border-radius: 7px; border: 2px solid transparent; background: none; }
+.cs-bk.on { border-color: var(--accent); }
+.cs-bk-thumb { position: relative; display: block; width: 44px; height: 55px; overflow: hidden; border-radius: 4px; box-shadow: 0 0 0 1px var(--border-default); }
+.cs-bk-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(0.04074); pointer-events: none; }
+.cs-bk-star { position: absolute; top: -4px; right: -4px; display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); color: var(--bg-canvas); }
+.cs-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cs-fsize { display: inline-flex; align-items: center; gap: 2px; }
+.cs-fsize .icon-btn { width: 20px; height: 20px; padding: 3px; }
+.cs-fsize .cs-mono { min-width: 26px; text-align: center; }
+.cs-fsize .cs-mono.set { color: var(--accent-strong); }

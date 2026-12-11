@@ -52,6 +52,13 @@
 .audience-say h5 { margin-top: 2px; }
 .audience header { flex-wrap: wrap; }
 .product-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.audience-head .row { display: flex; gap: 6px; flex-wrap: wrap; }
+.offer { gap: 10px; }
+.offer-price { background: color-mix(in srgb, var(--project, var(--accent)) 16%, transparent); color: var(--fg); font-weight: 500; }
+.offer-says { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
+.offer-products { display: grid; gap: 8px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.offer-products h5 { margin: 0; }
+.offer-products .audience { border-top-width: 2px; background: var(--bg-surface); }
 .bars { display: grid; gap: 10px; }
 .bar-row { display: grid; grid-template-columns: 210px 1fr 96px; gap: 12px; align-items: center; font-size: 13px; }
 .bar { position: relative; height: 8px; border-radius: 999px; background: var(--bg-raised); }
@@ -159,7 +166,7 @@ i.failed { background: var(--failed); }
 .draft-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
 @media (max-width: 1150px) {
-  .two-cols, .value-props, .roadmap, .audiences.many { grid-template-columns: 1fr; }
+  .two-cols, .value-props, .roadmap, .audiences.many, .offer-says { grid-template-columns: 1fr; }
   .net-row { grid-template-columns: 34px 120px 1fr auto; }
   .net-row .net-status { display: none; }
 }

@@ -13,7 +13,7 @@ use super::workspace::Workspace;
 pub mod audiences;
 pub mod products;
 use audiences::Audience;
-use products::Product;
+use products::{Offer, Product};
 
 pub const SECTIONS: &[&str] = &["positioning", "content", "ideas", "launch", "growth", "review"];
 
@@ -69,6 +69,9 @@ pub struct Positioning {
     pub unique_attributes: Vec<AttrValue>,
     /// Une à quatre cibles, la principale d'abord (voir audiences.rs).
     pub audiences: Vec<Audience>,
+    /// Offres dont on ne parle pas de la même façon, chacune avec ses produits (voir products.rs) ; vide : une seule.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<Offer>,
     /// Produits dont on ne parle pas de la même façon (voir products.rs) ; vide : un seul.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub products: Vec<Product>,
@@ -76,7 +79,7 @@ pub struct Positioning {
     pub statement: String,
     pub value_props: Vec<ValueProp>,
     pub do_not_say: Vec<String>,
-    /// Ce qui change dans une autre langue du projet (mêmes champs : cibles et produits par `id`, preuves, doNotSay…).
+    /// Ce qui change dans une autre langue du projet (mêmes champs : cibles, offres et produits par `id`, preuves, doNotSay…).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub locales: std::collections::BTreeMap<String, Value>,
 }
@@ -180,7 +183,10 @@ pub struct Idea {
     /// Id de la cible à qui parle l'idée (vide : celles de son pilier).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub audience: String,
-    /// Id du produit dont parle l'idée (vide : la marque).
+    /// Id de l'offre dont parle l'idée (vide : celle de son produit, ou la marque).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub offer: String,
+    /// Id du produit dont parle l'idée (vide : la marque, ou toute son offre).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub product: String,
     pub title: String,
@@ -446,7 +452,7 @@ pub fn set_status(ws: &Workspace, game_id: &str, section: &str, id: &str, status
 }
 
 /// La stratégie vue dans une langue : `positioning.locales.<lang>` remplace les champs qu'il donne
-/// (les cibles et les produits, un par un, d'après leur `id`).
+/// (les cibles, les offres et les produits, un par un, d'après leur `id`).
 pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
     let mut out = s.clone();
     let Some(p) = &s.positioning else { return out };
@@ -458,7 +464,7 @@ pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
     };
     for (k, x) in over.iter().filter(|(k, _)| k.as_str() != "locales") {
         match k.as_str() {
-            "audiences" | "products" => audiences::merge(&mut v[k], x),
+            "audiences" | "offers" | "products" => audiences::merge(&mut v[k], x),
             _ => v[k] = x.clone(),
         }
     }
@@ -468,7 +474,7 @@ pub fn for_lang(s: &Strategy, lang: Option<&str>) -> Strategy {
     out
 }
 
-/// À qui parle un contenu et de quel produit : consigne des conversations qui en écrivent un.
+/// À qui parle un contenu, et de quelle offre ou de quel produit : consigne des conversations qui en écrivent un.
 pub fn focus(ws: &Workspace, project: &str) -> String {
     audiences::rule(ws, project) + &products::rule(ws, project)
 }
@@ -500,6 +506,9 @@ pub fn brief(s: &Strategy) -> String {
     if let Some(i) = &s.ideas {
         for idea in i.ideas.iter().filter(|x| x.status != "faite" && (x.format.is_empty() || x.format == "video")).take(12) {
             let mut to = if idea.audience.is_empty() { String::new() } else { format!(", pour {}", idea.audience) };
+            if !idea.offer.is_empty() {
+                to += &format!(", offre {}", idea.offer);
+            }
             if !idea.product.is_empty() {
                 to += &format!(", produit {}", idea.product);
             }
