@@ -46,6 +46,7 @@ pub mod templates;
 pub mod textposts;
 pub mod tiktok;
 pub mod time;
+pub mod toolbox;
 pub mod translate;
 pub mod tunnel;
 pub mod unlinked;

@@ -180,6 +180,11 @@ fn cli_context() -> Option<(Workspace, tokio::runtime::Runtime)> {
     Some((ws, runtime))
 }
 
+/// Les outils de création de l'assistant (`studio …`, voir engine/toolbox).
+pub fn run_tool_cli(args: &[String]) -> i32 {
+    engine::toolbox::cli::run(args)
+}
+
 /// Passage quotidien sans interface (`tool-marketing --daily`, lancé par launchd).
 pub fn run_daily_cli() -> i32 {
     let Some((ws, runtime)) = cli_context() else {

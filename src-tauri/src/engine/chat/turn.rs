@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use super::super::config::{self, Studio};
 use super::super::pipeline::load_ctx;
 use super::super::workspace::Workspace;
-use super::super::{atelier, bins, carousel, skills, strategy};
+use super::super::{atelier, bins, carousel, skills, strategy, toolbox};
 use super::claude::{
     allow, claude_args, control_response, deny, detail, questions_of, short, target, user_message, Setup, PLAN_ANSWER, PLAN_TOOL, QUESTION_TOOL,
 };
@@ -263,10 +263,12 @@ async fn run(
         resume: store.session_id.as_deref(),
     });
     let claude = bins::claude().ok_or_else(|| anyhow!("CLI « claude » introuvable (définis CLAUDE_BINARY)"))?;
+    // La commande `studio` (musique, voix, clip, montage), dans le PATH de Claude.
+    let _ = toolbox::install(ws);
     let mut child = Command::new(claude)
         .args(&args)
         .current_dir(&ws.root)
-        .env("PATH", bins::tool_path())
+        .env("PATH", toolbox::path(ws))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

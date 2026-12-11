@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use super::{dir, installed, missing, setup, ModelId, RUNNING};
+use super::{dir, installed, missing, setup, ModelId};
 
 pub const REPO: &str = "openbmb/VoxCPM2";
 
@@ -51,7 +51,7 @@ pub async fn speak(app_root: &Path, lines: &[Line]) -> Result<()> {
             fs::create_dir_all(parent)?;
         }
     }
-    let _turn = RUNNING.lock().await;
+    let _turn = super::turn().await?;
     let job = home.join("job.json");
     fs::write(&job, serde_json::to_vec(&serde_json::json!({ "steps": STEPS, "cfg": CFG, "lines": lines }))?)?;
     let log = home.join("speak.log");

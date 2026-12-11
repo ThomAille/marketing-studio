@@ -3,6 +3,10 @@
 fn main() {
     // `--daily` : passage quotidien sans fenêtre (lancé par launchd).
     let args: Vec<String> = std::env::args().collect();
+    // `--outil …` : la commande `studio` de l'assistant (musique, voix, clip animé, montage).
+    if args.get(1).is_some_and(|a| a == "--outil") {
+        std::process::exit(tool_marketing_lib::run_tool_cli(&args[2..]));
+    }
     if args.iter().any(|arg| arg == "--daily") {
         std::process::exit(tool_marketing_lib::run_daily_cli());
     }

@@ -8,6 +8,7 @@
 mod claude;
 mod defaults;
 pub mod files;
+mod knowledge;
 pub mod media;
 mod prompt;
 pub mod rights;
