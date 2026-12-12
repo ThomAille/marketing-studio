@@ -46,7 +46,18 @@
 .version-select { width: auto; max-width: 280px; font-size: 12.5px; padding: 4px 8px; }
 .split-btn { display: inline-flex; gap: 4px; }
 
-.atelier-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 360px) minmax(300px, 1fr) minmax(290px, 340px); }
+/* Conversation | poignée | contenu | poignée | outils. Les largeurs glissées (columns.ts) passent par
+   --col-chat et --col-side ; le minimum de chaque colonne resserre la grille dans une fenêtre étroite. */
+.atelier-cols {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(260px, var(--col-chat, 360px)) 0 minmax(280px, 1fr) 0 minmax(240px, var(--col-side, 340px));
+}
+.col-handle { position: relative; z-index: 6; width: 0; outline: none; }
+.col-handle::before { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; width: 8px; cursor: col-resize; }
+.col-handle::after { content: ''; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: transparent; transition: background 0.12s; }
+.col-handle:hover::after, .col-handle:focus-visible::after, body.col-dragging .col-handle::after { background: var(--project, var(--accent)); }
+body.col-dragging { cursor: col-resize; user-select: none; }
+body.col-dragging iframe, body.col-dragging .stage-player { pointer-events: none; }
 .atelier-chat { min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--border-subtle); }
 .atelier-chat .assistant-inner { padding: 12px 14px 10px; max-width: none; }
 .atelier-chat .chat-head { display: none; }
@@ -211,7 +222,7 @@
 #media-drop span { color: var(--fg-subtle); font-size: 12.5px; }
 
 @media (max-width: 1240px) {
-  .atelier-cols { grid-template-columns: minmax(260px, 300px) minmax(260px, 1fr) minmax(260px, 300px); }
+  .atelier-cols { grid-template-columns: minmax(260px, var(--col-chat, 300px)) 0 minmax(260px, 1fr) 0 minmax(240px, var(--col-side, 300px)); }
   .bar-project { display: none; }
 }
 

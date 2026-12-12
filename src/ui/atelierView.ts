@@ -1,6 +1,7 @@
 import type { MediaItem, Project } from './api';
 import type { Detail, Note, Post } from './atelierApi';
 import { mediaTab } from './atelierMedia';
+import { chatHandle, sideHandle } from './columns';
 import { clipTime, dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
 import { icon } from './icons';
 import { templates } from './templates';
@@ -35,6 +36,7 @@ export const workView = (p: Project) => `
     <div class="atelier-bar" id="atelier-bar"></div>
     <div class="atelier-cols">
       <section class="atelier-chat" id="atelier-chat" aria-label="Conversation de la vidéo"><div id="atelier-chat-note"></div></section>
+      ${chatHandle}
       <section class="atelier-stage" aria-label="Aperçu">
         <div class="stage-box" id="atelier-stage-box">
           <div class="stage-frame" id="atelier-frame">
@@ -46,6 +48,7 @@ export const workView = (p: Project) => `
         <div class="transport" id="atelier-transport"></div>
         <div class="notes" id="atelier-notes"></div>
       </section>
+      ${sideHandle}
       <aside class="atelier-side" id="atelier-side" aria-label="Scènes, textes et visuels"></aside>
     </div>
   </div>`;
