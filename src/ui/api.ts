@@ -74,12 +74,15 @@ export type Item = {
   direct: Record<string, Direct>;
   /** Derniers chiffres relevés, réseau par réseau. */
   stats: Record<string, Counts>;
-  /** Son tendance TikTok proposé, à choisir dans l'éditeur TikTok. */
-  music: { title: string; artist: string; url?: string | null; why?: string | null; country: string } | null;
+  /** Morceau à ajouter dans Instagram ou TikTok en publiant : choisi avec Claude, écrit à la main, ou son tendance TikTok du jour. */
+  music: MusicPick | null;
   error: string | null;
   scenes: { image: string | null; text: string | null }[];
   generated: boolean;
 };
+
+/** `by` : « claude » (gardé dans la conversation), « toi » (écrit dans l'éditeur) ; absent : la tendance TikTok du jour. */
+export type MusicPick = { title: string; artist: string; url?: string | null; why?: string | null; country?: string; by?: 'claude' | 'toi' | null };
 
 export type Overview = {
   now: string;
@@ -322,6 +325,8 @@ export type Draft = {
   error: string | null;
   /** Dernier essai manqué, un autre suivra. */
   note: string | null;
+  /** Morceau à ajouter sur le réseau en publiant (carrousel, image, story). */
+  music: MusicPick | null;
 };
 
 export type CommentStats = {

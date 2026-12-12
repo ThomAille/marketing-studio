@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 use super::super::textposts::Slide;
+use super::element::Element;
 
 /// Formats d'image : (nom, largeur, hauteur).
 pub const RATIOS: &[(&str, u32, u32)] = &[("4:5", 1080, 1350), ("1:1", 1080, 1080), ("3:4", 1080, 1440), ("9:16", 1080, 1920)];
@@ -201,6 +202,12 @@ pub struct SlideDesign {
     pub focus: Option<[f32; 2]>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub edits: BTreeMap<String, BlockEdit>,
+    /// Diapositive libre : ses éléments (element.rs), et `layout` la mise en page dont elle vient ; absent : une mise en page fixe et ses blocs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elements: Option<Vec<Element>>,
+    /// `false` : sans pied de page (compte, « Glisse → », numéro).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foot: Option<bool>,
     /// Écran de story : le sticker à poser dans Instagram (sondage, question…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sticker: Option<super::story::Sticker>,
@@ -211,6 +218,9 @@ impl SlideDesign {
         self.background.as_deref().unwrap_or(layout(&self.layout).background)
     }
     pub fn words(&self) -> usize {
+        if let Some(list) = &self.elements {
+            return super::element::words(list);
+        }
         [&self.kicker, &self.title, &self.text, &self.number]
             .iter()
             .map(|t| t.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count())
@@ -251,7 +261,7 @@ fn alias(id: &str) -> &'static str {
 use super::backdrop::{self, is_hex};
 
 /// Un fond de diapositive valable, remis au propre ; `None` sinon.
-fn background(b: &str) -> Option<String> {
+pub(super) fn background(b: &str) -> Option<String> {
     let b = b.trim();
     if let Some(id) = b.strip_prefix("fond:") {
         let id = backdrop::slug(id);
@@ -276,17 +286,29 @@ pub fn normalize(d: &mut Design) {
     }
     d.slides.truncate(MAX_SLIDES);
     for s in &mut d.slides {
-        s.layout = alias(&s.layout).to_string();
         s.background = s.background.take().and_then(|b| background(&b));
         s.effect = s.effect.take().map(|e| e.trim().to_lowercase()).filter(|e| backdrop::effect_ok(e));
         s.veil = backdrop::veil(s.veil);
+        super::story::normalize(&mut s.sticker);
+        if let Some(list) = s.elements.as_mut() {
+            super::element::normalize(list);
+            let id = backdrop::slug(&s.layout);
+            s.layout = if id.is_empty() { "libre".into() } else { id };
+            s.foot = s.foot.filter(|f| !f);
+            // Une diapositive libre n'a que ses éléments : les blocs d'une mise en page fixe n'y comptent plus.
+            let sticker = s.edits.remove("sticker");
+            *s = SlideDesign { layout: std::mem::take(&mut s.layout), background: s.background.take(), effect: s.effect.take(), veil: s.veil, elements: s.elements.take(), foot: s.foot, sticker: s.sticker.take(), ..Default::default() };
+            s.edits.extend(sticker.map(|e| ("sticker".to_string(), e)));
+        } else {
+            s.layout = alias(&s.layout).to_string();
+            s.foot = None;
+        }
         s.image = s.image.take().map(|i| i.trim().to_string()).filter(|i| !i.is_empty());
         s.fit = s.fit.take().filter(|f| f == "cover" || f == "contain");
         s.focus = s.focus.map(|[x, y]| [x.clamp(0.0, 100.0), y.clamp(0.0, 100.0)]).filter(|f| f.iter().all(|v| v.is_finite()));
         for t in [&mut s.kicker, &mut s.title, &mut s.text, &mut s.number] {
             *t = t.trim_end().to_string();
         }
-        super::story::normalize(&mut s.sticker);
         s.edits.retain(|k, _| BLOCKS.contains(&k.as_str()));
         for e in s.edits.values_mut() {
             e.x = clamp(e.x, -50.0, 150.0);
@@ -320,6 +342,10 @@ pub fn problems(d: &Design) -> Vec<Problem> {
         say(None, "Pas encore de diapositive".into());
     }
     for (i, s) in d.slides.iter().enumerate() {
+        if let Some(list) = &s.elements {
+            super::element::problems(i, list, s.sticker.is_some(), &mut say);
+            continue;
+        }
         let n = s.words();
         if s.title.trim().is_empty() && s.text.trim().is_empty() && s.number.trim().is_empty() && s.image.is_none() && s.sticker.is_none() {
             say(Some(i), format!("Diapositive {} vide", i + 1));
@@ -376,7 +402,9 @@ pub fn from_slides(slides: &[Slide]) -> Design {
 pub fn summary(d: &Design) -> Vec<Slide> {
     d.slides
         .iter()
-        .map(|s| Slide {
+        .map(|s| match &s.elements {
+            Some(list) => super::element::summary(list),
+            None => Slide {
             kicker: s.kicker.clone(),
             title: if s.layout == "chiffre" && !s.number.is_empty() {
                 format!("{} · {}", s.number, s.title).trim_end_matches(" · ").to_string()
@@ -387,6 +415,7 @@ pub fn summary(d: &Design) -> Vec<Slide> {
             image: s.image.clone(),
             image_prompt: s.image_prompt.clone(),
             image_src: None,
+            },
         })
         .collect()
 }

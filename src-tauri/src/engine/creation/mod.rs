@@ -164,18 +164,19 @@ mod tests {
         assert_eq!((design.slides.len(), design.slides[0].layout.as_str()), (1, "photo"));
         let shown = carousel::detail(&ws, &project, &made.id, "asset://localhost/").unwrap();
         assert_eq!(shown.format, "image");
-        assert!(shown.problems.iter().any(|p| p.text.contains("photo")));
-        assert!(shown.slides[0].contains("l-photo") && shown.slides[0].contains("wanted"), "la photo à choisir se voit dans l'Atelier");
+        assert!(shown.problems.iter().any(|p| p.text.contains("image à choisir")), "{:?}", shown.problems);
+        assert!(shown.slides[0].contains("cs free") && shown.slides[0].contains("wanted"), "la photo à choisir se voit dans l'Atelier");
         // Avec sa photo : l'image seule, sans voile ni texte.
         let medias = ws.game_dir(&project).join("medias");
         fs::create_dir_all(&medias).unwrap();
         fs::write(medias.join("x.png"), b"png").unwrap();
         let mut design = shown.design.clone();
-        design.slides[0].image = Some("@medias/x.png".into());
+        design.slides[0].elements.as_mut().unwrap()[0].src = Some("@medias/x.png".into());
         design.slides.push(design.slides[0].clone());
         carousel::save(&ws, &project, &made.id, &design, Some("Légende"), None).unwrap();
         let shown = carousel::detail(&ws, &project, &made.id, "asset://localhost/").unwrap();
-        assert!(shown.slides[0].contains("bgimg") && !shown.slides[0].contains("veil") && !shown.slides[0].contains("<h2"), "{}", shown.slides[0]);
+        let photo = &shown.slides[0];
+        assert!(photo.contains("x.png") && !photo.contains("veil") && !photo.contains("el-text") && !photo.contains("<footer"), "{photo}");
         assert!(shown.problems.iter().any(|p| p.text.contains("qu'une diapositive")));
         assert_eq!(drafts::one(&ws, &project, &made.id).unwrap().format, "image", "une retouche garde le format image");
 

@@ -8,10 +8,15 @@ import {
 import { carouselApi, type CarouselDetail } from './carouselApi';
 import { bindCanvas, blockSize, nudge, pinMessage, place, sizesNow } from './carouselCanvas';
 import { C, openCarousel, type SideTab } from './carouselState';
+import { free } from './carouselFree';
+import { freeKey } from './carouselFreeActs';
+import { onFreeChange, onFreeClick, onFreeInput, onFreeSubmit } from './carouselFreeEvents';
 import { beforeFormatChange } from './formatSwitch';
 import { refreshWaiting } from './media';
 import { emptyChat, layoutOf } from './carouselView';
 import { MAX_SCREENS, isStory } from './storyView';
+import { onMusicClick, onMusicSubmit } from './musicPick';
+import { musicOf } from './publishTab';
 import { prefillChat } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { currentProject, toast } from './state';
@@ -28,6 +33,7 @@ function onClick(t: HTMLElement) {
   }
   const d = C.detail;
   if (!d || !t.closest('.cs-work')) return;
+  if (onMusicClick(t, musicOf(d), () => void load())) return;
   if (t.closest('[data-cs-back]')) return close();
   if (!t.closest('[data-cs-remove]') && C.confirmRemove) C.confirmRemove = false;
   if (t.closest('[data-cs-remove]')) {
@@ -53,12 +59,12 @@ function onClick(t: HTMLElement) {
   if (go !== null) {
     const n = Number(go);
     if (n < 0 || n >= d.design.slides.length) return;
-    if (n !== C.slide) Object.assign(C, { slide: n, block: null, pin: null });
+    if (n !== C.slide) Object.assign(C, { slide: n, block: null, pin: null, el: null, shapes: false, naming: false });
     if (t.closest('.side-body')) C.tab = 'slide';
     return renderCarousel();
   }
   if (t.closest('[data-cs-comment]')) {
-    Object.assign(C, { commenting: !C.commenting, pin: null, block: null });
+    Object.assign(C, { commenting: !C.commenting, pin: null, block: null, el: null });
     return renderCarousel(true);
   }
   if (t.closest('[data-cs-pin-cancel]')) {
@@ -71,6 +77,7 @@ function onClick(t: HTMLElement) {
     // « Une photo en fond… » ouvre la médiathèque pour le fond ; les autres boutons, pour l'image de la diapositive.
     C.mediaFor = tab ? 'image' : 'fond';
     C.tab = (tab ?? 'media') as SideTab;
+    C.naming = false;
     if (C.tab === 'media') refreshWaiting(d.gameId);
     return renderCarousel();
   }
@@ -78,6 +85,7 @@ function onClick(t: HTMLElement) {
     C.mediaFor = 'image';
     return renderCarousel();
   }
+  if (onFreeClick(t)) return;
   return onSlideClick(t, data, d);
 }
 
@@ -166,7 +174,7 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
   if (t.closest('[data-cs-delete]')) {
     const at = C.slide;
     change((design) => void design.slides.splice(at, 1), { label: `diapositive ${at + 1} supprimée` });
-    Object.assign(C, { slide: Math.max(0, at - 1), block: null });
+    Object.assign(C, { slide: Math.max(0, at - 1), block: null, el: null });
     toast('Diapositive supprimée : ⌘Z pour la retrouver');
     return renderCarousel();
   }
@@ -194,6 +202,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   hooks.refresh = refresh;
   hooks.rerender = rerender;
   bindCanvas(changeSlide, (stale) => renderCarousel(stale));
+  Object.assign(free, { slide: changeSlide, design: (fn: Parameters<typeof change>[0], label: string) => change(fn, { label }), redraw: renderCarousel, reload: load });
   const before = chatHooks.emptyView;
   chatHooks.emptyView = (context) => (C.detail && context === C.detail.context ? emptyChat(C.detail) : (before?.(context) ?? null));
   // Les cartes des créations vivent aussi hors de l'éditeur (accueil de l'Atelier).
@@ -202,7 +211,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
     const d = C.detail;
-    if (!d || !t.closest('.cs-work')) return;
+    if (!d || !t.closest('.cs-work') || onFreeInput(t)) return;
     const field = t.dataset.csField;
     if (field) return changeSlide((s) => void ((s as Record<string, unknown>)[field] = t.value), undefined, `field-${C.slide}-${field}`);
     const part = t.dataset.csSticker;
@@ -248,7 +257,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;
-    if (!C.detail || !t.closest('.cs-work')) return;
+    if (!C.detail || !t.closest('.cs-work') || onFreeChange(t)) return;
     if (t.matches('[data-cs-version]')) {
       const d = C.detail;
       return void carouselApi.restore(d.gameId, d.id, Number(t.value)).then((x) => (take(x, true), renderCarousel(true))).catch(fail);
@@ -278,6 +287,8 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   });
   root.addEventListener('submit', (ev) => {
     const form = ev.target as HTMLFormElement;
+    if (onFreeSubmit(form)) return ev.preventDefault();
+    if (onMusicSubmit(form, C.detail ? musicOf(C.detail) : null, () => void load())) return ev.preventDefault();
     if (form.matches('[data-cs-validate-at]')) {
       ev.preventDefault();
       const at = (form.elements.namedItem('at') as HTMLInputElement).value;
@@ -334,9 +345,10 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
       ev.preventDefault();
       return undoRedo(!ev.shiftKey);
     }
+    if (freeKey(ev)) return;
     if (cmd) return;
     if (ev.key === 'Escape') {
-      Object.assign(C, { block: null, commenting: false, pin: null });
+      Object.assign(C, { block: null, commenting: false, pin: null, el: null, shapes: false });
       return renderCarousel(true);
     }
     const step = ev.shiftKey ? 2 : 0.5;
@@ -348,7 +360,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
     const n = C.detail?.design.slides.length ?? 0;
     const to = C.slide + (ev.key === 'ArrowLeft' ? -1 : ev.key === 'ArrowRight' ? 1 : 0);
     if (to !== C.slide && to >= 0 && to < n) {
-      C.slide = to;
+      Object.assign(C, { slide: to, el: null });
       renderCarousel();
     }
   });

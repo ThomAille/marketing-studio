@@ -26,6 +26,22 @@ pub struct Tile {
     pub height: u32,
 }
 
+/// Une mise en page (du projet ou de départ), dessinée avec les réglages en cours.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutTile {
+    pub id: String,
+    pub name: String,
+    /// « app », « claude » ou « toi ».
+    pub by: String,
+    pub note: String,
+    pub when: String,
+    /// Les contenus du projet qui ont une diapositive dans cette mise en page.
+    pub used: usize,
+    pub elements: usize,
+    pub html: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextSample {
@@ -44,6 +60,9 @@ pub struct Samples {
     pub text: Option<TextSample>,
     /// Les fonds du projet, dessinés avec les réglages en cours.
     pub backdrops: Vec<carousel::Swatch>,
+    /// Les mises en page du projet, puis celles de départ ; et ce que Claude peut en faire (« libre » ou « strict »).
+    pub layouts: Vec<LayoutTile>,
+    pub freedom: String,
     /// Polices et images que la page doit pouvoir lire.
     #[serde(skip)]
     pub files: Vec<PathBuf>,
@@ -107,6 +126,7 @@ impl Painter<'_> {
         self.files.extend(carousel::backdrop::files(&l, design, &image));
         self.files.extend([l.title_font, l.text_font, l.logo, l.corner].into_iter().flatten());
         self.files.extend(design.slides.get(i).and_then(|s| s.image.as_deref()).and_then(image));
+        self.files.extend(design.slides.get(i).and_then(|s| s.elements.as_deref()).into_iter().flat_map(carousel::element::sources).filter_map(image));
         self.tiles.push(Tile { kind, label: label.to_string(), html, width, height });
     }
 }
@@ -116,8 +136,42 @@ fn any_image(ws: &Workspace, game: &Game) -> Option<String> {
     game.images.iter().filter(|(_, d)| d.is_usable() && d.video.is_none()).map(|(id, _)| id).find(|id| render::image_file(ws, game, id).is_some()).cloned()
 }
 
-fn demo(value: serde_json::Value) -> Design {
-    serde_json::from_value(value).unwrap_or_default()
+/// Un exemple, en diapositives libres comme celles que Claude monte.
+fn demo(value: serde_json::Value, handle: &str) -> Design {
+    let mut d: Design = serde_json::from_value(value).unwrap_or_default();
+    d.slides = d.slides.iter().map(|s| carousel::layouts::from_fixed(s, handle)).collect();
+    model::normalize(&mut d);
+    d
+}
+
+/// Les mises en page du projet et celles de départ, dessinées avec les réglages en cours.
+fn layout_tiles(ws: &Workspace, game: &Game, l: &render::Look, base: &str, files: &mut Vec<PathBuf>) -> (Vec<LayoutTile>, String) {
+    let own = carousel::layouts::load(ws, &game.id);
+    let used = carousel::layouts::used(ws, &game.id);
+    let image = |r: &str| render::image_file(ws, game, r);
+    let ctx = render::Ctx { look: l, urls: render::Urls::Asset(base), image: &image, app: true, story: false };
+    let tiles = own
+        .layouts
+        .iter()
+        .chain(carousel::layouts::base())
+        .map(|t| {
+            let s = model::SlideDesign { layout: t.id.clone(), background: t.background.clone(), effect: t.effect.clone(), foot: t.foot, elements: Some(t.elements.clone()), ..Default::default() };
+            // Rangée comme une diapositive du milieu d'un carrousel : « 2 / 3 » en bas.
+            let d = Design { ratio: "4:5".into(), slides: vec![s.clone(), s, model::SlideDesign::default()] };
+            files.extend(carousel::element::sources(&t.elements).filter_map(image));
+            LayoutTile {
+                id: t.id.clone(),
+                name: t.name.clone(),
+                by: t.by.clone(),
+                note: t.note.clone(),
+                when: t.when.clone(),
+                used: used.get(&t.id).copied().unwrap_or(0),
+                elements: t.elements.len(),
+                html: render::slide(&ctx, &d, 1),
+            }
+        })
+        .collect();
+    (tiles, own.freedom)
 }
 
 pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: &str) -> Samples {
@@ -132,6 +186,7 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
     let channel = posts.first().map(|d| d.channel.clone()).or_else(|| platforms.first().cloned()).unwrap_or_else(|| "instagram".into());
     let picture = any_image(ws, game);
     let tu = charter.rules.address.as_deref() != Some("vous");
+    let handle = slide_look(ws, game, look, charter, &channel).handle;
     let mut p = Painter { ws, game, look, charter, base, tiles: Vec::new(), files: Vec::new() };
     let mut caption = None;
 
@@ -153,7 +208,7 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
                     { "layout": "couverture", "kicker": "Exemple", "title": "Ta couverture, avec **un mot** en couleur", "image": picture },
                     { "layout": "texte", "title": "Une idée par diapositive", "text": "Le texte de la diapositive, avec **l'essentiel** en couleur." },
                     { "layout": "fin", "title": if tu { "Abonne-toi pour la suite" } else { "Abonnez-vous pour la suite" } },
-                ]}));
+                ]}), &handle);
                 for (i, label) in ["Carrousel · couverture", "Carrousel · diapositive", "Carrousel · dernière diapositive"].iter().enumerate() {
                     p.add("carousel", label, &x, i, &channel);
                 }
@@ -168,8 +223,8 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
             }
             None => {
                 let x = match &picture {
-                    Some(img) => demo(json!({ "ratio": "4:5", "slides": [{ "layout": "plein-cadre", "title": "Ton post image, avec **un mot** en couleur", "image": img }] })),
-                    None => demo(json!({ "ratio": "4:5", "slides": [{ "layout": "texte", "background": "accent", "title": "Ton post image, avec **un mot** en couleur" }] })),
+                    Some(img) => demo(json!({ "ratio": "4:5", "slides": [{ "layout": "plein-cadre", "title": "Ton post image, avec **un mot** en couleur", "image": img }] }), &handle),
+                    None => demo(json!({ "ratio": "4:5", "slides": [{ "layout": "texte", "background": "accent", "title": "Ton post image, avec **un mot** en couleur" }] }), &handle),
                 };
                 p.add("image", "Post image", &x, 0, &channel);
             }
@@ -180,7 +235,7 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
         match designed("story") {
             Some((d, x)) => p.add("story", "Story", &x, 0, &d.channel),
             None => {
-                let x = demo(json!({ "ratio": "9:16", "slides": [{ "layout": "texte", "background": "accent", "title": "Ta story, **en grand**", "text": "Une question, un sondage, un lien." }] }));
+                let x = demo(json!({ "ratio": "9:16", "slides": [{ "layout": "texte", "background": "accent", "title": "Ta story, **en grand**", "text": "Une question, un sondage, un lien." }] }), &handle);
                 p.add("story", "Story", &x, 0, "instagram");
             }
         }
@@ -196,7 +251,8 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
     let backdrops = carousel::swatches(&l, &urls, &image);
     let mut files = p.files;
     files.extend(carousel::backdrop::files(&l, &Design::default(), &image));
-    Samples { css: render::css(&l, &urls), tiles: p.tiles, caption, text, backdrops, files }
+    let (layouts, freedom) = layout_tiles(ws, game, &l, base, &mut files);
+    Samples { css: render::css(&l, &urls), tiles: p.tiles, caption, text, backdrops, layouts, freedom, files }
 }
 
 #[cfg(test)]

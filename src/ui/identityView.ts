@@ -53,7 +53,16 @@ export type Identity = {
   defaultHandle: string;
 };
 export type Tile = { kind: 'carousel' | 'image' | 'story'; label: string; html: string; width: number; height: number };
-export type Samples = { css: string; tiles: Tile[]; caption: string | null; text: { network: string; body: string } | null; backdrops: BackdropSwatch[] };
+export type Samples = {
+  css: string;
+  tiles: Tile[];
+  caption: string | null;
+  text: { network: string; body: string } | null;
+  backdrops: BackdropSwatch[];
+  /** Les mises en page du projet, puis celles de départ ; « libre » ou « strict » (identityLayouts.ts). */
+  layouts: import('./identityLayouts').LayoutTile[];
+  freedom: string;
+};
 export type Palette = { gold: string; accent: string; ink: string; parchment: string; shade: string };
 export type ColorKey = 'gold' | 'accent' | 'ink' | 'parchment' | 'shade';
 export type FontRole = 'font' | 'titleFont';

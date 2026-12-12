@@ -159,6 +159,8 @@ pub struct Detail {
     pub in_sync: bool,
     pub sent: bool,
     pub voice: Option<VoiceState>,
+    /// Le morceau à ajouter dans Instagram ou TikTok en publiant (data/music.json).
+    pub music: Option<crate::engine::music::Pick>,
 }
 
 /// La voix off de la vidéo : celle du projet, et la phrase de chaque scène.
@@ -228,6 +230,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
     }
     let saved = meta.post_id.as_ref().and_then(|pid| posts.iter().find(|p| &p.id == pid));
     let st = state::load(ws).unwrap_or_default();
+    let music = crate::engine::music::content_key(ws, project, id).ok().and_then(|k| crate::engine::music::load(ws).picks.remove(&k));
     Ok(Detail {
         id: id.to_string(),
         context: context(project, id),
@@ -243,5 +246,6 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
         post_id: meta.post_id,
         validated_at: meta.validated_at,
         voice,
+        music,
     })
 }

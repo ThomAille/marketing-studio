@@ -8,6 +8,7 @@ import { ensureCss } from './carouselCanvas';
 import { esc } from './format';
 import { boardHead, boardTiles, stick } from './identityBoard';
 import { styleCard, toneCard } from './identityCharter';
+import { initLayouts, layoutsCard, resetLayouts } from './identityLayouts';
 import { backdropsCard, initSlides, onSlidesClick, onSlidesInput, paintBackdropThumbs, resetSlides, sizesBlock } from './identitySlides';
 import {
   colorOf, leftColumn, momentsView, ROLES, skeleton, videoColumn,
@@ -101,6 +102,7 @@ async function refreshSamples() {
     ensureCss(s.css);
     renderBoard();
     paintBackdropThumbs(s.backdrops);
+    paint($('#identity-layouts'), layoutsCard(s.layouts, s.freedom));
   } catch (e) {
     if (seq === I.samplesSeq) toast(String(e), 'error');
   }
@@ -269,6 +271,7 @@ export function renderIdentity() {
     destroyPlayer();
     Object.assign(I, { project: p.id, data: null, look: null, charter: null, samples: null, mounted: null, picker: null, undo: null, moment: 'hook' });
     resetSlides();
+    resetLayouts();
     void load(p.id);
   }
   if (I.mounted !== p.id) {
@@ -288,7 +291,8 @@ export function renderIdentity() {
     const slides = { sizes: sizesBlock(I.charter), backdrops: backdropsCard(p, I.charter, I.samples?.backdrops, named) };
     paint($('#identity-form'), `<div class="id-cols">
       <div class="id-col">${leftColumn(p, I.data, I.look, I.charter, o, slides)}</div>
-      <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.picker)}</div></div>`);
+      <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.picker)}</div></div>
+      <div id="identity-layouts">${layoutsCard(I.samples?.layouts, I.samples?.freedom)}</div>`);
   }
   renderStage();
   renderMoments();
@@ -428,6 +432,7 @@ export function initIdentity() {
   const root = $('#view-identity')!;
   initSlides({ charter: () => I.charter, change: charterChange, live: charterLive, rerender: renderIdentity });
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
+  initLayouts(root, { refresh: () => void refreshSamples(), tiles: () => I.samples?.layouts, freedom: () => I.samples?.freedom });
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
     if (onSlidesInput(t, false)) return;

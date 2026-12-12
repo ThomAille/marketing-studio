@@ -2,7 +2,7 @@ import type { CarouselDetail } from './carouselApi';
 
 /** L'état de l'Atelier des carrousels, partagé par son rendu, ses retouches et les pages qui l'ouvrent. */
 
-export type SideTab = 'slide' | 'post' | 'media';
+export type SideTab = 'slide' | 'layouts' | 'post' | 'media';
 
 export const C = {
   project: null as string | null,
@@ -26,7 +26,14 @@ export const C = {
   redo: [] as string[],
   confirmRemove: false,
   filter: '',
-  /** Diapositives dont Codex dessine l'image (`<projet>|<id>|<index>`). */
+  /** Diapositive libre : l'élément choisi (son id). Celui qu'on écrit directement est dans `editing`. */
+  el: null as string | null,
+  /** Le choix des formes est ouvert (« Ajouter › Forme ») ; le nom de la mise en page qu'on enregistre. */
+  shapes: false,
+  naming: false,
+  /** Les aperçus des mises en page sur la diapositive affichée, et ce qu'ils montrent (`key`). */
+  previews: null as { key: string; list: import('./carouselApi').LayoutPreview[] } | null,
+  /** Diapositives dont Codex dessine l'image (`<projet>|<id>|<index>`, et `|<élément>` pour un élément). */
   drawing: new Set<string>(),
   exporting: null as 'pdf' | 'png' | null,
 };

@@ -2,6 +2,7 @@ import type { Project } from './api';
 import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
+import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
 import { dateShort, esc, fileUrl } from './format';
 import { formatMenu } from './formatSwitch';
 import { waitingPicks } from './media';
@@ -27,6 +28,10 @@ export const rich = (s: string) =>
     .replace(/\n/g, '<br>');
 
 export const layoutOf = (d: CarouselDetail, s: SlideDesign | undefined): Layout => d.layouts.find((l) => l.id === s?.layout) ?? d.layouts[1];
+
+/** Le nom de la mise en page d'une diapositive : celle d'où vient une diapositive libre, sinon « Libre ». */
+const layoutName = (d: CarouselDetail, s: SlideDesign | undefined) =>
+  s?.elements ? (d.templates.find((t) => t.id === s.layout)?.name ?? 'Libre') : layoutOf(d, s).label;
 
 // ---------------------------------------------------------------- espace de travail
 
@@ -89,13 +94,13 @@ export function barView(_p: Project, d: CarouselDetail) {
 export function toolsView(d: CarouselDetail) {
   const n = d.design.slides.length;
   const i = Math.min(C.slide, Math.max(0, n - 1));
-  const lay = n ? layoutOf(d, d.design.slides[i]) : null;
+  const lay = n ? layoutName(d, d.design.slides[i]) : null;
   const comment = `<button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${d.format === 'image' ? 'l’image' : 'la diapositive'} : ton retour part dans le message à Claude">${icon('notePlus', 13)} Commenter</button>`;
   if (d.format === 'image' && n <= 1)
-    return `<span class="cs-count">Post image${lay ? ` · ${esc(lay.label)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${comment}`;
+    return `<span class="cs-count">Post image${lay ? ` · ${esc(lay)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${comment}`;
   return `
     <button class="icon-btn" data-cs-go="${i - 1}" ${i > 0 ? '' : 'disabled'} aria-label="Diapositive précédente">${icon('left', 14)}</button>
-    <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(lay!.label)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
+    <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(lay!)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
     <button class="icon-btn" data-cs-go="${i + 1}" ${i < n - 1 ? '' : 'disabled'} aria-label="Diapositive suivante">${icon('right', 14)}</button>
     <span class="bar-spacer"></span>
     <span class="cs-over" id="cs-over"></span>
@@ -150,6 +155,7 @@ const tabs = (d: CarouselDetail) =>
   `<div class="side-tabs">${(
     [
       ['slide', d.format === 'image' ? 'Image' : `${isStory(d) ? 'Écrans' : 'Diapositives'} ${d.design.slides.length}`],
+      ['layouts', 'Mises en page'],
       ['post', 'Publication'],
       ['media', 'Médiathèque'],
     ] as const
@@ -266,6 +272,7 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: 
     return isStory(d)
       ? `<div class="side-empty"><p class="muted">Pas encore d’écran.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter un écran</button></div>`
       : `<div class="side-empty"><p class="muted">Pas encore de diapositive.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter une diapositive</button></div>`;
+  if (s.elements) return freeSlideTab(p, d, s);
   const lay = layoutOf(d, s);
   const sz = (b: string) => sizeControl(b, s.edits?.[b]?.size, sizes);
   const fields = lay.blocks
@@ -279,6 +286,7 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: 
     .join('');
   const n = d.design.slides.length;
   return `<div class="side-body">
+    ${fixedBanner(d)}
     ${blockBox(d, s, sizeNow)}
     <div class="cs-group"><span class="cs-label">Mise en page</span>
       <div class="cs-layouts">${d.layouts.map((l) => `<button class="cs-layout ${l.id === lay.id ? 'on' : ''}" data-cs-layout="${l.id}" title="${esc(`${l.role} : ${l.hint}`)}">${sketch(l)}<span>${esc(l.label)}</span></button>`).join('')}</div>
@@ -308,7 +316,7 @@ function mediaTab(p: Project, d: CarouselDetail) {
   const shown = q ? items.filter((m) => m.id.includes(q) || m.description.toLowerCase().includes(q)) : items;
   // Les images de Codex et les fichiers ajoutés se choisissent avant même l'analyse de Claude.
   const fond = C.mediaFor === 'fond';
-  const chosen = fond ? (s.background?.startsWith('photo:') ? s.background.slice(6) : undefined) : s.image;
+  const chosen = fond ? (s.background?.startsWith('photo:') ? s.background.slice(6) : undefined) : s.elements ? s.elements.find((e) => e.id === C.el)?.src : s.image;
   const fresh = waitingPicks(p.id, 'data-cs-use', chosen, C.filter);
   const known = shown
     .map(
@@ -319,14 +327,20 @@ function mediaTab(p: Project, d: CarouselDetail) {
   return `<div class="side-body">
     <p class="muted small-text">${fond
       ? `La photo choisie va <strong>en fond</strong> ${isStory(d) ? 'de l’écran' : 'de la diapositive'} ${C.slide + 1}, sous les textes. <button class="link-btn" data-cs-media-image>Choisir plutôt son image</button>`
-      : `L’image choisie va sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${layoutOf(d, s).blocks.includes('image') ? '' : ' (elle passe en « Image en haut »)'}.`}</p>
+      : s.elements
+        ? C.el && s.elements.some((e) => e.id === C.el && (e.type === 'image' || e.type === 'decor')) ? 'Un clic remplace l’image choisie.' : `Un clic pose l’image sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1} ; choisis d’abord une image pour la remplacer.`
+        : `L’image choisie va sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${layoutOf(d, s).blocks.includes('image') ? '' : ' (elle passe en « Image en haut »)'}.`}</p>
     <div class="media-search">${icon('search', 14)}<input type="search" data-cs-filter placeholder="Chercher dans les descriptions" value="${esc(C.filter)}" /></div>
     <div class="pick-grid">${fresh}${fresh && known ? '<p class="pick-label">Médiathèque</p>' : ''}${known || (fresh ? '' : '<p class="muted">Pas de visuel : ajoute des fichiers dans la médiathèque du projet.</p>')}</div>
   </div>`;
 }
 
 export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean, sizes: Record<string, number> = {}) {
-  const body = C.tab === 'post' ? postPublishTab(p, d, caption, videoProject) : C.tab === 'media' ? mediaTab(p, d) : slideTab(p, d, sizeNow, sizes);
+  const body =
+    C.tab === 'post' ? postPublishTab(p, d, caption, videoProject)
+    : C.tab === 'media' ? mediaTab(p, d)
+    : C.tab === 'layouts' ? layoutsTab(d)
+    : slideTab(p, d, sizeNow, sizes);
   const error = d.error ? `<div class="problems"><strong>${icon('alert', 13)} La maquette écrite ne se lit pas</strong><span>${esc(d.error)}</span><span>L’aperçu montre la dernière version gardée.</span></div>` : '';
   return `${tabs(d)}${error}${body}`;
 }

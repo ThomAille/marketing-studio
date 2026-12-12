@@ -1,0 +1,197 @@
+import type { Project } from './api';
+import type { CarouselDetail, Element, SlideDesign, Template } from './carouselApi';
+import { backdropBox } from './carouselBackdrop';
+import { C } from './carouselState';
+import { COLOR_NAMES, colorOf, curEl, elLabel, sizeOf, titleFont } from './carouselFree';
+import { esc, fileUrl, shortDay } from './format';
+import { icon, type IconName } from './icons';
+import { refsField } from './slideRefs';
+import { app } from './state';
+import { MAX_SCREENS, isStory, stickerBox, unitOf } from './storyView';
+
+/**
+ * Le panneau d'une diapositive libre : l'élément choisi et ses réglages, ce qu'on peut ajouter, les éléments
+ * (calques), le fond ; et l'onglet « Mises en page » (celles du projet, puis celles de départ), avec l'aperçu
+ * de chacune déjà remplie des textes de la diapositive. Les clics passent par `data-fr-*` (carouselFreeEvents.ts).
+ */
+
+const TYPE: Record<Element['type'], [IconName, string]> = { text: ['type', 'Texte'], image: ['image', 'Image'], shape: ['shapes', 'Forme'], decor: ['leaf', 'Décor'] };
+
+const row = (label: string, body: string) => `<div class="fr-prow"><span class="fr-plabel">${label}</span><div>${body}</div></div>`;
+const seg = (prop: string, value: string | undefined, opts: [string, string][]) =>
+  `<div class="fr-seg">${opts.map(([v, l]) => `<button class="${(value ?? '') === v ? 'on' : ''}" data-fr-set="${prop}" data-fr-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
+const dots = (d: CarouselDetail, prop: string, value: string | undefined, auto = '') =>
+  `<div class="fr-dots">${auto ? `<button class="cs-swatch auto ${value ? '' : 'on'}" data-fr-set="${prop}" data-fr-v="" title="${esc(auto)}">A</button>` : ''}${COLOR_NAMES.map(
+    ([c, l]) => `<button class="fr-dot ${value === c ? 'on' : ''}" data-fr-set="${prop}" data-fr-v="${c}" title="${l}" style="--c:${esc(colorOf(d, c))}"></button>`,
+  ).join('')}</div>`;
+const range = (prop: string, value: number, min: number, max: number, step: number, unit: string) =>
+  `<div class="fr-rng"><input type="range" data-fr-range="${prop}" min="${min}" max="${max}" step="${step}" value="${value}"><span class="cs-mono">${unit === '%' ? `${Math.round(value * 100)} %` : `${Math.round(value)}${unit}`}</span></div>`;
+const check = (prop: string, on: boolean | undefined, text: string) => `<label class="fr-chk"><input type="checkbox" data-fr-check="${prop}" ${on ? 'checked' : ''}> ${text}</label>`;
+const shapeSvg = (svg: string) => `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${svg}</svg>`;
+
+/** Ce qu'une image montre, pour la reconnaître dans le panneau. */
+function picture(p: Project, src: string | undefined) {
+  if (!src) return { url: '', name: 'Pas encore d’image' };
+  if (src === '@logo') return { url: '', name: 'Le logo du projet (Identité)' };
+  const m = p.media.find((x) => x.id === src);
+  return { url: m?.thumb ?? '', name: m?.description || src.replace(/^@(generated|medias)\//, '') };
+}
+
+function drawForm(p: Project, d: CarouselDetail, e: Element) {
+  const key = `${d.gameId}|${d.id}|${C.slide}|${e.id}`;
+  const busy = C.drawing.has(key);
+  if (!app.health?.codex) return '<p class="muted small-text">Pour faire dessiner, installe Codex dans le Terminal : <code>npm install -g @openai/codex</code>, puis <code>codex login</code>.</p>';
+  const decor = e.type === 'decor';
+  return `<form class="cs-draw" data-cs-draw="${esc(key)}">
+    <span class="cs-sub">${decor ? 'Codex dessine le décor, sur fond transparent, jamais de texte' : 'Faire dessiner par Codex, sans texte dans l’image'}</span>
+    <textarea name="wish" rows="2" placeholder="${decor ? 'Un brin de houx, un ruban, une tache d’aquarelle…' : 'Ce que l’image montre : un bureau en désordre la nuit, vu de dessus…'}" ${busy ? 'disabled' : ''}>${esc(e.prompt ?? '')}</textarea>
+    ${refsField(p, key, busy)}
+    <button class="small" type="submit" ${busy ? 'disabled' : ''}>${icon('sparkles', 13)} ${busy ? 'Codex dessine… (30 s à 3 min)' : e.src ? 'Redessiner avec Codex' : 'Dessiner avec Codex'}</button>
+  </form>`;
+}
+
+function elementBox(p: Project, d: CarouselDetail, e: Element) {
+  const roles = e.type === 'text' ? d.textRoles : e.type === 'image' ? d.imageRoles : [];
+  const [ic, kind] = TYPE[e.type];
+  const role = roles.length
+    ? `<select class="fr-role" data-fr-role title="Son rôle : ce qu’il est pour Claude et pour les mises en page (le titre reste le titre quand on change de mise en page)">${roles.map(([v, l]) => `<option value="${v}" ${e.role === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
+    : '';
+  let body = '';
+  if (e.type === 'text') {
+    const lines = (e.text ?? '').split('\n').length;
+    body = `<label class="fr-text"><textarea data-fr-text rows="${Math.min(6, lines + 1)}">${esc(e.text ?? '')}</textarea><span class="muted small-text">**mot** le met en couleur · ou double-clic sur la diapositive</span></label>
+      ${row('Police', seg('font', titleFont(e) ? 'titre' : 'texte', [['titre', 'Des titres'], ['texte', 'Des textes']]))}
+      ${row('Taille', `<span class="cs-fsize"><button class="icon-btn" data-fr-act="size" data-fr-arg="-4" aria-label="Plus petit">${icon('minus', 11)}</button><span class="cs-mono">${Math.round(sizeOf(e))}</span><button class="icon-btn" data-fr-act="size" data-fr-arg="4" aria-label="Plus grand">${icon('plus', 11)}</button></span>`)}
+      ${row('Couleur', dots(d, 'color', e.color, 'Lisible sur le fond'))}
+      ${(e.text ?? '').includes('**') ? row('Mots en couleur', dots(d, 'hi', e.hi, 'La mise en avant')) : ''}
+      ${row('Alignement', seg('align', e.align ?? 'left', [['left', 'Gauche'], ['center', 'Centre'], ['right', 'Droite']]))}
+      ${row('Fond', seg('bg.style', e.bg?.style, [['', 'Aucun'], ...d.textBgs]))}
+      ${e.bg?.style ? row('', dots(d, 'bg.color', e.bg.color ?? 'accent')) : ''}
+      ${row('', check('list', e.list, 'Une ligne par point') + check('upper', e.upper, 'Majuscules') + check('shadow', e.shadow, 'Ombre'))}`;
+  } else if (e.type === 'image') {
+    const pic = picture(p, e.src);
+    const focus = e.focus ?? [50, 50];
+    body = `<div class="fr-pick"><span class="cs-imgthumb">${pic.url ? `<img src="${fileUrl(pic.url)}" alt="" />` : icon('image', 18)}</span><div><b>${esc(pic.name)}</b><button class="small" data-fr-act="replace">${icon('image', 13)} ${e.src ? 'Changer d’image' : 'Choisir dans la médiathèque'}</button></div></div>
+      ${row('Cadre', seg('frame', e.frame, [['', 'Aucun'], ...d.frames]))}
+      ${row('Remplir', seg('fit', e.fit ?? 'cover', [['cover', 'Tout le cadre'], ['contain', 'Image entière']]))}
+      ${e.src && e.fit !== 'contain' ? row('Cadrage', range('focus.0', focus[0], 0, 100, 1, ' %') + range('focus.1', focus[1], 0, 100, 1, ' %')) : ''}
+      ${row('', check('shadow', e.shadow, 'Ombre portée'))}
+      ${e.src === '@logo' ? '' : drawForm(p, d, e)}`;
+  } else if (e.type === 'shape') {
+    body = `${row('Forme', `<div class="fr-shapes">${d.shapes.map((s) => `<button class="${e.shape === s.id ? 'on' : ''}" data-fr-set="shape" data-fr-v="${s.id}" title="${esc(s.label)}">${shapeSvg(s.svg)}</button>`).join('')}</div>`)}
+      ${row('Couleur', dots(d, 'color', e.color, 'Celle du texte'))}
+      ${row('Opacité', range('opacity', e.opacity ?? 1, 0.1, 1, 0.05, '%'))}
+      ${row('', check('shadow', e.shadow, 'Ombre portée'))}`;
+  } else {
+    body = `<p class="muted small-text">Un dessin de Codex sur fond transparent, jamais de texte dedans : tout ce qui se lit reste du texte.</p>
+      ${drawForm(p, d, e)}
+      ${row('Opacité', range('opacity', e.opacity ?? 1, 0.1, 1, 0.05, '%'))}
+      ${row('', check('shadow', e.shadow, 'Ombre portée'))}`;
+  }
+  return `<div class="cs-group fr-el">
+    <div class="fr-head"><span class="fr-ico">${icon(ic, 15)}</span><b>${kind}</b>${role}<button class="ghost icon-btn" data-fr-desel title="Ne plus choisir (Échap)">${icon('x', 14)}</button></div>
+    ${body}
+    ${row('Rotation', range('rot', e.rot ?? 0, -45, 45, 1, '°'))}
+    <div class="fr-acts">
+      <button class="small" data-fr-act="front" title="Passer devant">${icon('arrowUp', 13)} Devant</button><button class="small" data-fr-act="back" title="Passer derrière">${icon('arrowDown', 13)} Derrière</button>
+      <button class="small" data-fr-act="dup">${icon('duplicate', 13)} Dupliquer</button>
+      <button class="small ${e.locked ? 'on' : ''}" data-fr-act="lock" title="Verrouillé : il ne bouge plus, et Claude n’y touche pas">${icon(e.locked ? 'lock' : 'unlock', 13)} ${e.locked ? 'Verrouillé' : 'Verrouiller'}</button>
+      <button class="small" data-fr-act="claude">${icon('sparkles', 13)} Demander à Claude</button>
+      <button class="ghost small danger" data-fr-act="del">${icon('trash', 13)} Supprimer</button>
+    </div>
+  </div>`;
+}
+
+function addBox(d: CarouselDetail) {
+  const shapes = C.shapes ? `<div class="fr-shapes wide">${d.shapes.map((s) => `<button data-fr-add="shape:${s.id}" title="${esc(s.label)}">${shapeSvg(s.svg)}</button>`).join('')}</div>` : '';
+  const b = (what: string, ic: IconName, label: string, on = false) => `<button class="fr-add ${on ? 'on' : ''}" data-fr-add="${what}">${icon(ic, 18)}${label}</button>`;
+  return `<div class="cs-group"><span class="cs-label">Ajouter</span><div class="fr-adds">${b('text', 'type', 'Texte')}${b('image', 'image', 'Image')}${b('shapes', 'shapes', 'Forme', C.shapes)}${b('decor', 'leaf', 'Décor')}</div>${shapes}</div>`;
+}
+
+function layersBox(d: CarouselDetail, s: SlideDesign) {
+  const list = s.elements ?? [];
+  if (!list.length) return '';
+  const name = (e: Element) =>
+    e.type === 'text' ? (e.text ?? '').replace(/\*\*/g, '').split('\n')[0] || 'Texte vide'
+    : e.type === 'image' ? (e.src === '@logo' ? 'Logo' : e.src ? 'Image' : 'Image à choisir')
+    : e.type === 'decor' ? e.prompt || 'Décor'
+    : (d.shapes.find((x) => x.id === e.shape)?.label ?? 'Forme');
+  const rows = list
+    .slice()
+    .reverse()
+    .map(
+      (e) => `<div class="fr-lyr ${C.el === e.id ? 'on' : ''} ${e.hidden ? 'off' : ''}" data-fr-layer="${esc(e.id)}">
+        ${icon(TYPE[e.type][0], 13)}<span class="nm">${esc(name(e))}</span><span class="rl">${esc(elLabel(d, e))}</span>
+        <span class="ib ${e.locked ? 'on' : ''}" data-fr-layer-act="lock" title="${e.locked ? 'Déverrouiller' : 'Verrouiller'}">${icon(e.locked ? 'lock' : 'unlock', 12)}</span>
+        <span class="ib" data-fr-layer-act="hide" title="${e.hidden ? 'Montrer' : 'Cacher (il ne part pas à la publication)'}">${icon(e.hidden ? 'eyeOff' : 'eye', 12)}</span></div>`,
+    )
+    .join('');
+  return `<div class="cs-group"><span class="cs-label">Éléments · ${list.length} <span class="muted">(le premier est devant)</span></span><div class="fr-layers">${rows}</div></div>`;
+}
+
+/** L'onglet « Diapositive » d'une diapositive libre. */
+export function freeSlideTab(p: Project, d: CarouselDetail, s: SlideDesign) {
+  const e = curEl();
+  const n = d.design.slides.length;
+  const head = e
+    ? elementBox(p, d, e)
+    : `<div class="cs-group"><span class="cs-label">${unitOf(d)} ${C.slide + 1}</span><p class="muted small-text">Clique sur un élément pour le retoucher, double-clic sur un texte pour l’écrire. Tout ce que Claude a posé se déplace, s’agrandit et se tourne ; il s’aimante aux marges et aux autres éléments (⌥ pour l’en empêcher).</p></div>`;
+  const foot = isStory(d) ? '' : `<div class="cs-row">${check('slide.foot', s.foot !== false, 'Pied de page (le compte et « Glisse »)')}</div>`;
+  return `<div class="side-body">
+    ${head}
+    ${addBox(d)}
+    ${layersBox(d, s)}
+    ${backdropBox(p, d, s)}
+    ${foot ? `<div class="cs-group">${foot}</div>` : ''}
+    ${isStory(d) ? stickerBox(d, s) : ''}
+    ${d.format === 'image' && n <= 1 ? '' : `<div class="cs-group"><span class="cs-label">${unitOf(d)} ${C.slide + 1}</span>
+      <div class="cs-row wrap">
+        <button class="small" data-cs-move="-1" ${C.slide > 0 ? '' : 'disabled'}>${icon('left', 13)} Avant</button>
+        <button class="small" data-cs-move="1" ${C.slide < n - 1 ? '' : 'disabled'}>Après ${icon('right', 13)}</button>
+        ${isStory(d) && n >= MAX_SCREENS ? '' : `<button class="small" data-cs-dup>${icon('duplicate', 13)} Dupliquer</button>`}
+        <button class="ghost small danger" data-cs-delete>${icon('trash', 13)} Supprimer</button>
+      </div></div>`}
+  </div>`;
+}
+
+/** Une diapositive en mise en page fixe : on peut la rendre libre (les blocs deviennent des éléments). */
+export const fixedBanner = (d: CarouselDetail) => `<div class="cs-group fr-banner">
+    <span class="cs-label">${icon('layout', 13)} Mise en page fixe</span>
+    <p class="muted small-text">Rends-la libre : chaque texte et chaque image deviennent des éléments à déplacer, agrandir et tourner, et toutes les mises en page du projet s’y appliquent.</p>
+    <div class="cs-row wrap"><button class="small" data-fr-makefree="one">${icon('layers', 13)} Rendre libre</button>${d.design.slides.filter((s) => !s.elements).length > 1 ? '<button class="ghost small" data-fr-makefree="all">Tout le carrousel</button>' : ''}</div>
+  </div>`;
+
+// ---------------------------------------------------------------- mises en page
+
+const when = (t: Template) => (t.by === 'claude' ? 'par Claude' : 'par toi') + (t.when ? ` · ${/^\d{4}-\d{2}-\d{2}$/.test(t.when) ? shortDay(t.when) : t.when}` : '');
+
+function card(d: CarouselDetail, t: Template, base: boolean, k: number) {
+  const s = d.design.slides[C.slide];
+  const html = C.previews?.list.find((x) => x.id === t.id)?.html;
+  const w = Math.round(d.width * k);
+  const h = Math.round(d.height * k);
+  return `<button class="fr-tpl ${s?.layout === t.id ? 'on' : ''}" data-fr-tpl="${esc(t.id)}" title="Appliquer « ${esc(t.name)} » à ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${t.note ? ` · ${esc(t.note)}` : ''}">
+    <span class="cs-mini fr-tpl-mini" style="width:${w}px;height:${h}px">${html ? `<span class="cs-scale" style="transform:scale(${k})">${html}</span>` : '<span class="fr-tpl-wait"></span>'}</span>
+    <span class="fr-tpl-name">${esc(t.name)}</span>${base ? '' : `<span class="fr-tpl-by">${esc(when(t))}</span>`}</button>`;
+}
+
+/** L'onglet « Mises en page » : un clic applique la mise en page, les textes et l'image de la diapositive restent. */
+export function layoutsTab(d: CarouselDetail) {
+  const s = d.design.slides[C.slide];
+  if (!s) return '<div class="side-empty"><p class="muted">Ajoute d’abord une diapositive.</p></div>';
+  const own = d.templates.filter((t) => t.by !== 'app');
+  const base = d.templates.filter((t) => t.by === 'app');
+  const save = !s.elements ? ''
+    : C.naming
+      ? `<form class="fr-save" data-fr-save><input data-fr-name value="Ma mise en page" aria-label="Nom de la mise en page" maxlength="60"><button class="primary small" type="submit">Enregistrer</button><button class="ghost small" type="button" data-fr-name-cancel>Annuler</button></form>`
+      : `<button class="small" data-fr-save-open>${icon('plus', 13)} Enregistrer cette diapositive comme mise en page</button>`;
+  const freedom = d.freedom === 'strict' ? 'Claude s’en tient aux mises en page du projet.' : 'Claude compose librement dans la charte, et ajoute ici les styles qu’il invente.';
+  return `<div class="side-body">
+    <div class="cs-group"><p class="muted small-text">Un clic l’applique à ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1} : ses textes et son image restent, seule la mise en page change. Les aperçus montrent déjà tes textes.${s.elements ? '' : ' La diapositive devient libre.'}</p></div>
+    <div class="cs-group"><span class="cs-label">Du projet · ${own.length}</span>
+      ${own.length ? `<div class="fr-tpls">${own.map((t) => card(d, t, false, 0.138)).join('')}</div>` : '<p class="muted small-text">Pas encore de mise en page à toi : enregistre une diapositive qui te plaît, ou demande à Claude un style.</p>'}
+      ${save}
+      <p class="muted small-text">${freedom} <button class="link-btn" data-page="identity">Identité › Mises en page</button></p></div>
+    <div class="cs-group"><span class="cs-label">De départ · ${base.length}</span><div class="fr-tpls small">${base.map((t) => card(d, t, true, 0.088)).join('')}</div></div>
+  </div>`;
+}

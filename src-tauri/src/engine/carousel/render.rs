@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use super::super::config::{self, Game};
 use super::super::workspace::Workspace;
-use super::backdrop::{self, Backdrop};
-use super::model::{self, BlockEdit, Design};
+use super::backdrop::Backdrop;
+use super::model::{self, Design};
 
 const CSS: &str = include_str!("slide.css");
 
@@ -46,7 +46,7 @@ pub fn esc(s: &str) -> String {
 }
 
 /// Texte d'un bloc : `**mot**` en couleur de mise en avant, retours à la ligne gardés.
-fn rich(s: &str) -> String {
+pub(super) fn rich(s: &str) -> String {
     esc(s.trim())
         .split("**")
         .enumerate()
@@ -56,7 +56,7 @@ fn rich(s: &str) -> String {
 }
 
 /// Une ligne de liste sans sa puce ni son numéro (« - », « • », « 2. », « 3) »).
-fn item(line: &str) -> &str {
+pub(super) fn item(line: &str) -> &str {
     let l = line.trim().trim_start_matches(['-', '•', '*', '–']).trim_start();
     let digits = l.chars().take_while(char::is_ascii_digit).count();
     match l[digits..].chars().next() {
@@ -175,11 +175,17 @@ pub fn handle(game: &Game, channel: &str) -> String {
     }
 }
 
+pub const LOGO: &str = "@logo";
+
 /// Fichier d'une image de diapositive : un visuel de la médiathèque (son id) ou `@generated/…`, `@medias/…`.
+/// `@logo` : le logo du projet (Identité › Logo et signature).
 pub fn image_file(ws: &Workspace, game: &Game, reference: &str) -> Option<PathBuf> {
     let r = reference.trim();
     if r.contains("..") {
         return None;
+    }
+    if r == LOGO {
+        return game.end_card.icon.as_deref().filter(|i| i.trim() != LOGO).and_then(|i| image_file(ws, game, i));
     }
     let file = match game.images.get(r) {
         Some(def) if def.video.is_some() => return None,
@@ -233,7 +239,7 @@ pub fn css(look: &Look, urls: &Urls) -> String {
             .unwrap_or_default()
     };
     format!(
-        "{title}{text}.cs {{ --c-encre: {ink}; --c-papier: {paper}; --c-vive: {vive}; --c-accent: {accent}; --c-blanc: #ffffff;\n  \
+        "{title}{text}.cs {{ --c-encre: {ink}; --c-papier: {paper}; --c-vive: {vive}; --c-accent: {accent}; --c-sombre: {shade}; --c-blanc: #ffffff;\n  \
 --f-title: \"CsTitle\", \"CsText\", Geist, -apple-system, sans-serif; --f-text: \"CsText\", Geist, -apple-system, sans-serif; \
 --k-title: {kt}; --k-text: {kx}; }}\n{CSS}",
         title = face("CsTitle", &look.title_font),
@@ -242,6 +248,7 @@ pub fn css(look: &Look, urls: &Urls) -> String {
         paper = look.paper,
         vive = look.vive,
         accent = look.accent,
+        shade = look.shade,
         kt = look.title_scale,
         kx = look.text_scale,
     )
@@ -260,123 +267,24 @@ pub struct Ctx<'a> {
     pub story: bool,
 }
 
-/// Style d'un bloc retouché : position, taille, alignement, couleur.
-fn edit_style(e: Option<&BlockEdit>, image: bool) -> (bool, String) {
-    let Some(e) = e else {
-        return (false, String::new());
-    };
-    let mut css = String::new();
-    let placed = e.placed();
-    if placed {
-        css += &format!("left:{}%;top:{}%;", e.x.unwrap_or(0.0), e.y.unwrap_or(0.0));
-        if let Some(w) = e.w {
-            css += &format!("width:{w}%;");
-        }
-    }
-    if let (true, Some(h)) = (image, e.h) {
-        css += &format!("height:{h}%;");
-    }
-    if let Some(s) = e.size {
-        css += &format!("font-size:{s}px;");
-    }
-    if let Some(a) = &e.align {
-        css += &format!("text-align:{a};");
-    }
-    if let Some(c) = &e.color {
-        css += &if c.starts_with('#') { format!("color:{c};") } else { format!("color:var(--c-{c});") };
-    }
-    (placed, css)
-}
-
-fn block(name: &str, tag: &str, class: &str, inner: &str, e: Option<&BlockEdit>, extra_style: &str) -> String {
-    let (placed, style) = edit_style(e, name == "image");
-    let style = format!("{extra_style}{style}");
-    format!(
-        r#"<{tag} class="b b-{name}{class}{placed}" data-b="{name}"{style}>{inner}</{tag}>"#,
-        placed = if placed { " placed" } else { "" },
-        style = if style.is_empty() { String::new() } else { format!(r#" style="{style}""#) },
-    )
-}
-
 pub fn slide(ctx: &Ctx, d: &Design, i: usize) -> String {
     let Some(s) = d.slides.get(i) else {
         return String::new();
     };
-    let lay = model::layout(&s.layout);
-    let (_, h) = model::size(&d.ratio);
-    let picture = s.image.as_deref().and_then(|r| (ctx.image)(r));
-    let named = s.background.as_deref();
-    // L'image passe en fond : plein cadre, fond « image », ou couverture illustrée sans fond choisi.
-    let full = matches!(lay.id, "plein-cadre" | "photo") || named == Some("image") || (lay.id == "couverture" && named.is_none() && picture.is_some());
-    let backdrop = if full { picture.clone() } else { None };
-    let painted = backdrop::paint(ctx, s, lay.id, full, backdrop.as_deref());
-    let focus = s.focus.map(|[x, y]| format!("--focus:{x}% {y}%;")).unwrap_or_default();
-    let fit = s.fit.as_deref().map(|f| format!("--fit:{f};")).unwrap_or_default();
-    let edit = |b: &str| s.edits.get(b);
-    let app = ctx.app;
-    let mut blocks = String::new();
-    for &b in lay.blocks {
-        blocks += &match b {
-            "kicker" if !s.kicker.trim().is_empty() => block(b, "p", "", &rich(&s.kicker), edit(b), ""),
-            "title" if !s.title.trim().is_empty() => block(b, "h2", "", &rich(&s.title), edit(b), ""),
-            "number" if !s.number.trim().is_empty() => block(b, "p", "", &esc(s.number.trim()), edit(b), ""),
-            "text" if lay.id == "liste" && !s.text.trim().is_empty() => {
-                let items: String = s.text.lines().map(item).filter(|l| !l.is_empty()).map(|l| format!("<li>{}</li>", rich(l))).collect();
-                block(b, "ol", " b-list", &items, edit(b), "")
-            }
-            "text" if !s.text.trim().is_empty() => block(b, "div", "", &rich(&s.text), edit(b), ""),
-            "image" if lay.id == "photo" && picture.is_none() && app => {
-                let said = if s.image_prompt.is_empty() { "Choisis la photo ou fais-la dessiner".to_string() } else { format!("Image à dessiner : {}", s.image_prompt) };
-                block(b, "figure", " wanted", &esc(&said), edit(b), "")
-            }
-            "image" if !full => {
-                let logo = if lay.id == "fin" { ctx.look.logo.clone() } else { None };
-                match picture.clone().or(logo) {
-                    Some(p) => block(
-                        b,
-                        "figure",
-                        "",
-                        &format!(r#"<img src="{}" alt="{}">"#, esc(&ctx.urls.of(&p)), esc(&s.image_prompt)),
-                        edit(b),
-                        &format!("{fit}{focus}"),
-                    ),
-                    None if app && (!s.image_prompt.is_empty() || lay.id == "image-haut") => {
-                        let said = if s.image_prompt.is_empty() {
-                            "Choisis une image ou fais-la dessiner".to_string()
-                        } else {
-                            format!("Image à dessiner : {}", s.image_prompt)
-                        };
-                        block(b, "figure", " wanted", &esc(&said), edit(b), "")
-                    }
-                    None => String::new(),
-                }
-            }
-            _ => String::new(),
-        };
+    match &s.elements {
+        Some(list) => super::free::slide(ctx, d, i, s, list),
+        None => super::fixed::slide(ctx, d, i, s),
     }
-    let total = d.slides.len();
+}
+
+/// Le pied de page : le compte du projet, puis « Glisse → » sur la première diapositive, le numéro sur les suivantes.
+pub(super) fn foot(ctx: &Ctx, total: usize, i: usize) -> String {
     let right = match (total, i) {
         (1, _) => String::new(),
         (_, 0) => format!(r#"<span class="swipe">{} →</span>"#, ctx.look.swipe),
         _ => format!("{} / {total}", i + 1),
     };
-    let foot = if ctx.story { String::new() } else { format!(r#"<footer class="foot"><span>{}</span><span>{right}</span></footer>"#, esc(&ctx.look.handle)) };
-    if ctx.story && app {
-        if let Some(k) = &s.sticker {
-            blocks += &super::story::html(k, edit("sticker"));
-        }
-        blocks += r#"<i class="safe top"></i><i class="safe bottom"></i>"#;
-    }
-    if let (Some(p), false, false) = (&ctx.look.corner, ctx.story, lay.id == "fin") {
-        blocks += &format!(r#"<img class="corner" src="{}" alt="">"#, esc(&ctx.urls.of(p)));
-    }
-    let backdrop::Painted { html: back, bg, fg, hi, image: full, shadow } = painted;
-    format!(
-        r#"<section class="cs l-{layout} r-{ratio}{full}" data-i="{i}" style="--h:{h}px;--bg:{bg};--fg:{fg};--hi:{hi};--sh:{shadow}">{back}{blocks}{foot}</section>"#,
-        layout = lay.id,
-        ratio = d.ratio.replace(':', "-"),
-        full = format!("{}{}", if full { " full" } else { "" }, if ctx.story { " story" } else { "" }),
-    )
+    format!(r#"<footer class="foot"><span>{}</span><span>{right}</span></footer>"#, esc(&ctx.look.handle))
 }
 
 /// Toutes les diapositives, une page par diapositive (impression en PDF).
@@ -392,7 +300,7 @@ pub fn page(ctx: &Ctx, d: &Design, only: Option<usize>, head_css: &str) -> Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::carousel::model::SlideDesign;
+    use crate::engine::carousel::model::{BlockEdit, SlideDesign};
 
     fn look() -> Look {
         Look {

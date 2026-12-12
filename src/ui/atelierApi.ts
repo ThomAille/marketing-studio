@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { VideoProps } from '../video/types';
+import type { MusicPick } from './api';
 
 /** Types et commandes de l'Atelier (src-tauri/src/engine/atelier.rs). */
 
@@ -81,6 +82,8 @@ export type Detail = {
   sent: boolean;
   /** Voix off : celle du projet (nom), le choix de la vidéo, et la phrase de chaque scène. */
   voice: VoiceState | null;
+  /** Morceau à ajouter dans Instagram ou TikTok en publiant. */
+  music: MusicPick | null;
 };
 
 export type VoiceLine = { text: string | null; src: string | null; seconds: number | null };
