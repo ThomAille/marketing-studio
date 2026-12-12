@@ -1,4 +1,5 @@
 import type { Draft, Project } from './api';
+import { chatHandle, sideHandle } from './columns';
 import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
 import { esc, fileUrl, shortDay } from './format';
 import { formatMenu } from './formatSwitch';
@@ -75,7 +76,9 @@ export const textWork = (p: Project) => `
     <div class="atelier-bar" id="tp-bar"></div>
     <div class="atelier-cols">
       <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du post"><div id="atelier-chat-note"></div></section>
+      ${chatHandle}
       <section class="atelier-stage tp-stage" id="tp-preview" aria-label="Aperçu du post"></section>
+      ${sideHandle}
       <aside class="atelier-side" id="tp-side" aria-label="Texte et publication"></aside>
     </div>
   </div>`;

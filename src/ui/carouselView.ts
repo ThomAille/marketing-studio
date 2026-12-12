@@ -2,6 +2,7 @@ import type { Project } from './api';
 import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
+import { chatHandle, sideHandle } from './columns';
 import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
 import { dateShort, esc, fileUrl } from './format';
 import { formatMenu } from './formatSwitch';
@@ -41,12 +42,14 @@ export const workView = (p: Project) => `
     <div class="atelier-bar" id="cs-bar"></div>
     <div class="atelier-cols">
       <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel"><div id="atelier-chat-note"></div></section>
+      ${chatHandle}
       <section class="atelier-stage cs-stage" aria-label="Diapositive">
         <div class="cs-tools" id="cs-tools"></div>
         <div class="stage-box" id="cs-box"><div class="cs-frame" id="cs-frame"></div></div>
         <p class="cs-hint" id="cs-hint"></p>
         <div class="cs-strip" id="cs-strip"></div>
       </section>
+      ${sideHandle}
       <aside class="atelier-side" id="cs-side" aria-label="Mise en page, textes et images"></aside>
     </div>
   </div>`;
