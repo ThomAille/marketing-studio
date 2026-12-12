@@ -28,6 +28,8 @@ export const C = {
   filter: '',
   /** Diapositive libre : l'élément choisi (son id). Celui qu'on écrit directement est dans `editing`. */
   el: null as string | null,
+  /** Plusieurs éléments choisis ensemble (Maj-clic, cadre tracé, ⌘A) : leurs ids, sur `<brouillon>|<diapositive>`. */
+  group: { at: '', ids: [] as string[] },
   /** Le choix des formes est ouvert (« Ajouter › Forme ») ; le nom de la mise en page qu'on enregistre. */
   shapes: false,
   naming: false,

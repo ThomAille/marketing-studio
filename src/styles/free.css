@@ -34,6 +34,13 @@
 .fr-hd-rot::after { content: ''; position: absolute; left: 50%; top: 22px; width: 1.5px; height: 12px; margin-left: -0.75px; background: #3b82f6; }
 .fr-tag { position: absolute; left: -1.5px; top: 100%; margin-top: 7px; display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 5px; background: #3b82f6; color: #fff; font: 600 10.5px/1.5 var(--font-sans); white-space: nowrap; }
 .fr-sel.locked .fr-tag { background: var(--bg-raised); color: var(--fg-muted); }
+/* Plusieurs éléments choisis ensemble : le cadre de chacun, celui de l'ensemble, et le cadre qu'on trace. */
+.fr-sel.member { border-color: rgb(59 130 246 / 0.8); }
+.fr-group { position: absolute; box-sizing: border-box; border: 1.5px dashed #3b82f6; }
+.fr-marquee { position: absolute; box-sizing: border-box; border: 1px solid #3b82f6; background: rgb(59 130 246 / 0.1); border-radius: 2px; }
+.fr-tb .fr-count { padding: 0 6px 0 4px; font-weight: 600; }
+.fr-sides { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.fr-names { overflow-wrap: anywhere; }
 
 /* La barre flottante, au-dessus de l'élément choisi. */
 .fr-tb { position: absolute; z-index: 6; display: flex; align-items: center; gap: 2px; height: 38px; padding: 0 5px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface); box-shadow: var(--shadow-pop); white-space: nowrap; font-size: 12.5px; }

@@ -3,6 +3,7 @@ import type { CarouselDetail, Element, SlideDesign, Template } from './carouselA
 import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { COLOR_NAMES, colorOf, curEl, elLabel, sizeOf, titleFont } from './carouselFree';
+import { groupEls } from './carouselFreeGroup';
 import { esc, fileUrl, shortDay } from './format';
 import { icon, type IconName } from './icons';
 import { refsField } from './slideRefs';
@@ -27,6 +28,40 @@ const dots = (d: CarouselDetail, prop: string, value: string | undefined, auto =
 const range = (prop: string, value: number, min: number, max: number, step: number, unit: string) =>
   `<div class="fr-rng"><input type="range" data-fr-range="${prop}" min="${min}" max="${max}" step="${step}" value="${value}"><span class="cs-mono">${unit === '%' ? `${Math.round(value * 100)} %` : `${Math.round(value)}${unit}`}</span></div>`;
 const check = (prop: string, on: boolean | undefined, text: string) => `<label class="fr-chk"><input type="checkbox" data-fr-check="${prop}" ${on ? 'checked' : ''}> ${text}</label>`;
+/** Placer sur la diapositive (`place`) ou aligner entre eux (`align`) : bords, centre, milieu. */
+const SIDES: [string, IconName, string][] = [
+  ['left', 'placeLeft', 'gauche'], ['center', 'placeCenter', 'centre (largeur)'], ['right', 'placeRight', 'droite'],
+  ['top', 'placeTop', 'haut'], ['middle', 'placeMiddle', 'milieu (hauteur)'], ['bottom', 'placeBottom', 'bas'],
+];
+function sides(kind: 'place' | 'align', title: (side: string, i: number) => string) {
+  const b = ([w, ic, s]: [string, IconName, string], i: number) => `<button class="icon-btn" data-fr-group="${kind}:${w}" title="${esc(title(s, i))}" aria-label="${esc(title(s, i))}">${icon(ic, 14)}</button>`;
+  return `<span class="fr-sides"><span class="cs-btns">${SIDES.slice(0, 3).map(b).join('')}</span><span class="cs-btns">${SIDES.slice(3).map((x, i) => b(x, i + 3)).join('')}</span></span>`;
+}
+const placeTitle = (many: boolean) => (s: string, i: number) =>
+  i === 1 ? `Centrer dans la largeur de la diapositive${many ? ', comme un seul bloc' : ''}`
+  : i === 4 ? `Centrer dans la hauteur de la diapositive${many ? ', comme un seul bloc' : ''}`
+  : `Contre la marge ${i === 0 ? 'gauche' : i === 2 ? 'droite' : i === 3 ? 'du haut' : 'du bas'}${many ? ', comme un seul bloc' : ''}`;
+const alignTitle = (s: string, i: number) =>
+  i === 1 ? 'Aligner leurs centres (dans la largeur)' : i === 4 ? 'Aligner leurs milieux (dans la hauteur)' : `Aligner leurs bords : ${s}`;
+
+/** Plusieurs éléments choisis ensemble : les placer comme un seul bloc, ou les aligner entre eux. */
+function groupBox(d: CarouselDetail, els: Element[]) {
+  const locked = els.filter((e) => e.locked).length;
+  return `<div class="cs-group fr-el">
+    <div class="fr-head"><span class="fr-ico">${icon('layers', 15)}</span><b>${els.length} éléments choisis</b><button class="ghost icon-btn" data-fr-desel title="Ne plus les choisir (Échap)">${icon('x', 14)}</button></div>
+    <p class="muted small-text fr-names">${els.map((e) => esc(elLabel(d, e))).join(' · ')}</p>
+    ${row('Sur la diapo', sides('place', placeTitle(true)))}
+    <p class="muted small-text">Ils se placent ensemble, comme un seul bloc : les écarts entre eux restent.</p>
+    ${row('Entre eux', sides('align', alignTitle))}
+    ${locked ? `<p class="muted small-text">${icon('lock', 11)} ${locked === 1 ? 'Un est verrouillé : il ne bouge pas.' : `${locked} sont verrouillés : ils ne bougent pas.`}</p>` : ''}
+    <div class="fr-acts">
+      <button class="small" data-fr-group="dup">${icon('duplicate', 13)} Dupliquer</button>
+      <button class="ghost small danger" data-fr-group="del">${icon('trash', 13)} Supprimer les ${els.length}</button>
+    </div>
+    <p class="muted small-text">Maj-clic sur un élément l’ajoute ou le retire · glisse l’un d’eux : ils bougent ensemble · les flèches les poussent.</p>
+  </div>`;
+}
+
 const shapeSvg = (svg: string) => `<svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet">${svg}</svg>`;
 
 /** Ce qu'une image montre, pour la reconnaître dans le panneau. */
@@ -92,6 +127,7 @@ function elementBox(p: Project, d: CarouselDetail, e: Element) {
     <div class="fr-head"><span class="fr-ico">${icon(ic, 15)}</span><b>${kind}</b>${role}<button class="ghost icon-btn" data-fr-desel title="Ne plus choisir (Échap)">${icon('x', 14)}</button></div>
     ${body}
     ${row('Rotation', range('rot', e.rot ?? 0, -45, 45, 1, '°'))}
+    ${row('Sur la diapo', sides('place', placeTitle(false)))}
     <div class="fr-acts">
       <button class="small" data-fr-act="front" title="Passer devant">${icon('arrowUp', 13)} Devant</button><button class="small" data-fr-act="back" title="Passer derrière">${icon('arrowDown', 13)} Derrière</button>
       <button class="small" data-fr-act="dup">${icon('duplicate', 13)} Dupliquer</button>
@@ -111,6 +147,7 @@ function addBox(d: CarouselDetail) {
 function layersBox(d: CarouselDetail, s: SlideDesign) {
   const list = s.elements ?? [];
   if (!list.length) return '';
+  const together = new Set(groupEls().map((e) => e.id));
   const name = (e: Element) =>
     e.type === 'text' ? (e.text ?? '').replace(/\*\*/g, '').split('\n')[0] || 'Texte vide'
     : e.type === 'image' ? (e.src === '@logo' ? 'Logo' : e.src ? 'Image' : 'Image à choisir')
@@ -120,22 +157,25 @@ function layersBox(d: CarouselDetail, s: SlideDesign) {
     .slice()
     .reverse()
     .map(
-      (e) => `<div class="fr-lyr ${C.el === e.id ? 'on' : ''} ${e.hidden ? 'off' : ''}" data-fr-layer="${esc(e.id)}">
+      (e) => `<div class="fr-lyr ${C.el === e.id || together.has(e.id) ? 'on' : ''} ${e.hidden ? 'off' : ''}" data-fr-layer="${esc(e.id)}">
         ${icon(TYPE[e.type][0], 13)}<span class="nm">${esc(name(e))}</span><span class="rl">${esc(elLabel(d, e))}</span>
         <span class="ib ${e.locked ? 'on' : ''}" data-fr-layer-act="lock" title="${e.locked ? 'Déverrouiller' : 'Verrouiller'}">${icon(e.locked ? 'lock' : 'unlock', 12)}</span>
         <span class="ib" data-fr-layer-act="hide" title="${e.hidden ? 'Montrer' : 'Cacher (il ne part pas à la publication)'}">${icon(e.hidden ? 'eyeOff' : 'eye', 12)}</span></div>`,
     )
     .join('');
-  return `<div class="cs-group"><span class="cs-label">Éléments · ${list.length} <span class="muted">(le premier est devant)</span></span><div class="fr-layers">${rows}</div></div>`;
+  return `<div class="cs-group"><span class="cs-label">Éléments · ${list.length} <span class="muted">(le premier est devant · Maj-clic pour en choisir plusieurs)</span></span><div class="fr-layers">${rows}</div></div>`;
 }
 
 /** L'onglet « Diapositive » d'une diapositive libre. */
 export function freeSlideTab(p: Project, d: CarouselDetail, s: SlideDesign) {
   const e = curEl();
+  const many = groupEls();
   const n = d.design.slides.length;
-  const head = e
+  const head = many.length
+    ? groupBox(d, many)
+    : e
     ? elementBox(p, d, e)
-    : `<div class="cs-group"><span class="cs-label">${unitOf(d)} ${C.slide + 1}</span><p class="muted small-text">Clique sur un élément pour le retoucher, double-clic sur un texte pour l’écrire. Tout ce que Claude a posé se déplace, s’agrandit et se tourne ; il s’aimante aux marges et aux autres éléments (⌥ pour l’en empêcher).</p></div>`;
+    : `<div class="cs-group"><span class="cs-label">${unitOf(d)} ${C.slide + 1}</span><p class="muted small-text">Clique sur un élément pour le retoucher, double-clic sur un texte pour l’écrire. Tout ce que Claude a posé se déplace, s’agrandit et se tourne ; il s’aimante aux marges et aux autres éléments (⌥ pour l’en empêcher).</p><p class="muted small-text">Pour en placer plusieurs d’un coup (les centrer ensemble…) : Maj-clic sur chacun, ou trace un cadre autour d’eux à la souris, ou ⌘A pour tous.</p></div>`;
   const foot = isStory(d) ? '' : `<div class="cs-row">${check('slide.foot', s.foot !== false, 'Pied de page (le compte et « Glisse »)')}</div>`;
   return `<div class="side-body">
     ${head}

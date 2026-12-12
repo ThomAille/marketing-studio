@@ -3,6 +3,7 @@ import { carouselApi, layoutsApi, type Element } from './carouselApi';
 import { C } from './carouselState';
 import { curEl, free, freeSlide } from './carouselFree';
 import { act, add, onEl, useMedia } from './carouselFreeActs';
+import { groupAct, setPicked, toggle } from './carouselFreeGroup';
 import { toast } from './state';
 
 /**
@@ -101,11 +102,13 @@ function set(prop: string, v: string) {
   }, label[prop] ?? prop);
 }
 
-/** Un clic du panneau ou de la barre flottante ; `false` : ce n'en était pas un. */
-export function onFreeClick(t: HTMLElement): boolean {
+/** Un clic du panneau ou de la barre flottante (`shift` : Maj enfoncée) ; `false` : ce n'en était pas un. */
+export function onFreeClick(t: HTMLElement, shift = false): boolean {
   const q = (sel: string) => t.closest<HTMLElement>(sel);
   const use = q('[data-cs-use]')?.dataset.csUse;
   if (use && C.mediaFor !== 'fond' && freeSlide()) return void useMedia(use), true;
+  const g = q('[data-fr-group]');
+  if (g) return groupAct(g.dataset.frGroup!), true;
   const a = q('[data-fr-act]');
   if (a) return act(a.dataset.frAct!, a.dataset.frArg), true;
   const s = q('[data-fr-set]');
@@ -114,14 +117,17 @@ export function onFreeClick(t: HTMLElement): boolean {
   if (plus) return add(plus.dataset.frAdd!), true;
   const layer = q('[data-fr-layer]');
   if (layer) {
-    Object.assign(C, { el: layer.dataset.frLayer!, editing: null, shapes: false });
     const la = q('[data-fr-layer-act]');
+    // Maj-clic dans la liste : l'élément rejoint (ou quitte) ceux qu'on a choisis ensemble.
+    if (shift && !la) return toggle(layer.dataset.frLayer!), true;
+    setPicked([layer.dataset.frLayer!]);
+    Object.assign(C, { editing: null, shapes: false });
     if (la) act(la.dataset.frLayerAct!);
     else free.redraw();
     return true;
   }
   if (q('[data-fr-desel]')) {
-    C.el = null;
+    setPicked([]);
     return free.redraw(), true;
   }
   const tpl = q('[data-fr-tpl]');
