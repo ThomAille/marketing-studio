@@ -4,7 +4,7 @@ import { esc } from './format';
 import { byHand } from './kinds';
 import { icon } from './icons';
 import { whenOf } from './lexicon';
-import { musicGroup } from './musicPick';
+import { musicGroup, type MusicTarget } from './musicPick';
 import { netName } from './posts';
 import { describe, isStory, MAX_SCREENS } from './storyView';
 import { checks as textChecks, TEXT_NETWORKS } from './textPostView';
@@ -85,8 +85,14 @@ function route(p: Project, d: { auto: boolean; channel: string; format: string; 
   return `À publier depuis ton téléphone : ${waits}. <button class="link-btn" ${page}>Relier ${esc(netName(d.channel))}</button> pour qu’il parte tout seul.`;
 }
 
-/** Le morceau d'un carrousel, d'un post image ou d'une story (la story part sur Instagram). */
-export const musicOf = (d: CarouselDetail) => ({ gameId: d.gameId, contentId: d.id, nets: isStory(d) ? ['instagram'] : [d.channel], pick: d.music });
+/** Le morceau d'un carrousel ou d'un post image ; ceux d'une story, un par écran (elle part sur Instagram). */
+export const musicOf = (d: CarouselDetail): MusicTarget => ({
+  gameId: d.gameId,
+  contentId: d.id,
+  nets: isStory(d) ? ['instagram'] : [d.channel],
+  pick: d.music,
+  ...(isStory(d) ? { screens: d.design.slides.map((_, i) => (i ? (d.musicScreens?.[String(i + 1)] ?? null) : d.music)) } : {}),
+});
 
 /** Publication d'un carrousel, d'un post image ou d'une story. */
 export function postPublishTab(p: Project, d: CarouselDetail, caption: string, videoProject: boolean) {

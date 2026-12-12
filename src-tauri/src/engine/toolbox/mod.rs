@@ -172,6 +172,8 @@ sont des titres de la bibliothèque du réseau, que l'utilisateur ajoute dans l'
 compte professionnel n'a que les titres permis pour un usage commercial (bibliothèque commerciale de TikTok, sons libres d'Instagram) : \
 préfère-les, et dis-le quand un titre risque de ne pas y être. Pour TikTok, regarde d'abord les tendances relevées dans \
 data/music.json (`charts`).{compose}
+- Une story part écran par écran sur Instagram, et chaque écran a sa musique : propose un morceau pour chaque écran (le même peut \
+revenir d'un écran à l'autre), et enregistre chacun avec `--ecran <n>` (1 pour le premier).
 - Demande, puis attends son choix. Quand l'utilisateur garde un titre, enregistre-le : `studio morceau {p} <contenu> \"<titre>\" \
 \"<artiste>\" --pourquoi \"<phrase>\"` (<contenu> : l'id du brouillon ou de la vidéo). L'app le montre là où l'on publie (éditeur, \
 Aujourd'hui, notification) ; `studio morceau {p} <contenu> --retirer` l'enlève. N'écris pas le morceau dans la légende.

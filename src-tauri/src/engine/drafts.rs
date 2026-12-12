@@ -15,7 +15,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use super::config::{self, Game};
 use super::textposts::{self, Raw};
@@ -78,8 +78,12 @@ pub struct Draft {
     pub error: Option<String>,
     /// Dernier essai manqué, un autre suivra (en-tête `note`).
     pub note: Option<String>,
-    /// Le morceau à ajouter dans Instagram ou TikTok au moment de publier (music.rs).
+    /// Le morceau à ajouter dans Instagram ou TikTok au moment de publier (music.rs) ; pour une story,
+    /// celui du premier écran.
     pub music: Option<super::music::Pick>,
+    /// Story : les morceaux des écrans suivants (écran 2, 3… → morceau), chacun part avec le sien.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub music_screens: BTreeMap<u32, super::music::Pick>,
 }
 
 fn drafts_dir(ws: &Workspace, game_id: &str) -> PathBuf {
@@ -190,6 +194,7 @@ fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
         error: get(&header, "error").map(String::from),
         note: get(&header, "note").map(String::from),
         music: None,
+        music_screens: BTreeMap::new(),
     };
     Some((draft, raw))
 }
@@ -218,7 +223,11 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
     textposts::place(ws, &mut out, &raws, chrono::Utc::now())?;
     let mut picks = super::music::load(ws).picks;
     for d in out.iter_mut() {
-        d.music = picks.remove(&super::music::draft_key(&d.game_id, &d.id));
+        let key = super::music::draft_key(&d.game_id, &d.id);
+        d.music = picks.remove(&key);
+        if d.format == "story" {
+            d.music_screens = super::music::take_screens(&mut picks, &key);
+        }
     }
     // Images des diapositives : le fichier, s'il existe (un visuel de la médiathèque, ou @generated/…).
     for d in out.iter_mut().filter(|d| d.slides.iter().any(|s| s.image.is_some())) {

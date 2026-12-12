@@ -49,8 +49,11 @@ pub struct Detail {
     pub image_roles: &'static [(&'static str, &'static str)],
     /// Le compte du projet, tel que le pied de page l'écrit.
     pub handle: String,
-    /// Le morceau à ajouter dans Instagram ou TikTok au moment de publier, s'il y en a un.
+    /// Le morceau à ajouter dans Instagram ou TikTok au moment de publier, s'il y en a un (story : celui
+    /// du premier écran).
     pub music: Option<crate::engine::music::Pick>,
+    /// Story : les morceaux des écrans suivants (écran 2, 3… → morceau).
+    pub music_screens: std::collections::BTreeMap<u32, crate::engine::music::Pick>,
     /// Les stickers qu'un écran de story peut prévoir : (id, nom).
     pub sticker_kinds: &'static [(&'static str, &'static str)],
     /// Les couleurs du projet : fonds (clair, sombre, vive, accent) et couleurs de texte (encre, papier, vive, accent, blanc).
@@ -157,6 +160,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         image_roles: element::IMAGE_ROLES,
         handle: look.handle.clone(),
         music: draft.music,
+        music_screens: draft.music_screens,
         sticker_kinds: story::KINDS,
         backgrounds: [("clair", &look.paper), ("sombre", &look.shade), ("vive", &look.vive), ("accent", &look.accent)]
             .iter()
