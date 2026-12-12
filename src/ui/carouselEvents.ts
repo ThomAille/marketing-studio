@@ -10,6 +10,7 @@ import { bindCanvas, blockSize, nudge, pinMessage, place, sizesNow } from './car
 import { C, openCarousel, type SideTab } from './carouselState';
 import { free } from './carouselFree';
 import { freeKey } from './carouselFreeActs';
+import { groupKey } from './carouselFreeGroup';
 import { onFreeChange, onFreeClick, onFreeInput, onFreeSubmit } from './carouselFreeEvents';
 import { beforeFormatChange } from './formatSwitch';
 import { refreshWaiting } from './media';
@@ -23,7 +24,7 @@ import { currentProject, toast } from './state';
 
 /** Les clics, saisies, gestes et raccourcis de l'Atelier des carrousels. */
 
-function onClick(t: HTMLElement) {
+function onClick(t: HTMLElement, shift = false) {
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
   const opened = data('data-cs-open');
   if (opened) {
@@ -85,7 +86,7 @@ function onClick(t: HTMLElement) {
     C.mediaFor = 'image';
     return renderCarousel();
   }
-  if (onFreeClick(t)) return;
+  if (onFreeClick(t, shift)) return;
   return onSlideClick(t, data, d);
 }
 
@@ -206,7 +207,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   const before = chatHooks.emptyView;
   chatHooks.emptyView = (context) => (C.detail && context === C.detail.context ? emptyChat(C.detail) : (before?.(context) ?? null));
   // Les cartes des créations vivent aussi hors de l'éditeur (accueil de l'Atelier).
-  document.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
+  document.addEventListener('click', (ev) => onClick(ev.target as HTMLElement, ev.shiftKey));
   const root = $('#view-atelier')!;
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
@@ -345,7 +346,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
       ev.preventDefault();
       return undoRedo(!ev.shiftKey);
     }
-    if (freeKey(ev)) return;
+    if (groupKey(ev) || freeKey(ev)) return;
     if (cmd) return;
     if (ev.key === 'Escape') {
       Object.assign(C, { block: null, commenting: false, pin: null, el: null, shapes: false });
