@@ -30,10 +30,17 @@ pub fn mark_instagram_published(state: State<'_, AppState>, game_id: String, pos
 }
 
 /// Le morceau à ajouter dans Instagram ou TikTok en publiant ce contenu (brouillon ou vidéo), écrit à la main ;
-/// sans titre ni artiste, il est retiré. Renvoie le morceau gardé.
+/// sans titre ni artiste, il est retiré. `screen` : l'écran d'une story (1 pour le premier). Renvoie le morceau gardé.
 #[tauri::command]
-pub fn music_pick_save(state: State<'_, AppState>, game_id: String, content_id: String, title: Option<String>, artist: Option<String>) -> CmdResult<Option<Pick>> {
-    let key = music::content_key(&state.ws, &game_id, &content_id).map_err(err)?;
+pub fn music_pick_save(
+    state: State<'_, AppState>,
+    game_id: String,
+    content_id: String,
+    title: Option<String>,
+    artist: Option<String>,
+    screen: Option<u32>,
+) -> CmdResult<Option<Pick>> {
+    let key = music::pick_key(&state.ws, &game_id, &content_id, screen).map_err(err)?;
     let clean = |v: Option<String>| v.map(|v| v.trim().chars().take(120).collect::<String>()).filter(|v| !v.is_empty());
     let pick = match (clean(title), clean(artist)) {
         (Some(title), Some(artist)) => Some(Pick { title, artist, url: None, why: None, country: String::new(), by: Some("toi".into()) }),

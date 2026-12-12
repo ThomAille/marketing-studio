@@ -93,6 +93,12 @@ button.ed-when:hover:not(:disabled) { border-color: var(--accent-line, var(--bor
 .music-own summary { cursor: pointer; font-size: 12.5px; color: var(--fg-muted); }
 .music-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-top: 6px; }
 .music-form input { min-width: 0; }
+.music-form.screens { grid-template-columns: auto 1fr 1fr auto; }
+.music-screens { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.music-screens li { display: grid; grid-template-columns: 58px 1fr auto; gap: 8px; align-items: start; font-size: 13px; line-height: 1.4; }
+.music-screens .ms-n { font: 500 10.5px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-label); padding-top: 3px; }
+.music-screens .ms-acts { display: flex; gap: 2px; }
+.music-screens .ms-acts .icon-btn { width: 24px; height: 24px; padding: 4px; }
 .hand-meta.music-line { display: inline-flex; align-items: center; gap: 5px; }
 
 /* ---------- Contenus : le tableau de l'idée à la publication */

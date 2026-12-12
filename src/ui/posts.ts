@@ -1,7 +1,7 @@
 // Posts texte, carrousels, posts image et stories : leur ligne dans Aujourd'hui (à valider, à publier),
 // leur vignette dans le Planning. Ils se créent et se retouchent dans Contenus (create.ts, carousel.ts, textPost.ts).
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
-import { api, type Draft } from './api';
+import { api, type Draft, type MusicPick } from './api';
 import { PLATFORM_LABEL, esc, fileUrl, shortDay } from './format';
 import { FORMAT_CHIP } from './editorBar';
 import { cleanTitle } from './lexicon';
@@ -127,6 +127,15 @@ export function postTile(d: Draft, today: string) {
 /** Les réseaux qui laissent ajouter un morceau en publiant (le même tableau que musicPick.ts, sans s'importer l'un l'autre). */
 const MUSIC_ON = ['instagram', 'tiktok'];
 
+/** Les morceaux à ajouter : celui du contenu, ou un par écran pour une story (n : l'écran, 0 hors story). */
+function picksOf(d: Draft): { n: number; pick: MusicPick }[] {
+  if (!MUSIC_ON.includes(d.channel)) return [];
+  const more = Object.entries(d.musicScreens ?? {}).map(([n, pick]) => ({ n: Number(n), pick }));
+  if (d.format !== 'story' || !more.length) return d.music ? [{ n: 0, pick: d.music }] : [];
+  return [...(d.music ? [{ n: 1, pick: d.music }] : []), ...more].sort((a, b) => a.n - b.n);
+}
+const pickText = (x: { n: number; pick: MusicPick }) => `${x.n ? `Écran ${x.n} : ` : ''}${x.pick.title} — ${x.pick.artist}`;
+
 /** Lignes « à publier » : posts validés dont l'heure est venue (jusqu'à deux jours après). */
 export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now()) {
   return drafts
@@ -140,11 +149,11 @@ export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now())
           <span class="hand-meta">${esc(netName(d.channel))} · ${esc(when(d, today))} · ${esc(d.gameName)}</span>
           <span class="hand-meta">${d.error ? `Envoi automatique arrêté : ${esc(d.error)}` : d.format === 'story' ? `${esc(kindLabel(d))} validée, à publier depuis ton téléphone${d.stickers.length ? ' avec ses stickers' : ''}` : `${esc(kindLabel(d))} validé, à coller sur ${esc(netName(d.channel))}`}</span>
           ${d.format === 'story' ? stickerList(d) : ''}
-          ${d.music && MUSIC_ON.includes(d.channel) ? `<span class="hand-meta music-line">${icon('music', 12)} Musique à ajouter : « ${esc(d.music.title)} » — ${esc(d.music.artist)}</span>` : ''}
+          ${picksOf(d).length ? `<span class="hand-meta music-line">${icon('music', 12)} Musique à ajouter : ${picksOf(d).map((x) => `${x.n ? `écran ${x.n} ` : ''}« ${esc(x.pick.title)} » — ${esc(x.pick.artist)}`).join(' · ')}</span>` : ''}
         </span>
         <span class="todo-actions">
           ${copyButton(d, k)}
-          ${d.music && MUSIC_ON.includes(d.channel) ? `<button class="small" data-post="music|${k}" title="Copie le titre et l’artiste, à chercher dans ${esc(netName(d.channel))}">${icon('music', 13)} Morceau</button>` : ''}
+          ${picksOf(d).length ? `<button class="small" data-post="music|${k}" title="Copie le titre et l’artiste, à chercher dans ${esc(netName(d.channel))}">${icon('music', 13)} ${picksOf(d).length > 1 ? 'Morceaux' : 'Morceau'}</button>` : ''}
           ${d.format === 'carousel' ? `<button class="small" data-post="${d.channel === 'linkedin' ? 'pdf' : 'images'}|${k}">${icon('download', 13)} ${d.channel === 'linkedin' ? 'PDF' : 'Images'}</button>` : ''}
           ${d.format === 'image' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Image</button>` : ''}
           ${d.format === 'text' && d.imageSrc ? `<button class="small" data-post="photo|${k}" title="Montre l’image dans le Finder, à joindre au post">${icon('image', 13)} Image</button>` : ''}
@@ -191,9 +200,9 @@ export function initPosts(deps: Deps) {
         deps.toast(d.format === 'text' ? 'Texte copié' : d.format === 'story' ? 'Stickers copiés' : 'Légende copiée');
         return;
       }
-      if (action === 'music' && d.music) {
-        await navigator.clipboard.writeText(`${d.music.title} — ${d.music.artist}`);
-        deps.toast('Titre du morceau copié');
+      if (action === 'music' && picksOf(d).length) {
+        await navigator.clipboard.writeText(picksOf(d).map(pickText).join('\n'));
+        deps.toast(picksOf(d).length > 1 ? 'Titres des morceaux copiés' : 'Titre du morceau copié');
         return;
       }
       if (action === 'open') return void openUrl(COMPOSE[d.channel]);

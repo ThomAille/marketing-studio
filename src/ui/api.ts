@@ -325,8 +325,10 @@ export type Draft = {
   error: string | null;
   /** Dernier essai manqué, un autre suivra. */
   note: string | null;
-  /** Morceau à ajouter sur le réseau en publiant (carrousel, image, story). */
+  /** Morceau à ajouter sur le réseau en publiant (carrousel, image ; story : celui du premier écran). */
   music: MusicPick | null;
+  /** Story : les morceaux des écrans suivants (« 2 », « 3 »… → morceau). */
+  musicScreens?: Record<string, MusicPick>;
 };
 
 export type CommentStats = {
