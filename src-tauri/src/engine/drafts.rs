@@ -287,10 +287,27 @@ pub fn create(ws: &Workspace, game_id: &str, draft_id: &str, header: &[(&str, &s
 }
 
 /// Un identifiant libre pour un nouveau brouillon : « <base>-AAAAMMJJ », puis « -2 », « -3 »…
+/// Celui d'un brouillon supprimé ne resert pas : sa conversation, ses morceaux et ses versions sont rangés
+/// sous cet id, un nouveau brouillon les reprendrait.
 pub fn free_id(ws: &Workspace, game_id: &str, base: &str) -> String {
     let dir = drafts_dir(ws, game_id);
+    let trash = ws.data().join("trash");
+    let taken = |id: &str| {
+        dir.join(format!("{id}.md")).exists()
+            || trash.join(format!("{game_id}-{id}.md")).exists()
+            || super::chat::store_file(ws, &super::carousel::context(game_id, id)).exists()
+    };
     let base = format!("{base}-{}", chrono::Local::now().format("%Y%m%d"));
-    (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|id| !dir.join(format!("{id}.md")).exists()).unwrap_or(base)
+    (1..).map(|n| if n == 1 { base.clone() } else { format!("{base}-{n}") }).find(|id| !taken(id)).unwrap_or(base)
+}
+
+/// Une place libre dans data/trash/ pour `name` (« <projet>-<id>.md »…) : « -2 », « -3 »… avant l'extension,
+/// si un fichier du même nom y est déjà. La corbeille n'écrase jamais ce qu'elle garde.
+pub fn trash_file(ws: &Workspace, name: &str) -> Result<PathBuf> {
+    let trash = ws.data().join("trash");
+    fs::create_dir_all(&trash)?;
+    let (stem, ext) = name.split_once('.').map(|(s, e)| (s, format!(".{e}"))).unwrap_or((name, String::new()));
+    Ok((1..).map(|n| trash.join(if n == 1 { name.to_string() } else { format!("{stem}-{n}{ext}") })).find(|p| !p.exists()).unwrap_or_else(|| trash.join(name)))
 }
 
 fn find(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<(Game, Draft)> {
@@ -380,9 +397,7 @@ pub fn comment_ref(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<(Str
 
 pub fn remove(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<()> {
     let path = path_of(ws, game_id, draft_id)?;
-    let trash = ws.data().join("trash");
-    fs::create_dir_all(&trash)?;
-    fs::rename(&path, trash.join(format!("{game_id}-{draft_id}.md")))?;
+    fs::rename(&path, trash_file(ws, &format!("{game_id}-{draft_id}.md"))?)?;
     super::carousel::remove(ws, game_id, draft_id);
     Ok(())
 }
@@ -442,6 +457,33 @@ pub async fn publish_article(ws: &Workspace, game_id: &str, draft_id: &str, site
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_deleted_draft_never_gives_its_id_to_a_new_one() {
+        let root = std::env::temp_dir().join(format!("drafts-ids-{}", std::process::id()));
+        let ws = Workspace { root: root.clone() };
+        std::fs::create_dir_all(ws.game_dir("jeu")).unwrap();
+        let first = free_id(&ws, "jeu", "story");
+        create(&ws, "jeu", &first, &[("format", "story")], "").unwrap();
+        // Sa conversation reste rangée sous son id quand il part à la corbeille.
+        let chat = super::super::chat::store_file(&ws, &super::super::carousel::context("jeu", &first));
+        std::fs::create_dir_all(chat.parent().unwrap()).unwrap();
+        std::fs::write(&chat, "{}").unwrap();
+        remove(&ws, "jeu", &first).unwrap();
+        let second = free_id(&ws, "jeu", "story");
+        assert_eq!(second, format!("{first}-2"));
+        // La corbeille vidée, la conversation restée suffit à garder l'id pris.
+        std::fs::remove_dir_all(ws.data().join("trash")).unwrap();
+        assert_eq!(free_id(&ws, "jeu", "story"), second);
+        // Deux brouillons du même nom supprimés : la corbeille garde les deux.
+        for _ in 0..2 {
+            create(&ws, "jeu", "pareil", &[("format", "story")], "").unwrap();
+            remove(&ws, "jeu", "pareil").unwrap();
+        }
+        assert!(ws.data().join("trash/jeu-pareil.md").is_file());
+        assert!(ws.data().join("trash/jeu-pareil-2.md").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn comment_draft_keeps_its_reference() {

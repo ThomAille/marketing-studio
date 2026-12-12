@@ -103,9 +103,7 @@ pub fn last(ws: &Workspace, project: &str, id: &str) -> Option<Version> {
 /// Le carrousel quitte l'Atelier : ses versions partent avec lui à la corbeille.
 pub fn remove(ws: &Workspace, project: &str, id: &str) {
     let path = file(ws, project, id);
-    if path.is_file() {
-        let trash = ws.data().join("trash");
-        let _ = fs::create_dir_all(&trash);
-        let _ = fs::rename(&path, trash.join(format!("{project}-{id}.versions.json")));
+    if let (true, Ok(to)) = (path.is_file(), super::super::drafts::trash_file(ws, &format!("{project}-{id}.versions.json"))) {
+        let _ = fs::rename(&path, to);
     }
 }
