@@ -373,8 +373,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn workspace() -> Workspace {
-        let root = std::env::temp_dir().join(format!("music-keys-{}", std::process::id()));
+    /// Un dossier par test : les tests tournent en même temps, et chacun efface le sien en partant.
+    fn workspace(name: &str) -> Workspace {
+        let root = std::env::temp_dir().join(format!("music-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("config/games/g/drafts")).unwrap();
         fs::create_dir_all(root.join("config/games/g/atelier")).unwrap();
@@ -393,7 +394,7 @@ mod tests {
 
     #[test]
     fn a_pick_is_kept_under_its_draft_or_its_video() {
-        let ws = workspace();
+        let ws = workspace("keys");
         assert_eq!(content_key(&ws, "g", "carrousel-1").unwrap(), "g/draft/carrousel-1");
         assert_eq!(content_key(&ws, "g", "video-1").unwrap(), "g/video-1");
         assert!(content_key(&ws, "g", "inconnu").is_err());
@@ -408,7 +409,7 @@ mod tests {
 
     #[test]
     fn each_screen_of_a_story_has_its_own_pick() {
-        let ws = workspace();
+        let ws = workspace("screens");
         fs::write(ws.game_dir("g").join("drafts/story-1.md"), "---\nchannel: instagram\nformat: story\ntitle: S\n---\n").unwrap();
         assert_eq!(pick_key(&ws, "g", "story-1", None).unwrap(), "g/draft/story-1");
         assert_eq!(pick_key(&ws, "g", "story-1", Some(1)).unwrap(), "g/draft/story-1");
