@@ -39,6 +39,9 @@ fn help() -> String {
   studio voix --liste                              les voix de l'app
   studio clip <projet> <image> \"<mouvement, en anglais>\" [--secondes 4] [--format 9:16|3:4|1:1|16:9]
               [--parole <voix.wav>] [--sortie <nom.mp4>]
+  studio morceau <projet> <contenu> \"<titre>\" \"<artiste>\" [--pourquoi \"<phrase>\"] [--lien <url>]
+                                                   le morceau choisi avec l'utilisateur, à ajouter en publiant
+  studio morceau <projet> <contenu> --retirer      retire le morceau proposé
   studio attendre [<fichier>…]                     attend la fin d'un travail (tous ceux en cours sans fichier)
   studio monter <projet>/<post> […]                monte des vidéos de posts.json
 
@@ -68,6 +71,7 @@ pub fn run(args: &[String]) -> i32 {
             None => Err(anyhow!("--travail <id>")),
         },
         Some("musique") => music(&ws, rest),
+        Some("morceau") => super::song::run(&ws, rest),
         Some("voix") => speech(&ws, rest),
         Some("clip") => clip(&ws, rest),
         Some("attendre") => wait_for(&ws, rest),
@@ -81,13 +85,13 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 #[derive(Default)]
-struct Parsed {
-    pos: Vec<String>,
-    opts: BTreeMap<String, String>,
-    flags: Vec<String>,
+pub(super) struct Parsed {
+    pub(super) pos: Vec<String>,
+    pub(super) opts: BTreeMap<String, String>,
+    pub(super) flags: Vec<String>,
 }
 
-fn parse(args: &[String], valued: &[&str], bare: &[&str]) -> Result<Parsed> {
+pub(super) fn parse(args: &[String], valued: &[&str], bare: &[&str]) -> Result<Parsed> {
     let mut p = Parsed::default();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -108,7 +112,7 @@ fn number<T: std::str::FromStr>(p: &Parsed, name: &str) -> Result<Option<T>> {
     p.opts.get(name).map(|v| v.replace(',', ".").parse::<T>().map_err(|_| anyhow!("--{name} : un nombre (reçu « {v} »)"))).transpose()
 }
 
-fn project(ws: &Workspace, id: Option<&String>, usage: &str) -> Result<Game> {
+pub(super) fn project(ws: &Workspace, id: Option<&String>, usage: &str) -> Result<Game> {
     let Some(id) = id else { bail!("Usage : {usage}") };
     let ok = !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     match ok.then(|| config::load_game(ws, id)) {

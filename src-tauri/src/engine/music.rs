@@ -48,7 +48,9 @@ pub struct Chart {
     pub songs: Vec<Song>,
 }
 
-/// Le son proposé pour un post.
+/// Le morceau proposé pour un contenu, à ajouter dans l'app du réseau au moment de publier (aucune API
+/// ne le pose) : choisi chaque jour pour les vidéos TikTok, ou avec l'utilisateur dans la conversation
+/// (`studio morceau`) pour une vidéo, un carrousel, une image ou une story.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pick {
@@ -58,8 +60,52 @@ pub struct Pick {
     pub url: Option<String>,
     #[serde(default)]
     pub why: Option<String>,
-    /// Pays du classement (FR, US…).
+    /// Pays du classement (FR, US…) ; vide pour un titre choisi dans la conversation.
+    #[serde(default)]
     pub country: String,
+    /// « claude » (proposé dans la conversation, accepté par l'utilisateur) ou « toi » (écrit dans l'éditeur) ;
+    /// absent : le choix quotidien parmi les tendances TikTok.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+/// La clé d'un brouillon (carrousel, image, story) dans `picks` ; celle d'une vidéo est `<unité>/<post>`.
+pub fn draft_key(game: &str, id: &str) -> String {
+    format!("{game}/draft/{id}")
+}
+
+/// La clé d'un contenu du projet : un brouillon de drafts/, sinon une vidéo (Atelier ou posts.json),
+/// rangée sous le post qu'elle devient dans le calendrier.
+pub fn content_key(ws: &Workspace, game_id: &str, id: &str) -> Result<String> {
+    let ok = |s: &str| !s.is_empty() && s.len() <= 80 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !ok(game_id) || !ok(id) {
+        bail!("Contenu inconnu : {id}");
+    }
+    let dir = ws.game_dir(game_id);
+    if dir.join("drafts").join(format!("{id}.md")).is_file() {
+        return Ok(draft_key(game_id, id));
+    }
+    let game = super::config::load_game(ws, game_id)?;
+    let post = if dir.join("atelier").join(format!("{id}.json")).is_file() {
+        let linked = super::atelier::linked_post(ws, game_id, id);
+        Some(linked.or_else(|| super::atelier::work_post(ws, game_id, id).ok().map(|p| p.id)).unwrap_or_else(|| id.to_string()))
+    } else {
+        super::config::load_posts(ws, game_id)?.into_iter().find(|p| p.id == id).map(|p| p.id)
+    };
+    match post {
+        Some(p) => Ok(state::key(&game.unit(), &p)),
+        None => bail!("Contenu inconnu dans {game_id} : {id} (un brouillon de drafts/, une vidéo de l'Atelier ou de posts.json)"),
+    }
+}
+
+/// Pose (ou retire, avec `None`) le morceau proposé pour un contenu.
+pub fn set_pick(ws: &Workspace, key: &str, pick: Option<Pick>) -> Result<()> {
+    let mut file = load(ws);
+    match pick {
+        Some(p) => file.picks.insert(key.to_string(), p),
+        None => file.picks.remove(key),
+    };
+    save(ws, &file)
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -272,7 +318,7 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
                     let Some(song) = c.rank.and_then(|r| charts[w.country].songs.iter().find(|s| s.rank == r)) else { continue };
                     file.picks.insert(
                         w.key.clone(),
-                        Pick { title: song.title.clone(), artist: song.artist.clone(), url: song.url.clone(), why: c.why, country: w.country.to_string() },
+                        Pick { title: song.title.clone(), artist: song.artist.clone(), url: song.url.clone(), why: c.why, country: w.country.to_string(), by: None },
                     );
                 }
             }
@@ -292,6 +338,39 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn workspace() -> Workspace {
+        let root = std::env::temp_dir().join(format!("music-keys-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("config/games/g/drafts")).unwrap();
+        fs::create_dir_all(root.join("config/games/g/atelier")).unwrap();
+        fs::create_dir_all(root.join("data")).unwrap();
+        let game = json!({
+            "id": "g", "name": "G", "language": "fr", "active": true, "slots": [], "pitch": "", "audience": "", "tone": "",
+            "ctaLines": { "instagram": "", "links": "" }, "endCard": { "title": "G", "lines": [] }, "hashtags": { "core": [], "pool": [] },
+            "brand": { "gold": "#3fb6a8", "accent": "#3fb6a8", "ink": "#1d1b24", "parchment": "#f6f3ec", "font": "", "titleFont": "" },
+            "assets": { "source": "", "fonts": {} }, "images": {}, "media": [], "rules": []
+        });
+        fs::write(root.join("config/games/g/game.json"), game.to_string()).unwrap();
+        fs::write(root.join("config/games/g/drafts/carrousel-1.md"), "---\nchannel: instagram\ntitle: T\n---\n").unwrap();
+        fs::write(root.join("config/games/g/atelier/video-1.json"), "{}").unwrap();
+        Workspace { root }
+    }
+
+    #[test]
+    fn a_pick_is_kept_under_its_draft_or_its_video() {
+        let ws = workspace();
+        assert_eq!(content_key(&ws, "g", "carrousel-1").unwrap(), "g/draft/carrousel-1");
+        assert_eq!(content_key(&ws, "g", "video-1").unwrap(), "g/video-1");
+        assert!(content_key(&ws, "g", "inconnu").is_err());
+        assert!(content_key(&ws, "g", "../x").is_err());
+        let pick = Pick { title: "Titre".into(), artist: "Artiste".into(), url: None, why: None, country: String::new(), by: Some("claude".into()) };
+        set_pick(&ws, "g/draft/carrousel-1", Some(pick)).unwrap();
+        assert_eq!(load(&ws).picks["g/draft/carrousel-1"].by.as_deref(), Some("claude"));
+        set_pick(&ws, "g/draft/carrousel-1", None).unwrap();
+        assert!(load(&ws).picks.is_empty());
+        let _ = fs::remove_dir_all(&ws.root);
+    }
 
     #[test]
     fn countries_follow_the_language() {

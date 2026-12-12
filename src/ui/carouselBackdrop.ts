@@ -14,7 +14,8 @@ const COLOR_LABEL: Record<string, string> = { clair: 'Clair', sombre: 'Sombre', 
 
 /** La diapositive a-t-elle une image en fond (pour régler le voile) ou une couleur (pour l'effet) ? */
 function backKind(d: CarouselDetail, s: SlideDesign): 'image' | 'color' {
-  const picture = !!d.pictures[C.slide];
+  // Une diapositive libre porte ses images en éléments (chacune son voile) : son fond est une couleur, un fond ou une photo.
+  const picture = !s.elements && !!d.pictures[C.slide];
   const bg = s.background ?? '';
   if (picture && (['plein-cadre', 'photo'].includes(s.layout) || bg === 'image' || (s.layout === 'couverture' && !bg))) return 'image';
   if (bg.startsWith('photo:')) return 'image';
@@ -60,7 +61,7 @@ export function backdropBox(p: Project, d: CarouselDetail, s: SlideDesign) {
   return `<div class="cs-group"><span class="cs-label">Fond</span>
     <div class="cs-row"><button class="cs-swatch auto ${bg ? '' : 'on'}" data-cs-bg="" title="${esc(auto)}">A</button>${d.backgrounds
       .map(([name, c]) => `<button class="cs-swatch ${bg === name ? 'on' : ''}" style="--c:${esc(c)}" data-cs-bg="${esc(name)}" title="${esc(COLOR_LABEL[name] ?? name)}"></button>`)
-      .join('')}<button class="small ${bg === 'image' ? 'on' : ''}" data-cs-bg="image" ${s.image ? '' : 'disabled title="Choisis d’abord une image"'}>${icon('image', 13)} Son image</button></div>
+      .join('')}${s.elements ? '' : `<button class="small ${bg === 'image' ? 'on' : ''}" data-cs-bg="image" ${s.image ? '' : 'disabled title="Choisis d’abord une image"'}>${icon('image', 13)} Son image</button>`}</div>
     ${own ? `<div class="cs-bks">${own}</div>` : ''}
     ${photoRow(p, s)}
     ${backKind(d, s) === 'image' ? veilRow(s) : effectRow(d, s)}

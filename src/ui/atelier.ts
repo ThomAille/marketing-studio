@@ -7,7 +7,7 @@ import { addNote, pick, save, sendNotes, setPostField, setSceneField, toCalendar
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
 import { mountPlayer, playerProps } from './atelierPlayer';
 import {
-  barView, clock, emptyChat, notesView, pinsView, sceneStart, showOffset, sideView, transportView, workView, type SideTab,
+  barView, clock, emptyChat, notesView, pinsView, sceneStart, showOffset, sideView, transportView, videoMusic, workView, type SideTab,
 } from './atelierView';
 import { boardView } from './board';
 import { draftList } from './drafts';
@@ -16,6 +16,7 @@ import { prefillChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { PILLAR_LABEL } from './format';
 import { app, currentProject } from './state';
+import { onMusicClick, onMusicSubmit } from './musicPick';
 
 /**
  * L'Atelier d'un projet : la liste de ses vidéos en création, et l'espace de travail d'une vidéo —
@@ -257,8 +258,15 @@ export function atelierRouteChanged() {
 
 // ---------------------------------------------------------------- événements
 
+/** Le morceau de la vidéo ouverte (encart Musique de l'onglet Publication). */
+const musicTarget = () => {
+  const p = currentProject();
+  return p && A.detail?.post ? videoMusic(p, A.detail) : null;
+};
+
 function onClick(t: HTMLElement) {
   if (onVoiceClick(t)) return;
+  if (onMusicClick(t, musicTarget(), () => void loadDetail())) return;
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
   const p = projectId();
   const openId = data('data-atelier-open');
@@ -434,6 +442,7 @@ export async function initAtelier(refresh: () => Promise<void>) {
     if (t.matches('[data-scene-field], [data-post-field]')) liveCounter(t);
   });
   root.addEventListener('submit', (ev) => {
+    if (onMusicSubmit(ev.target as HTMLFormElement, musicTarget(), () => void loadDetail())) return ev.preventDefault();
     const form = (ev.target as HTMLElement).closest('[data-pin-form]');
     if (!form) return;
     ev.preventDefault();

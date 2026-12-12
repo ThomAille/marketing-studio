@@ -1,11 +1,12 @@
 //! Commandes de l'interface pour publier un post soi-même : télécharger sa vidéo, dire qu'un
-//! Reel Instagram (compte pas connecté) est publié.
+//! Reel Instagram (compte pas connecté) est publié, noter le morceau à ajouter sur le réseau.
 
 use chrono::{DateTime, Utc};
 use tauri::State;
 
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::journal::Logger;
+use crate::engine::music::{self, Pick};
 use crate::engine::{config, time, unlinked};
 
 /// Copie la vidéo rendue du post dans ~/Downloads ; renvoie le chemin du fichier.
@@ -26,4 +27,19 @@ pub fn mark_instagram_published(state: State<'_, AppState>, game_id: String, pos
     let shown = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(|u| format!(" — {u}")).unwrap_or_default();
     Logger::new(&state.ws).info(format!("Instagram : {game_id}/{post_id} publié à la main{shown}"));
     Ok(())
+}
+
+/// Le morceau à ajouter dans Instagram ou TikTok en publiant ce contenu (brouillon ou vidéo), écrit à la main ;
+/// sans titre ni artiste, il est retiré. Renvoie le morceau gardé.
+#[tauri::command]
+pub fn music_pick_save(state: State<'_, AppState>, game_id: String, content_id: String, title: Option<String>, artist: Option<String>) -> CmdResult<Option<Pick>> {
+    let key = music::content_key(&state.ws, &game_id, &content_id).map_err(err)?;
+    let clean = |v: Option<String>| v.map(|v| v.trim().chars().take(120).collect::<String>()).filter(|v| !v.is_empty());
+    let pick = match (clean(title), clean(artist)) {
+        (Some(title), Some(artist)) => Some(Pick { title, artist, url: None, why: None, country: String::new(), by: Some("toi".into()) }),
+        (None, None) => None,
+        _ => return Err("Il faut le titre et l'artiste".into()),
+    };
+    music::set_pick(&state.ws, &key, pick.clone()).map_err(err)?;
+    Ok(pick)
 }

@@ -209,10 +209,12 @@ pub fn session(ws: &Workspace, studio: &Studio, tz: Tz, games: &[(Game, Vec<Post
         }
     }
     let (title, subtitle, mut body) = session_text(&todo, copied);
-    // Son tendance proposé pour le TikTok du jour (à choisir dans l'éditeur en finissant le brouillon).
+    // Le morceau à ajouter en finissant le brouillon (Instagram ou TikTok) : choisi avec Claude, ou la tendance TikTok du jour.
     let picks = super::music::load(ws).picks;
-    if let Some(p) = todo.iter().filter(|t| t.network == "tiktok").find_map(|t| picks.get(&t.key)) {
-        body.push_str(&format!(" · Son TikTok : « {} » — {}", p.title, p.artist));
+    let music = todo.iter().filter(|t| t.network == "tiktok" || t.network == "instagram").find_map(|t| picks.get(&t.key).map(|p| (t, p)));
+    if let Some((t, p)) = music {
+        let net = if t.network == "tiktok" { "TikTok" } else { "Instagram" };
+        body.push_str(&format!(" · Musique {net} : « {} » — {}", p.title, p.artist));
     }
     if let Err(e) = notify::show(&title, &subtitle, &body) {
         log.error(format!("Notification des brouillons : {e:#}"));

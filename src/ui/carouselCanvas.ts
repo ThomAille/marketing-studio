@@ -2,6 +2,7 @@ import type { BlockEdit, CarouselDetail, SlideDesign } from './carouselApi';
 import { C } from './carouselState';
 import { BLOCK_LABEL, emptyStage, pinForm } from './carouselView';
 import { $, paint } from './atelierState';
+import { drawFree, freeCancel, freeDown, freeMove, freeUp, labelAt } from './carouselFree';
 
 /**
  * La diapositive en grand : mise à l'échelle, choix d'un bloc, déplacement et largeur à la souris,
@@ -30,6 +31,7 @@ export function fitFrame() {
   frame.style.height = `${Math.round(d.height * k)}px`;
   frame.style.setProperty('--k', String(k));
   drawSelection();
+  drawFree();
 }
 
 /** La feuille de style des diapositives (polices et couleurs du projet), une fois dans la page. */
@@ -50,16 +52,23 @@ export function renderStage(d: CarouselDetail) {
   const frame = $('#cs-frame');
   if (!frame) return;
   // Pendant l'écriture directe, la diapositive reste telle quelle.
-  if (C.editing && blockEl(C.editing)?.isContentEditable) return;
+  if (C.editing && $('#cs-frame [contenteditable]')) return;
   const html = d.slides[C.slide];
+  const free = !!d.design.slides[C.slide]?.elements;
   frame.classList.toggle('commenting', C.commenting);
   frame.classList.toggle('empty', !html);
-  paint(frame, html ? `<div class="cs-scale">${html}</div><div class="cs-sel" id="cs-sel" hidden><i class="cs-handle" data-cs-handle title="Tire pour changer la largeur"></i><span class="cs-sel-name"></span></div><div class="cs-guides"><i class="cs-guide v" hidden></i><i class="cs-guide h" hidden></i></div>${C.pin ? pinForm(C.pin.x, C.pin.y) : ''}` : emptyStage(d));
+  frame.classList.toggle('is-free', free);
+  // Une diapositive libre a son cadre à poignées (carouselFree.ts) ; une mise en page fixe, celui de ses blocs.
+  const blocks = '<div class="cs-sel" id="cs-sel" hidden><i class="cs-handle" data-cs-handle title="Tire pour changer la largeur"></i><span class="cs-sel-name"></span></div><div class="cs-guides"><i class="cs-guide v" hidden></i><i class="cs-guide h" hidden></i></div>';
+  // Sur une diapositive libre, le cadre des blocs ne sert plus qu'au sticker d'un écran de story.
+  const over = free ? `<div class="fr-over" id="fr-over"></div><div class="cs-guides" id="fr-guides"></div>${blocks}` : blocks;
+  paint(frame, html ? `<div class="cs-scale">${html}</div>${over}${C.pin ? pinForm(C.pin.x, C.pin.y) : ''}` : emptyStage(d));
   fitFrame();
   const hint = $('#cs-hint');
   if (hint)
     hint.textContent = !html ? ''
       : C.commenting ? 'Clique à l’endroit à commenter : ton retour part dans le message à Claude.'
+      : free ? 'Clique un élément pour le choisir · glisse-le (il s’aimante, ⌥ pour l’en empêcher) · double-clic pour écrire · ⌫ supprime · ⌘Z annule'
       : 'Clique un bloc pour le choisir · glisse-le pour le déplacer · double-clic pour écrire dessus · ⌘Z pour annuler';
 }
 
@@ -356,7 +365,7 @@ function onCommentClick(ev: MouseEvent) {
   const sec = section();
   if (!sec) return false;
   const r = sec.getBoundingClientRect();
-  C.pin = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height, block: t.closest<HTMLElement>('[data-b]')?.dataset.b ?? null };
+  C.pin = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height, block: t.closest<HTMLElement>('[data-b]')?.dataset.b ?? labelAt(t) };
   after(true);
   $<HTMLTextAreaElement>('[data-cs-pin-text]')?.focus();
   return true;
@@ -379,11 +388,14 @@ export function bindCanvas(onCommit: Commit, redraw: (stale?: boolean) => void) 
   after = redraw;
   const root = document.querySelector('#view-atelier')!;
   root.addEventListener('pointerdown', (ev) => {
-    if ((ev.target as HTMLElement).closest('#cs-frame')) onDown(ev as PointerEvent);
+    if ((ev.target as HTMLElement).closest('#cs-frame') && !freeDown(ev as PointerEvent)) onDown(ev as PointerEvent);
   });
-  root.addEventListener('pointermove', (ev) => onMove(ev as PointerEvent));
-  root.addEventListener('pointerup', () => onUp());
-  root.addEventListener('pointercancel', () => (drag = null));
+  root.addEventListener('pointermove', (ev) => freeMove(ev as PointerEvent) || onMove(ev as PointerEvent));
+  root.addEventListener('pointerup', () => freeUp() || onUp());
+  root.addEventListener('pointercancel', () => {
+    freeCancel();
+    drag = null;
+  });
   root.addEventListener('click', (ev) => {
     if ((ev.target as HTMLElement).closest('#cs-frame')) onCommentClick(ev as MouseEvent);
   });
@@ -392,12 +404,12 @@ export function bindCanvas(onCommit: Commit, redraw: (stale?: boolean) => void) 
     if (el && !C.commenting && FIELDS[el.dataset.b!]) startEditing(el);
   });
   root.addEventListener('focusout', (ev) => {
-    if ((ev.target as HTMLElement).closest?.('#cs-frame [contenteditable]')) stopEditing(true);
+    if ((ev.target as HTMLElement).closest?.('#cs-frame [data-b][contenteditable]')) stopEditing(true);
   });
   root.addEventListener('keydown', (ev) => {
     const e = ev as KeyboardEvent;
     const t = e.target as HTMLElement;
-    if (!t.closest('#cs-frame [contenteditable]')) return;
+    if (!t.closest('#cs-frame [data-b][contenteditable]')) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       stopEditing(false);

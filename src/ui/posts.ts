@@ -124,6 +124,9 @@ export function postTile(d: Draft, today: string) {
   </button>`;
 }
 
+/** Les réseaux qui laissent ajouter un morceau en publiant (le même tableau que musicPick.ts, sans s'importer l'un l'autre). */
+const MUSIC_ON = ['instagram', 'tiktok'];
+
 /** Lignes « à publier » : posts validés dont l'heure est venue (jusqu'à deux jours après). */
 export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now()) {
   return drafts
@@ -137,9 +140,11 @@ export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now())
           <span class="hand-meta">${esc(netName(d.channel))} · ${esc(when(d, today))} · ${esc(d.gameName)}</span>
           <span class="hand-meta">${d.error ? `Envoi automatique arrêté : ${esc(d.error)}` : d.format === 'story' ? `${esc(kindLabel(d))} validée, à publier depuis ton téléphone${d.stickers.length ? ' avec ses stickers' : ''}` : `${esc(kindLabel(d))} validé, à coller sur ${esc(netName(d.channel))}`}</span>
           ${d.format === 'story' ? stickerList(d) : ''}
+          ${d.music && MUSIC_ON.includes(d.channel) ? `<span class="hand-meta music-line">${icon('music', 12)} Musique à ajouter : « ${esc(d.music.title)} » — ${esc(d.music.artist)}</span>` : ''}
         </span>
         <span class="todo-actions">
           ${copyButton(d, k)}
+          ${d.music && MUSIC_ON.includes(d.channel) ? `<button class="small" data-post="music|${k}" title="Copie le titre et l’artiste, à chercher dans ${esc(netName(d.channel))}">${icon('music', 13)} Morceau</button>` : ''}
           ${d.format === 'carousel' ? `<button class="small" data-post="${d.channel === 'linkedin' ? 'pdf' : 'images'}|${k}">${icon('download', 13)} ${d.channel === 'linkedin' ? 'PDF' : 'Images'}</button>` : ''}
           ${d.format === 'image' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Image</button>` : ''}
           ${d.format === 'text' && d.imageSrc ? `<button class="small" data-post="photo|${k}" title="Montre l’image dans le Finder, à joindre au post">${icon('image', 13)} Image</button>` : ''}
@@ -184,6 +189,11 @@ export function initPosts(deps: Deps) {
       if (action === 'copy') {
         await navigator.clipboard.writeText(textOf(d));
         deps.toast(d.format === 'text' ? 'Texte copié' : d.format === 'story' ? 'Stickers copiés' : 'Légende copiée');
+        return;
+      }
+      if (action === 'music' && d.music) {
+        await navigator.clipboard.writeText(`${d.music.title} — ${d.music.artist}`);
+        deps.toast('Titre du morceau copié');
         return;
       }
       if (action === 'open') return void openUrl(COMPOSE[d.channel]);

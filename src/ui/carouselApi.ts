@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import type { MusicPick } from './api';
 
 /** Les carrousels : leur maquette (diapositives, mises en page, retouches) et les commandes du moteur. */
 
@@ -6,6 +7,58 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 export type BlockEdit = { x?: number; y?: number; w?: number; h?: number; size?: number; align?: string; color?: string };
 /** Le sticker d'un écran de story, posé dans Instagram (sondage, quiz, question, curseur, compte-a-rebours, lien, mention). */
 export type Sticker = { kind: string; text?: string; options?: string[]; answer?: number; url?: string; emoji?: string; date?: string };
+/** Le fond d'un texte : une pastille, un bandeau ou un surlignage. */
+export type TextBg = { style: string; color?: string };
+/**
+ * Un élément d'une diapositive libre, posé en % de la diapositive (un texte prend la hauteur de ses lignes).
+ * Couleurs : encre, papier, vive, accent, sombre, blanc, #rrggbb, ou « hi » (la mise en avant lisible sur le fond).
+ */
+export type Element = {
+  id: string;
+  type: 'text' | 'image' | 'shape' | 'decor';
+  /** title, text, kicker, number, note, handle (texte) ; image, logo, illustration (image) ; decor. */
+  role?: string;
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+  rot?: number;
+  opacity?: number;
+  shadow?: boolean;
+  /** Verrouillé : il ne bouge plus, et Claude n'y touche pas. */
+  locked?: boolean;
+  hidden?: boolean;
+  text?: string;
+  /** « titre » ou « texte » : la police des titres ou des textes du projet. */
+  font?: string;
+  /** En px sur 1080 de large, avant la taille réglée dans l'identité. */
+  size?: number;
+  weight?: number;
+  color?: string;
+  hi?: string;
+  align?: string;
+  lh?: number;
+  ls?: number;
+  upper?: boolean;
+  bg?: TextBg;
+  list?: boolean;
+  /** Image ou décor : un visuel de la médiathèque, `@generated/…`, `@medias/…` ou `@logo`. */
+  src?: string;
+  /** Ce que l'image ou le décor montre : la consigne donnée à Codex. */
+  prompt?: string;
+  frame?: string;
+  fit?: string;
+  focus?: [number, number];
+  veil?: number;
+  /** Forme : scotch, rond, carte, etoile, fleche, vague, coeur, bulle, guillemet, flocon. */
+  shape?: string;
+};
+/** Une mise en page : une diapositive libre type (du projet, ou de départ). */
+export type Template = { id: string; name: string; by: 'app' | 'claude' | 'toi'; note?: string; when?: string; background?: string; effect?: string; foot?: boolean; elements: Element[] };
+export type ShapeInfo = { id: string; label: string; stretch: boolean; svg: string };
+/** Une mise en page appliquée à la diapositive affichée : son aperçu, la diapositive obtenue, les contenus qui n'y tiennent pas. */
+export type LayoutPreview = { id: string; html: string; slide: SlideDesign; dropped: string[] };
+
 export type SlideDesign = {
   layout: string;
   /** clair, sombre, vive, accent, image, #rrggbb, `fond:<id>` (un fond du projet) ou `photo:<visuel>`. */
@@ -23,6 +76,10 @@ export type SlideDesign = {
   fit?: string;
   focus?: [number, number];
   edits?: Record<string, BlockEdit>;
+  /** Diapositive libre : ses éléments (le dernier est devant) ; absent, une mise en page fixe et ses blocs. */
+  elements?: Element[];
+  /** false : sans pied de page. */
+  foot?: boolean;
   sticker?: Sticker;
 };
 export type Design = { ratio: string; slides: SlideDesign[] };
@@ -44,6 +101,8 @@ export type CarouselDetail = {
   planned: boolean;
   auto: boolean;
   caption: string;
+  /** Morceau à ajouter sur le réseau en publiant. */
+  music: MusicPick | null;
   design: Design;
   width: number;
   height: number;
@@ -55,6 +114,18 @@ export type CarouselDetail = {
   pictures: (string | null)[];
   problems: Problem[];
   layouts: Layout[];
+  /** Les mises en page des diapositives libres : celles du projet, puis celles de départ. */
+  templates: Template[];
+  /** « libre » : Claude compose dans la charte ; « strict » : il s'en tient aux mises en page du projet. */
+  freedom: string;
+  shapes: ShapeInfo[];
+  /** [id, nom] des cadres d'image, des fonds de texte, des rôles d'un texte et d'une image. */
+  frames: [string, string][];
+  textBgs: [string, string][];
+  textRoles: [string, string][];
+  imageRoles: [string, string][];
+  /** Le compte du projet, tel que le pied de page l'écrit. */
+  handle: string;
   /** [id, nom] des stickers qu'un écran de story peut prévoir. */
   stickerKinds: [string, string][];
   /** [nom, couleur] : fonds et couleurs de texte de l'identité visuelle. */
@@ -106,6 +177,20 @@ export const carouselApi = {
     invoke<void>('carousel_settings', { gameId, id, title: s.title ?? null, channel: s.channel ?? null, slot: s.slot ?? null }),
   images: (gameId: string, id: string) => invoke<string>('carousel_images', { gameId, id }),
   pdf: (gameId: string, id: string) => invoke<string>('draft_carousel_pdf', { gameId, id }),
-  draw: (gameId: string, id: string, index: number, wish: string, references: string[]) =>
-    invoke<string>('draft_slide_image', { gameId, id, index, wish, references }),
+  /** Codex dessine l'image de la diapositive, ou celle de son élément `element` (une image, un décor). */
+  draw: (gameId: string, id: string, index: number, wish: string, references: string[], element: string | null = null) =>
+    invoke<string>('draft_slide_image', { gameId, id, index, element, wish, references }),
+  /** Chaque mise en page appliquée à la diapositive `index` de la maquette en cours. */
+  previews: (gameId: string, id: string, design: Design, index: number) =>
+    invoke<LayoutPreview[]>('carousel_layout_previews', { gameId, id, design: clean(design), index, assetBase: assetBase() }),
+  /** Les diapositives en mise en page fixe deviennent libres (toutes, ou celle de rang `index`). */
+  makeFree: (gameId: string, id: string, design: Design, index: number | null) => invoke<Design>('carousel_make_free', { gameId, id, design: clean(design), index }),
+};
+
+/** Les mises en page du projet (Identité › Mises en page, et l'éditeur). */
+export const layoutsApi = {
+  saveSlide: (gameId: string, name: string, slide: SlideDesign) => invoke<string>('layouts_save_slide', { gameId, name, slide }),
+  rename: (gameId: string, id: string, name: string) => invoke<void>('layouts_rename', { gameId, id, name }),
+  remove: (gameId: string, id: string) => invoke<void>('layouts_remove', { gameId, id }),
+  freedom: (gameId: string, freedom: string) => invoke<void>('layouts_freedom', { gameId, freedom }),
 };

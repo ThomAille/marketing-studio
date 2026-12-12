@@ -78,6 +78,8 @@ pub struct Draft {
     pub error: Option<String>,
     /// Dernier essai manqué, un autre suivra (en-tête `note`).
     pub note: Option<String>,
+    /// Le morceau à ajouter dans Instagram ou TikTok au moment de publier (music.rs).
+    pub music: Option<super::music::Pick>,
 }
 
 fn drafts_dir(ws: &Workspace, game_id: &str) -> PathBuf {
@@ -187,6 +189,7 @@ fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
         sending: get(&header, "sending").is_some(),
         error: get(&header, "error").map(String::from),
         note: get(&header, "note").map(String::from),
+        music: None,
     };
     Some((draft, raw))
 }
@@ -213,6 +216,10 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
         }
     }
     textposts::place(ws, &mut out, &raws, chrono::Utc::now())?;
+    let mut picks = super::music::load(ws).picks;
+    for d in out.iter_mut() {
+        d.music = picks.remove(&super::music::draft_key(&d.game_id, &d.id));
+    }
     // Images des diapositives : le fichier, s'il existe (un visuel de la médiathèque, ou @generated/…).
     for d in out.iter_mut().filter(|d| d.slides.iter().any(|s| s.image.is_some())) {
         let Ok(game) = config::load_game(ws, &d.game_id) else { continue };

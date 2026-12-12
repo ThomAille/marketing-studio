@@ -13,6 +13,7 @@ import './styles/chat.css';
 import './styles/media.css';
 import './styles/atelier.css';
 import './styles/carousel.css';
+import './styles/free.css';
 import './styles/create.css';
 import './styles/identity.css';
 import './styles/voice.css';

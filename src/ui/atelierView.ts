@@ -8,6 +8,7 @@ import { voiceBlock, voiceLine } from './atelierVoice';
 import { edBar, item, validateMenu, whenOption } from './editorBar';
 import { netName } from './posts';
 import { checksGroup, howBox, type Check } from './publishTab';
+import { musicGroup, type MusicTarget } from './musicPick';
 import { VIDEO_NETS } from './kinds';
 
 /** Les morceaux de l'Atelier en HTML : la liste des vidéos, et l'espace de travail d'une vidéo. */
@@ -257,6 +258,9 @@ const scenesTab = (p: Project, d: Detail, selected: number | null, advised: stri
 };
 
 /** L'onglet Publication de la vidéo : où, quand, ses textes, son pilier, comment elle part, ce qui est vérifié. */
+/** Le morceau de la vidéo, sur ses réseaux vidéo (brouillon Instagram ou TikTok, fini dans l'app du réseau). */
+export const videoMusic = (p: Project, d: Detail): MusicTarget => ({ gameId: p.id, contentId: d.id, nets: p.platforms.filter((n) => VIDEO_NETS.has(n)), pick: d.music });
+
 const pubTab = (p: Project, d: Detail, pillars: string[]) => {
   const post = d.post!;
   const list = [...new Set([...pillars, post.pillar])];
@@ -279,6 +283,7 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
       <label>Question pour les commentaires<input data-post-field="question" value="${esc(post.question ?? '')}" /></label>
       <label>Hashtags (5 au plus)<input data-post-field="hashtags" value="${esc(post.hashtags.join(' '))}" placeholder="#exemple #autre" /></label>
       <p class="muted small-text">Les traductions des autres langues sont refaites toutes seules après un changement de texte.</p></div>
+    ${musicGroup(videoMusic(p, d), { alone: false, done: d.sent })}
     <label>Pilier<select data-post-field="pillar">${list.map((x) => `<option value="${esc(x)}" ${x === post.pillar ? 'selected' : ''}>${esc(PILLAR_LABEL[x] ?? x)}</option>`).join('')}</select></label>
     ${howBox(true, 'Part toute seule à son créneau sur les réseaux reliés du projet, une fois validée : le passage du matin la programme.')}
     ${checksGroup(checks)}`;

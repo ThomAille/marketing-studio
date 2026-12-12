@@ -5,7 +5,7 @@
 use tauri::{AppHandle, Manager, State};
 
 use crate::commands::{err, AppState, CmdResult};
-use crate::engine::carousel::{self, Design, Detail};
+use crate::engine::carousel::{self, layouts, model::SlideDesign, Design, Detail};
 use crate::engine::creation::{self, Created};
 
 /// « Créer un contenu » : la vidéo, le carrousel, l'image ou le post texte, qui reprend la conversation de création.
@@ -98,4 +98,62 @@ pub fn post_image(state: State<'_, AppState>, game_id: String, id: String, image
 #[tauri::command]
 pub async fn carousel_images(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
     carousel::images(&state.ws, &game_id, &id).await.map(|p| p.to_string_lossy().into_owned()).map_err(err)
+}
+
+/// Chaque mise en page (du projet, puis de départ) appliquée à la diapositive `index` de la maquette en cours.
+#[tauri::command]
+pub fn carousel_layout_previews(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    game_id: String,
+    id: String,
+    design: Design,
+    index: usize,
+    asset_base: String,
+) -> CmdResult<Vec<layouts::Preview>> {
+    let (list, files) = carousel::previews(&state.ws, &game_id, &id, &design, index, &asset_base).map_err(err)?;
+    let scope = app.asset_protocol_scope();
+    for file in &files {
+        let _ = scope.allow_file(file);
+    }
+    Ok(list)
+}
+
+/// Les diapositives en mise en page fixe deviennent libres (toutes, ou celle de rang `index`) ; renvoie la maquette.
+#[tauri::command]
+pub fn carousel_make_free(state: State<'_, AppState>, game_id: String, id: String, design: Design, index: Option<usize>) -> CmdResult<Design> {
+    carousel::make_free(&state.ws, &game_id, &id, &design, index).map_err(err)
+}
+
+fn project(state: &AppState, game_id: &str) -> CmdResult<()> {
+    if !carousel::valid_id(game_id) {
+        return Err("Projet inconnu".into());
+    }
+    crate::engine::config::load_game(&state.ws, game_id).map(|_| ()).map_err(err)
+}
+
+/// Enregistre une diapositive libre comme mise en page du projet ; renvoie son id.
+#[tauri::command]
+pub fn layouts_save_slide(state: State<'_, AppState>, game_id: String, name: String, slide: SlideDesign) -> CmdResult<String> {
+    project(&state, &game_id)?;
+    layouts::save_slide(&state.ws, &game_id, &name, &slide).map_err(err)
+}
+
+#[tauri::command]
+pub fn layouts_rename(state: State<'_, AppState>, game_id: String, id: String, name: String) -> CmdResult<()> {
+    project(&state, &game_id)?;
+    layouts::rename(&state.ws, &game_id, &id, &name).map_err(err)
+}
+
+#[tauri::command]
+pub fn layouts_remove(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<()> {
+    project(&state, &game_id)?;
+    layouts::remove(&state.ws, &game_id, &id).map_err(err)
+}
+
+/// Ce que Claude peut faire : « libre » (composer dans la charte) ou « strict » (s'en tenir aux mises en page du projet).
+#[tauri::command]
+pub fn layouts_freedom(state: State<'_, AppState>, game_id: String, freedom: String) -> CmdResult<()> {
+    project(&state, &game_id)?;
+    layouts::set_freedom(&state.ws, &game_id, &freedom).map_err(err)
 }

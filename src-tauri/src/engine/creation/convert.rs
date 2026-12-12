@@ -8,7 +8,7 @@
 
 use anyhow::{bail, Result};
 
-use super::super::carousel::{self, model::SlideDesign, story, Design};
+use super::super::carousel::{self, story, Design};
 use super::super::workspace::Workspace;
 use super::super::{config, drafts};
 use super::{text_networks, TEXT_NETWORKS};
@@ -61,7 +61,10 @@ pub fn change_format(ws: &Workspace, project: &str, id: &str, to: &str) -> Resul
     let before: Option<Design> = (d.format != "text").then(|| carousel::load(ws, project, id).ok().map(|(x, _)| x)).flatten();
     let photo = match d.format.as_str() {
         "text" => d.image.clone(),
-        "image" => before.as_ref().and_then(|x| x.slides.first()).and_then(|s| s.image.clone()),
+        "image" => before.as_ref().and_then(|x| x.slides.first()).and_then(|s| match &s.elements {
+            Some(list) => carousel::element::main_image(list).and_then(|e| e.src.clone()),
+            None => s.image.clone(),
+        }),
         _ => None,
     };
     let channel = channel_for(ws, project, &d.channel, to);
@@ -97,7 +100,7 @@ pub fn change_format(ws: &Workspace, project: &str, id: &str, to: &str) -> Resul
         // Depuis un post texte : sa photo devient une diapositive en photo seule (un post image en a toujours une).
         None => Design {
             ratio: if tall { "9:16" } else { "4:5" }.into(),
-            slides: if photo.is_some() || to == "image" { vec![SlideDesign { layout: "photo".into(), image: photo, ..Default::default() }] } else { Vec::new() },
+            slides: if photo.is_some() || to == "image" { vec![carousel::photo_slide(photo)] } else { Vec::new() },
         },
     };
     carousel::save(ws, project, id, &design, None, Some(format!("devenu {}", label(to))))
@@ -184,7 +187,7 @@ mod tests {
         assert_eq!((d.caption.as_str(), d.image.as_deref()), ("Mon texte", None));
         let design = carousel::read_design(&ws, &p, &id).unwrap();
         assert_eq!((design.ratio.as_str(), design.slides.len(), design.slides[0].layout.as_str()), ("4:5", 1, "photo"));
-        assert_eq!(design.slides[0].image.as_deref(), Some("@medias/x.png"));
+        assert_eq!(design.slides[0].elements.as_ref().and_then(|l| l[0].src.as_deref()), Some("@medias/x.png"), "une diapositive libre");
 
         // … puis carrousel (la maquette reste), puis story (Instagram, 9:16).
         change_format(&ws, &p, &id, "carousel").unwrap();

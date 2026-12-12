@@ -5,6 +5,9 @@ import { $, paint, painted } from './atelierState';
 import { carouselApi, type CarouselDetail, type Design, type SlideDesign } from './carouselApi';
 import { blockSize, fitFrame, renderStage, sizesNow } from './carouselCanvas';
 import { C, creatingIn, forgetCarousel, openCarouselOf, type SideTab } from './carouselState';
+import { fromTemplate } from './carouselFreeActs';
+import { ensurePreviews } from './carouselFreeEvents';
+import { newId } from './carouselFree';
 import { barView, sideView, stripView, toolsView, workView } from './carouselView';
 import { setChatContext } from './chat';
 import { chat } from './chatState';
@@ -79,7 +82,7 @@ const refreshSoon = () => {
 function reset(project: string, id: string | null) {
   Object.assign(C, {
     project, open: id, detail: null, slide: 0, block: null, editing: null, tab: 'slide' as SideTab, commenting: false, pin: null,
-    undo: [], redo: [], confirmRemove: false, filter: '',
+    undo: [], redo: [], confirmRemove: false, filter: '', el: null, shapes: false, naming: false, previews: null,
   });
   lastKey = '';
 }
@@ -184,24 +187,30 @@ export function undoRedo(back: boolean) {
   renderCarousel();
 }
 
-/** Nouvelle diapositive (ou nouvel écran de story) après celle affichée ; la première est une couverture. */
+/**
+ * Nouvelle diapositive (ou nouvel écran de story) après celle affichée, libre, d'après une mise en page de
+ * départ : la première est une couverture, les suivantes un titre et un texte.
+ */
 export function addSlide() {
   const d = C.detail;
-  const image = d?.format === 'image';
-  if (image && d!.design.slides.length) return;
-  if (d && isStory(d) && d.design.slides.length >= MAX_SCREENS) return toast(`Une story garde ${MAX_SCREENS} écrans au plus`, 'error');
+  if (!d) return;
+  const image = d.format === 'image';
+  if (image && d.design.slides.length) return;
+  if (isStory(d) && d.design.slides.length >= MAX_SCREENS) return toast(`Une story garde ${MAX_SCREENS} écrans au plus`, 'error');
+  const first = !d.design.slides.length;
+  const title = d.title.replace(/^(Carrousel|Story|Image) · /, '') || 'Ton accroche ici';
+  const s: SlideDesign | null = image
+    ? { layout: 'photo', foot: false, elements: [{ id: newId(), type: 'image', role: 'image', x: 0, y: 0, w: 100, h: 100 }] }
+    : first
+      ? fromTemplate(d, 'couverture', { title })
+      : fromTemplate(d, 'texte', { title: 'Titre', text: isStory(d) ? 'Une phrase.' : 'Deux phrases au plus.' });
+  const legacy: SlideDesign = first ? { layout: 'couverture', title } : { layout: 'texte', title: 'Titre', text: 'Deux phrases au plus.' };
   change((design) => {
-    const first = !design.slides.length;
-    const s: SlideDesign = image
-      ? { layout: 'photo' }
-      : first
-        ? { layout: 'couverture', title: d?.title.replace(/^(Carrousel|Story|Image) · /, '') || 'Ton accroche ici' }
-        : { layout: 'texte', title: 'Titre', text: d && isStory(d) ? 'Une phrase.' : 'Deux phrases au plus.' };
     const at = first ? 0 : C.slide + 1;
-    design.slides.splice(at, 0, s);
+    design.slides.splice(at, 0, s ?? legacy);
     C.slide = at;
-  }, { label: d && isStory(d) ? 'écran ajouté' : 'diapositive ajoutée' });
-  C.block = null;
+  }, { label: isStory(d) ? 'écran ajouté' : 'diapositive ajoutée' });
+  Object.assign(C, { block: null, el: null });
 }
 
 export function moveSlide(from: number, to: number) {
@@ -275,6 +284,7 @@ export function renderCarousel(stale = false) {
   paint($('#cs-tools'), toolsView(d));
   renderStage(d);
   paint($('#cs-strip'), stripView(d));
+  if (C.tab === 'layouts') ensurePreviews();
   const side = $('#cs-side');
   if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), makesVideos(p.formats), sizesNow()));
 }
@@ -339,16 +349,19 @@ export async function settings(field: 'title' | 'channel' | 'slot', value: strin
 export async function draw(form: HTMLFormElement) {
   const d = C.detail;
   const key = form.dataset.csDraw!;
-  const index = Number(key.split('|')[2]);
+  // `<projet>|<id>|<index>`, et `|<élément>` pour l'image ou le décor d'une diapositive libre.
+  const [, , at, element] = key.split('|');
+  const index = Number(at);
   const wish = (form.elements.namedItem('wish') as HTMLTextAreaElement).value.trim();
   if (!d || C.drawing.has(key)) return;
   if (!wish) return toast('Décris d’abord ce que l’image doit montrer', 'error');
   C.drawing.add(key);
   renderCarousel();
-  toast(`Codex dessine l’image de la diapositive ${index + 1} : de 30 secondes à 3 minutes.`);
+  const decor = !!element && d.design.slides[index]?.elements?.find((e) => e.id === element)?.type === 'decor';
+  toast(`Codex dessine ${decor ? 'le décor' : 'l’image'} de la diapositive ${index + 1} : de 30 secondes à 3 minutes.`);
   try {
-    await carouselApi.draw(d.gameId, d.id, index, wish, refsOf(key));
-    toast(`Image placée dans la diapositive ${index + 1}`);
+    await carouselApi.draw(d.gameId, d.id, index, wish, refsOf(key), element ?? null);
+    toast(`${decor ? 'Décor placé' : 'Image placée'} dans la diapositive ${index + 1}`);
   } catch (e) {
     fail(e);
   } finally {

@@ -8,18 +8,25 @@
 //! d'une seule diapositive ; une story Instagram (`format: story`), 1 à 7 écrans en 9:16 (story.rs).
 
 pub mod backdrop;
+mod detail;
+pub mod element;
 mod export;
+mod fixed;
+mod free;
 pub mod guide;
 pub mod history;
+pub mod layouts;
+mod lenient;
 pub mod model;
 pub mod render;
+pub mod shapes;
 pub mod story;
 
+pub use detail::{detail, make_free, previews, swatches, Detail, Swatch};
 pub use export::{export, for_post, images, post_image, story_images};
 pub use model::{Design, Layout, Problem};
 
 use anyhow::{anyhow, bail, Context, Result};
-use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
 
@@ -133,14 +140,33 @@ pub fn restore(ws: &Workspace, project: &str, id: &str, n: u32) -> Result<()> {
     Ok(())
 }
 
-/// L'image d'une diapositive arrive (Codex) : elle s'y place, avec la mise en page qu'il faut.
-pub fn set_image(ws: &Workspace, project: &str, id: &str, index: usize, prompt: &str, reference: &str) -> Result<()> {
+/// L'image d'une diapositive arrive (Codex) : elle s'y place, avec la mise en page qu'il faut. Sur une diapositive
+/// libre, elle va dans l'élément `element` (une image ou un décor), sinon dans l'image principale.
+pub fn set_image(ws: &Workspace, project: &str, id: &str, index: usize, element: Option<&str>, prompt: &str, reference: &str) -> Result<()> {
     let (mut d, _) = load(ws, project, id)?;
-    let s = d.slides.get_mut(index).ok_or_else(|| anyhow!("La diapositive {} n'existe plus ; l'image est dans {reference}", index + 1))?;
-    s.image = Some(reference.to_string());
-    s.image_prompt = prompt.trim().to_string();
-    if !model::layout(&s.layout).blocks.contains(&"image") {
-        s.layout = "image-haut".into();
+    let gone = || anyhow!("La diapositive {} n'existe plus ; l'image est dans {reference}", index + 1);
+    let s = d.slides.get_mut(index).ok_or_else(gone)?;
+    if let Some(list) = s.elements.as_mut() {
+        let at = match element {
+            Some(el) => list.iter().position(|e| e.id == el),
+            None => list.iter().position(|e| e.kind == "image" && e.role.as_deref() == Some("image")),
+        };
+        let e = match at {
+            Some(i) => &mut list[i],
+            None if element.is_some() => return Err(anyhow!("L'élément a disparu de la diapositive {} ; l'image est dans {reference}", index + 1)),
+            None => {
+                list.push(element::Element { kind: "image".into(), role: Some("image".into()), x: 10.0, y: 10.0, w: 80.0, h: Some(50.0), ..Default::default() });
+                list.last_mut().ok_or_else(gone)?
+            }
+        };
+        e.src = Some(reference.to_string());
+        e.prompt = prompt.trim().to_string();
+    } else {
+        s.image = Some(reference.to_string());
+        s.image_prompt = prompt.trim().to_string();
+        if !model::layout(&s.layout).blocks.contains(&"image") {
+            s.layout = "image-haut".into();
+        }
     }
     let (d, caption) = write(ws, project, id, &d, None)?;
     history::push(ws, project, id, "codex", Some(format!("image de la diapositive {}", index + 1)), &d, &caption)?;
@@ -197,12 +223,22 @@ pub fn create(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str) 
     drafts::create(ws, project, &id, &header, "")?;
     let ratio = if channel == "tiktok" || kind == "story" { "9:16" } else { "4:5" };
     // Un post image part avec sa diapositive, en photo seule : il reste à choisir l'image (ou à changer de mise en page).
-    let slides = if image { vec![model::SlideDesign { layout: "photo".into(), ..Default::default() }] } else { Vec::new() };
+    let slides = if image { vec![photo_slide(None)] } else { Vec::new() };
     let design = Design { ratio: ratio.into(), slides };
     let text = serde_json::to_string_pretty(&design)? + "\n";
     fs::write(design_file(ws, project, &id), text)?;
     history::push(ws, project, &id, "toi", Some("création".into()), &design, "")?;
     Ok(id)
+}
+
+/// Une diapositive libre « photo seule », avec cette image (un visuel de la médiathèque) s'il y en a une.
+pub fn photo_slide(image: Option<String>) -> model::SlideDesign {
+    let t = layouts::base_of("photo");
+    let mut elements = t.elements.clone();
+    if let Some(e) = elements.iter_mut().find(|e| e.role.as_deref() == Some("image")) {
+        e.src = image;
+    }
+    model::SlideDesign { layout: t.id.clone(), foot: t.foot, elements: Some(elements), ..Default::default() }
 }
 
 /// Titre, réseau ou heure du carrousel (l'heure : locale du studio ; vide = prochain créneau libre).
@@ -269,158 +305,6 @@ pub fn shelve(ws: &Workspace, project: &str, id: &str) {
     }
 }
 
-// ------------------------------------------------------------------ l'Atelier
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Detail {
-    pub game_id: String,
-    pub id: String,
-    pub title: String,
-    pub channel: String,
-    pub status: String,
-    /// « carousel », ou « image » : un post d'une seule diapositive.
-    pub format: String,
-    pub slot: Option<String>,
-    pub local_date: Option<String>,
-    pub local_time: Option<String>,
-    pub planned: bool,
-    pub auto: bool,
-    pub caption: String,
-    pub design: Design,
-    pub width: u32,
-    pub height: u32,
-    /// Feuille de style des diapositives (polices et couleurs du projet).
-    pub css: String,
-    /// HTML de chaque diapositive, pour l'aperçu.
-    pub slides: Vec<String>,
-    /// Fichier de l'image de chaque diapositive, s'il existe (vignettes de l'Atelier).
-    pub pictures: Vec<Option<String>>,
-    pub problems: Vec<Problem>,
-    pub layouts: &'static [Layout],
-    /// Les stickers qu'un écran de story peut prévoir : (id, nom).
-    pub sticker_kinds: &'static [(&'static str, &'static str)],
-    /// Les couleurs du projet : fonds (clair, sombre, vive, accent) et couleurs de texte (encre, papier, vive, accent, blanc).
-    pub backgrounds: Vec<[String; 2]>,
-    /// Les fonds du projet (page Identité), avec leur vignette ; et celui des diapositives qui n'en choisissent pas.
-    pub backdrops: Vec<Swatch>,
-    pub default_backdrop: Option<String>,
-    /// Les effets d'un fond de couleur : (id, nom).
-    pub effects: &'static [(&'static str, &'static str)],
-    pub colors: Vec<[String; 2]>,
-    pub networks: Vec<String>,
-    pub versions: Vec<history::Info>,
-    pub context: String,
-    /// La maquette écrite ne se lit pas : l'aperçu montre la dernière version gardée.
-    pub error: Option<String>,
-    /// Fichiers que l'aperçu doit pouvoir lire (polices, images hors des dossiers de l'app).
-    #[serde(skip)]
-    pub files: Vec<PathBuf>,
-}
-
-/// Un fond du projet dans l'éditeur : sa vignette (une diapositive vide dessinée par le moteur).
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Swatch {
-    pub id: String,
-    pub name: String,
-    pub image: bool,
-    pub html: String,
-}
-
-/// Les vignettes des fonds du projet.
-pub fn swatches(look: &render::Look, urls: &render::Urls, image: &dyn Fn(&str) -> Option<PathBuf>) -> Vec<Swatch> {
-    look.backdrops
-        .iter()
-        .map(|b| {
-            let file = b.image.as_deref().and_then(image);
-            Swatch { id: b.id.clone(), name: b.name.clone(), image: file.is_some(), html: backdrop::thumb(look, urls, b, file) }
-        })
-        .collect()
-}
-
-/// Tout ce que l'Atelier montre d'un carrousel. `asset_base` : le préfixe des fichiers dans l'app.
-pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Result<Detail> {
-    check(ws, project, id)?;
-    let draft = drafts::list(ws)?.into_iter().find(|d| d.game_id == project && d.id == id).ok_or_else(|| anyhow!("Carrousel introuvable : {project}/{id}"))?;
-    let game = config::load_game(ws, project)?;
-    let (design, error) = match load(ws, project, id) {
-        Ok((d, _)) => (d, None),
-        Err(e) => (history::last(ws, project, id).map(|v| v.design).unwrap_or_default(), Some(format!("{e:#}"))),
-    };
-    if error.is_none() {
-        // Ce que Claude (ou un éditeur) a écrit depuis la dernière version.
-        let _ = history::push(ws, project, id, "claude", None, &design, &draft.caption);
-    }
-    let look = render::look(ws, &game, &draft.channel);
-    let mut files: Vec<PathBuf> = [look.title_font.clone(), look.text_font.clone(), look.logo.clone(), look.corner.clone()].into_iter().flatten().collect();
-    let image = |r: &str| render::image_file(ws, &game, r);
-    files.extend(design.slides.iter().filter_map(|s| s.image.as_deref()).filter_map(image));
-    files.extend(backdrop::files(&look, &design, &image));
-    let ctx = render::Ctx { look: &look, urls: render::Urls::Asset(asset_base), image: &image, app: true, story: draft.format == "story" };
-    let slides = (0..design.slides.len()).map(|i| render::slide(&ctx, &design, i)).collect();
-    let pictures = design.slides.iter().map(|s| s.image.as_deref().and_then(image).map(|p| p.to_string_lossy().into_owned())).collect();
-    let (width, height) = model::size(&design.ratio);
-    let mut nets = networks(ws, project);
-    if !nets.contains(&draft.channel) {
-        nets.insert(0, draft.channel.clone());
-    }
-    Ok(Detail {
-        game_id: project.into(),
-        id: id.into(),
-        title: draft.title,
-        channel: draft.channel,
-        status: draft.status,
-        format: draft.format.clone(),
-        slot: draft.slot,
-        local_date: draft.local_date,
-        local_time: draft.local_time,
-        planned: draft.planned,
-        auto: draft.auto,
-        caption: draft.caption,
-        problems: problems(&design, &draft.format),
-        css: render::css(&look, &ctx.urls),
-        backdrops: swatches(&look, &ctx.urls, &image),
-        default_backdrop: look.default_backdrop.clone(),
-        effects: backdrop::EFFECTS,
-        slides,
-        pictures,
-        width,
-        height,
-        design,
-        layouts: model::LAYOUTS,
-        sticker_kinds: story::KINDS,
-        backgrounds: [("clair", &look.paper), ("sombre", &look.shade), ("vive", &look.vive), ("accent", &look.accent)]
-            .iter()
-            .map(|(n, c)| [n.to_string(), c.to_string()])
-            .collect(),
-        colors: [("encre", &look.ink), ("papier", &look.paper), ("vive", &look.vive), ("accent", &look.accent), ("blanc", &"#ffffff".to_string())]
-            .iter()
-            .map(|(n, c)| [n.to_string(), c.to_string()])
-            .collect(),
-        networks: nets,
-        versions: history::list(ws, project, id),
-        context: context(project, id),
-        error,
-        files,
-    })
-}
-
-/// Ce qui bloque encore : la maquette ; pour un post image, une seule diapositive ; pour une story, ses écrans et ses stickers.
-fn problems(design: &Design, format: &str) -> Vec<Problem> {
-    let mut out = model::problems(design);
-    if format == "image" && design.slides.len() > 1 {
-        out.push(Problem { slide: None, text: format!("Un post image n'a qu'une diapositive (il y en a {}) : garde la bonne, ou passe-le en carrousel", design.slides.len()) });
-    }
-    if format == "story" {
-        for p in out.iter_mut() {
-            p.text = p.text.replace("Pas encore de diapositive", "Pas encore d'écran").replace("Diapositive ", "Écran ");
-        }
-        out.extend(story::problems(design));
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,7 +366,7 @@ mod tests {
         assert_eq!(read_design(&ws, &project, &id).unwrap().slides.len(), 2);
 
         // Codex place une image : la diapositive « texte » passe en « image en haut ».
-        set_image(&ws, &project, &id, 1, "un bureau", "@generated/x.png").unwrap();
+        set_image(&ws, &project, &id, 1, None, "un bureau", "@generated/x.png").unwrap();
         let s = &read_design(&ws, &project, &id).unwrap().slides[1];
         assert_eq!((s.layout.as_str(), s.image.as_deref()), ("image-haut", Some("@generated/x.png")));
         let before = history::list(&ws, &project, &id).len();

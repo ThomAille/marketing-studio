@@ -5,6 +5,7 @@
 
 pub mod cli;
 pub mod jobs;
+mod song;
 
 use anyhow::{Context, Result};
 use std::fs;
@@ -139,15 +140,42 @@ Comment t'en servir :
 les fais : dès qu'une méthode, une idée ou un post demande un visuel, une musique, une voix off ou un plan animé, fais-le avec ces \
 outils et fais-le juger, au lieu de le noter « à fournir », de l'envoyer chercher sur une banque d'images ou de sons, ou de demander \
 à l'utilisateur de l'enregistrer. Propose-le de toi-même quand ça rend le contenu meilleur.
-- Une vidéo de l'app a une musique : si le projet n'a aucun morceau, compose-en (en écrivant d'abord son style dans soundtrack.json \
-s'il manque) avant de monter ou d'annoncer des vidéos.
+- La musique se propose, elle ne s'impose pas : avant de composer un morceau, d'en garder un ou d'en poser un sur un contenu, \
+propose et attends la réponse de l'utilisateur (voir « Musique d'un contenu »).
 - Donne à chaque commande `studio` un timeout de 600000 ms : elle attend la fin du travail jusqu'à 9 min. Si elle répond « en \
 cours », relance `studio attendre <fichier>` jusqu'à « prêt ». Un seul modèle tourne à la fois : des travaux lancés ensemble passent \
 l'un après l'autre. Dis à l'utilisateur ce qui se prépare et combien de temps ça prend.
 - Ce qu'elles font arrive dans config/games/<projet>/generated/essais/ et s'affiche dans la conversation. `--sortie <nom>` (relatif à \
 generated/) le range ailleurs : directement dans generated/ quand il doit entrer dans la médiathèque pour servir dans une vidéo.
-",
+{music}",
         have = have.join("\n"),
+        music = music_rules(p, models::installed(ModelId::Music)),
+    )
+}
+
+/// La musique d'un contenu : des titres du réseau à ajouter en publiant, ou un morceau composé ; toujours proposés.
+fn music_rules(p: &str, ace: bool) -> String {
+    let compose = if ace {
+        format!(
+            "\n- Pour une vidéo montée par l'app, propose aussi de lui composer un morceau ou un son à elle (`studio musique {p}`, \
+en écrivant d'abord le style dans soundtrack.json s'il manque). C'est l'un ou l'autre : un morceau ajouté sur le réseau couvrirait \
+la musique du montage."
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "Musique d'un contenu (toujours la proposer, jamais l'imposer) :
+- Pour un contenu qui part sur Instagram ou TikTok (vidéo, carrousel, image, story), propose 2 ou 3 morceaux réels, « titre » — \
+artiste, qui vont avec son ton et son sujet, avec une phrase sur ce que chacun apporte. Le projet n'a besoin d'aucune musique : ce \
+sont des titres de la bibliothèque du réseau, que l'utilisateur ajoute dans l'app d'Instagram ou de TikTok au moment de publier. Un \
+compte professionnel n'a que les titres permis pour un usage commercial (bibliothèque commerciale de TikTok, sons libres d'Instagram) : \
+préfère-les, et dis-le quand un titre risque de ne pas y être. Pour TikTok, regarde d'abord les tendances relevées dans \
+data/music.json (`charts`).{compose}
+- Demande, puis attends son choix. Quand l'utilisateur garde un titre, enregistre-le : `studio morceau {p} <contenu> \"<titre>\" \
+\"<artiste>\" --pourquoi \"<phrase>\"` (<contenu> : l'id du brouillon ou de la vidéo). L'app le montre là où l'on publie (éditeur, \
+Aujourd'hui, notification) ; `studio morceau {p} <contenu> --retirer` l'enlève. N'écris pas le morceau dans la légende.
+"
     )
 }
 
@@ -163,5 +191,13 @@ mod tests {
             "MARKETING_HOME='/Users/a/Library/Application Support/Marketing Studio' exec '/Applications/Marketing Studio.app/Contents/MacOS/x' --outil \"$@\""
         ));
         assert_eq!(quote(Path::new("/l'app")), r"'/l'\''app'");
+    }
+
+    #[test]
+    fn music_is_always_proposed_and_composing_needs_ace_step() {
+        let with = music_rules("qatlr", true);
+        assert!(with.contains("attends son choix") && with.contains("studio morceau qatlr <contenu>"));
+        assert!(with.contains("studio musique qatlr"));
+        assert!(!music_rules("qatlr", false).contains("studio musique"));
     }
 }

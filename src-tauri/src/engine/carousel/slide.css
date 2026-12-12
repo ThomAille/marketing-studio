@@ -59,6 +59,24 @@
 .cs.l-fin .b-image { width: 260px; height: 260px; border-radius: 60px; background: none; }
 .cs.l-fin .b-image img { object-fit: contain; }
 
+/* Diapositive libre (free.rs) : chaque élément posé en % de la diapositive, dans l'ordre (le dernier devant). */
+.cs.free { display: block; padding: 0; }
+.cs .el { position: absolute; z-index: 2; transform-origin: 50% 50%; }
+.cs .el.is-hidden { display: none; }
+.cs .el-text { overflow-wrap: break-word; }
+.cs .tx { outline: none; }
+.cs .tx.is-list { display: block; }
+.cs .li { display: block; position: relative; padding-left: 1.1em; }
+.cs .li i { position: absolute; left: 0.1em; top: 0.68em; width: 0.4em; height: 0.4em; border-radius: 50%; background: var(--hi); }
+.cs .el-image .im { position: relative; width: 100%; height: 100%; }
+.cs .el-image img, .cs .el-decor img { display: block; width: 100%; height: 100%; }
+.cs .el-decor img { object-fit: contain; }
+.cs .imveil { position: absolute; inset: 0; pointer-events: none; }
+.cs .el svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.cs .el .wanted { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-height: 80px; padding: 24px; border: 4px dashed color-mix(in srgb, var(--fg) 30%, transparent); border-radius: 20px; font-size: 26px; line-height: 1.35; text-align: center; color: var(--fg2); }
+.cs.free.full .el-text { text-shadow: 0 2px 22px var(--sh, rgba(0, 0, 0, 0.55)); }
+.cs.free.full .foot { color: #fff; }
+
 /* Formats */
 .cs.r-1-1 { padding: 110px 90px 140px; gap: 30px; }
 .cs.r-1-1 .foot { bottom: 52px; left: 90px; right: 90px; }

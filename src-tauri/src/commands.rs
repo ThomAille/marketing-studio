@@ -397,10 +397,19 @@ pub async fn draft_carousel_pdf(state: State<'_, AppState>, game_id: String, id:
     crate::engine::carousel::export(&state.ws, &game_id, &id).await.map(|p| p.to_string_lossy().into_owned()).map_err(err)
 }
 
-/// Codex dessine l'image d'une diapositive de carrousel (de 30 s à 3 min) ; renvoie `@generated/…`.
+/// Codex dessine l'image d'une diapositive de carrousel (de 30 s à 3 min), ou celle d'un de ses éléments ; renvoie `@generated/…`.
 #[tauri::command]
-pub async fn draft_slide_image(state: State<'_, AppState>, game_id: String, id: String, index: usize, wish: Option<String>, references: Option<Vec<String>>) -> CmdResult<String> {
-    crate::engine::slideimage::generate(&state.ws, &game_id, &id, index, wish.as_deref(), &references.unwrap_or_default()).await.map_err(err)
+#[allow(clippy::too_many_arguments)]
+pub async fn draft_slide_image(
+    state: State<'_, AppState>,
+    game_id: String,
+    id: String,
+    index: usize,
+    element: Option<String>,
+    wish: Option<String>,
+    references: Option<Vec<String>>,
+) -> CmdResult<String> {
+    crate::engine::slideimage::generate(&state.ws, &game_id, &id, index, element.as_deref(), wish.as_deref(), &references.unwrap_or_default()).await.map_err(err)
 }
 
 #[tauri::command]

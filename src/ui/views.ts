@@ -40,13 +40,15 @@ export const netStatus = (item: Item, p: string): { cls: '' | 'ok' | 'warn' | 'f
   return wait(`${label} : ${d.state === 'sending' ? 'publication en cours' : 'pas encore envoyé'}${d.message ? ` (${d.message})` : ''}`);
 };
 
-/** Son tendance proposé pour TikTok : l'API ne le pose pas, on le choisit dans l'éditeur. */
+/** Le morceau à ajouter sur Instagram ou TikTok en finissant le brouillon : aucune API ne le pose. */
 const musicBlock = (item: Item) => {
   const m = item.music;
-  if (!m) return '';
-  return `<h3>Son suggéré</h3>
-    <p class="music-pick"><strong>${esc(m.title)}</strong> — ${esc(m.artist)} <span class="muted">(tendance TikTok ${esc(m.country)}, usage pro)</span>${m.url ? ` · <a href="${esc(m.url)}" data-link>Écouter sur TikTok</a>` : ''}${m.why ? `<br><small class="muted">${esc(m.why)}</small>` : ''}
-    <br><small class="muted">À choisir dans l’éditeur TikTok en finissant le brouillon : Sons › rechercher le titre.</small></p>`;
+  const nets = item.platforms.filter((p) => p === 'instagram' || p === 'tiktok');
+  if (!m || !nets.length) return '';
+  const who = m.by === 'claude' ? 'choisi avec Claude' : m.by === 'toi' ? 'écrit par toi' : `tendance TikTok ${esc(m.country ?? '')}, usage pro`;
+  return `<h3>Musique à ajouter</h3>
+    <p class="music-pick"><strong>« ${esc(m.title)} »</strong> — ${esc(m.artist)} <span class="muted">(${who})</span>${m.url ? ` · <a href="${esc(m.url)}" data-link>Écouter</a>` : ''}${m.why ? `<br><small class="muted">${esc(m.why)}</small>` : ''}
+    <br><small class="muted">À ajouter dans ${nets.map((n) => PLATFORM_LABEL[n] ?? n).join(' et ')} en finissant le brouillon : Musique, puis rechercher le titre.</small></p>`;
 };
 
 const shown = (item: Item) => item.status !== 'planned' && item.status !== 'skipped';
@@ -134,7 +136,7 @@ export const toPublishView = (ov: Overview, today: string, forms: Map<string, st
               ? d.state === 'draft' ? `vidéo dans ${esc(d.message ?? 'Photos')}` : 'vidéo pas encore dans Photos'
               : d.state === 'draft' ? 'dans ta boîte de réception TikTok' : late ? 'brouillon pas encore envoyé' : 'brouillon envoyé ce matin');
         return `<div class="hand-row" style="--project:${esc(item.gameColor)};--project-light:color-mix(in oklch, ${esc(item.gameColor)} 55%, white)">
-          ${handHead(item, net, today, `${where}${net === 'tiktok' && item.music ? ` · son : « ${esc(item.music.title)} » — ${esc(item.music.artist)}` : ''}`)}
+          ${handHead(item, net, today, `${where}${(net === 'tiktok' || net === 'instagram') && item.music ? ` · musique : « ${esc(item.music.title)} » — ${esc(item.music.artist)}` : ''}`)}
           <span class="todo-actions"><button class="primary small" data-open="${esc(item.key)}">Légende et vidéo</button></span>
         </div>`;
       }),
