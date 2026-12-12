@@ -298,10 +298,8 @@ pub fn remove(ws: &Workspace, project: &str, id: &str) {
 /// La maquette part à la corbeille, ses versions restent (le brouillon devient un post texte).
 pub fn shelve(ws: &Workspace, project: &str, id: &str) {
     let path = design_file(ws, project, id);
-    if path.is_file() {
-        let trash = ws.data().join("trash");
-        let _ = fs::create_dir_all(&trash);
-        let _ = fs::rename(&path, trash.join(format!("{project}-{id}.slides.json")));
+    if let (true, Ok(to)) = (path.is_file(), drafts::trash_file(ws, &format!("{project}-{id}.slides.json"))) {
+        let _ = fs::rename(&path, to);
     }
 }
 

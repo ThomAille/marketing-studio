@@ -109,6 +109,13 @@ pub enum Item {
         #[serde(default)]
         error: bool,
     },
+    /// Ce que le tour aurait coûté au prix de l'API Claude (voir costs.rs).
+    Cost {
+        usd: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        tokens: u64,
+    },
 }
 
 impl Item {
@@ -203,7 +210,7 @@ struct LegacyMessage {
 pub struct ChatStore {
     #[serde(default)]
     pub session_id: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_items")]
     pub items: Vec<Item>,
     /// Mode, modèle et réflexion choisis pour cette conversation.
     #[serde(default)]
@@ -293,8 +300,28 @@ fn convert(old: Vec<LegacyMessage>) -> Vec<Item> {
     items
 }
 
+/// Un élément qu'une autre version de l'app a écrit et que celle-ci ne connaît pas est laissé de côté :
+/// le reste de la conversation se relit.
+fn known_items<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Item>, D::Error> {
+    let raw: Vec<serde_json::Value> = Vec::deserialize(d)?;
+    Ok(raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
 pub fn load_store(ws: &Workspace, context: &str) -> ChatStore {
-    let mut store: ChatStore = fs::read_to_string(store_file(ws, context)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let path = store_file(ws, context);
+    let Ok(text) = fs::read_to_string(&path) else {
+        return ChatStore::default();
+    };
+    let mut store: ChatStore = match serde_json::from_str(&text) {
+        Ok(store) => store,
+        Err(e) => {
+            // Illisible : mise de côté (<id>.json.illisible), pas écrasée par la prochaine sauvegarde.
+            let aside = path.with_extension("json.illisible");
+            let _ = fs::rename(&path, &aside);
+            eprintln!("Conversation illisible, mise de côté : {} ({e})", aside.display());
+            ChatStore::default()
+        }
+    };
     if store.items.is_empty() && !store.messages.is_empty() {
         store.items = convert(std::mem::take(&mut store.messages));
     }
@@ -478,5 +505,30 @@ mod tests {
         assert_eq!(event["requestId"], "q");
         assert!(!valid_choice(&Some("--bad".into()), false));
         assert!(valid_choice(&Some("claude-opus-5-5[1m]".into()), false));
+    }
+
+    #[test]
+    fn a_conversation_is_never_wiped_by_what_it_cannot_read() {
+        let ws = Workspace { root: std::env::temp_dir().join(format!("studio-chat-store-{}", std::process::id())) };
+        let path = store_file(&ws, "studio");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // Un élément d'une autre version : le reste se relit.
+        fs::write(
+            &path,
+            r#"{"sessionId":"s","items":[
+            {"kind":"text","author":"human","text":"Bonjour","at":"2026-12-12T10:00:00Z"},
+            {"kind":"futur","what":1},
+            {"kind":"notice","text":"ok"}]}"#,
+        )
+        .unwrap();
+        let store = load_store(&ws, "studio");
+        assert_eq!(store.session_id.as_deref(), Some("s"));
+        assert_eq!(store.items.len(), 2);
+        // Illisible : mis de côté, pas écrasé.
+        fs::write(&path, "{ pas du json").unwrap();
+        assert!(load_store(&ws, "studio").items.is_empty());
+        assert_eq!(fs::read_to_string(path.with_extension("json.illisible")).unwrap(), "{ pas du json");
+        assert!(!path.exists());
+        let _ = fs::remove_dir_all(&ws.root);
     }
 }

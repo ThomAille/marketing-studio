@@ -8,7 +8,9 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::RemoteComment;
+use crate::engine::costs::Spend;
 use crate::engine::oauth::sha256_hex;
+use crate::engine::workspace::Workspace;
 use crate::engine::xpost::{chrome_json, chrome_running};
 
 const READ_TIMEOUT: Duration = Duration::from_secs(8 * 60);
@@ -97,9 +99,9 @@ fn parse_videos(v: &Value) -> BTreeMap<String, Vec<RemoteComment>> {
 
 /// Lit les commentaires de plusieurs vidéos d'un compte en un seul passage dans Chrome.
 /// `videos` : (clé du post, adresse de la vidéo). Renvoie adresse → commentaires.
-pub async fn fetch(handle: Option<&str>, videos: &[(String, String)]) -> Result<BTreeMap<String, Vec<RemoteComment>>> {
+pub async fn fetch(ws: &Workspace, handle: Option<&str>, videos: &[(String, String)]) -> Result<BTreeMap<String, Vec<RemoteComment>>> {
     let urls: Vec<&str> = videos.iter().map(|(_, u)| u.as_str()).collect();
-    let v = chrome_json(&read_prompt(handle, &urls), READ_SCHEMA, READ_TIMEOUT).await?;
+    let v = chrome_json(Spend::new(ws, "chrome").units(urls.len()), &read_prompt(handle, &urls), READ_SCHEMA, READ_TIMEOUT).await?;
     if v["status"].as_str() != Some("ok") {
         bail!("{}", v["reason"].as_str().unwrap_or("lecture impossible"));
     }
@@ -107,8 +109,8 @@ pub async fn fetch(handle: Option<&str>, videos: &[(String, String)]) -> Result<
 }
 
 /// Répond à un commentaire dans Chrome.
-pub async fn reply(handle: Option<&str>, video: &str, author: &str, said: &str, text: &str) -> Result<()> {
-    let v = chrome_json(&reply_prompt(handle, video, author, said, text), REPLY_SCHEMA, REPLY_TIMEOUT).await?;
+pub async fn reply(ws: &Workspace, handle: Option<&str>, video: &str, author: &str, said: &str, text: &str) -> Result<()> {
+    let v = chrome_json(Spend::new(ws, "chrome"), &reply_prompt(handle, video, author, said, text), REPLY_SCHEMA, REPLY_TIMEOUT).await?;
     let reason = v["reason"].as_str().unwrap_or("").to_string();
     match v["status"].as_str() {
         Some("posted") => Ok(()),

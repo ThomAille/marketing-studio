@@ -20,6 +20,7 @@
 
 .turn { border-left: 2px solid var(--accent-line); padding-left: 14px; display: flex; flex-direction: column; gap: 8px; max-width: 96%; }
 .turn .author { font: 600 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-strong); }
+.turn .turn-cost { margin: 0; font: 11px var(--font-mono); color: var(--fg-subtle); cursor: help; }
 .turn .md { line-height: 1.6; font-size: 14px; }
 .turn .md > :first-child { margin-top: 0; }
 .turn .md > :last-child { margin-bottom: 0; }

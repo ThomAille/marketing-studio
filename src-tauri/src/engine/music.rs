@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 
+use super::costs::Spend;
 use super::generate::{ask_claude, json_array};
 use super::journal::Logger;
 use super::pipeline::Ctx;
@@ -96,6 +97,40 @@ pub fn content_key(ws: &Workspace, game_id: &str, id: &str) -> Result<String> {
         Some(p) => Ok(state::key(&game.unit(), &p)),
         None => bail!("Contenu inconnu dans {game_id} : {id} (un brouillon de drafts/, une vidéo de l'Atelier ou de posts.json)"),
     }
+}
+
+/// La clé du morceau d'un écran de story : chaque écran part comme une story à part, avec sa musique. Le
+/// premier garde la clé du contenu (le morceau d'un carrousel, d'une image ou d'une vidéo), les suivants
+/// `<clé>#<écran>`.
+pub fn screen_key(key: &str, screen: u32) -> String {
+    if screen <= 1 {
+        key.to_string()
+    } else {
+        format!("{key}#{screen}")
+    }
+}
+
+/// La clé du morceau d'un contenu, ou d'un de ses écrans (`screen`, à partir de 1) quand c'est une story.
+pub fn pick_key(ws: &Workspace, game_id: &str, id: &str, screen: Option<u32>) -> Result<String> {
+    let key = content_key(ws, game_id, id)?;
+    let Some(n) = screen.filter(|n| *n != 1) else {
+        return Ok(key);
+    };
+    let max = super::carousel::story::MAX_SCREENS;
+    if n == 0 || n as usize > max {
+        bail!("Écran {n} : une story a de 1 à {max} écrans");
+    }
+    if !super::drafts::one(ws, game_id, id).is_ok_and(|d| d.format == "story") {
+        bail!("Un seul morceau pour {id} : on ne choisit un morceau par écran que dans une story");
+    }
+    Ok(screen_key(&key, n))
+}
+
+/// Les morceaux des écrans 2 et suivants d'une story (écran → morceau), sortis de `picks`.
+pub fn take_screens(picks: &mut BTreeMap<String, Pick>, key: &str) -> BTreeMap<u32, Pick> {
+    let prefix = format!("{key}#");
+    let keys: Vec<String> = picks.range(prefix.clone()..).take_while(|(k, _)| k.starts_with(&prefix)).map(|(k, _)| k.clone()).collect();
+    keys.into_iter().filter_map(|k| Some((k[prefix.len()..].parse::<u32>().ok()?, picks.remove(&k)?))).collect()
 }
 
 /// Pose (ou retire, avec `None`) le morceau proposé pour un contenu.
@@ -186,8 +221,8 @@ fn parse_chart(v: &Value) -> Vec<Song> {
     songs
 }
 
-async fn read_chart(country: &str) -> Result<Vec<Song>> {
-    let v = chrome_json(&chart_prompt(country), CHART_SCHEMA, READ_TIMEOUT).await?;
+async fn read_chart(ws: &Workspace, country: &str) -> Result<Vec<Song>> {
+    let v = chrome_json(Spend::new(ws, "chrome"), &chart_prompt(country), CHART_SCHEMA, READ_TIMEOUT).await?;
     if v["status"].as_str() != Some("ok") {
         bail!("{}", v["reason"].as_str().unwrap_or("classement illisible"));
     }
@@ -288,7 +323,7 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
             continue;
         }
         changed = true;
-        match read_chart(country).await {
+        match read_chart(ws, country).await {
             Ok(songs) => {
                 log.info(format!("Sons tendance TikTok ({country}) : {} titres relevés", songs.len()));
                 file.charts.insert(country.to_string(), Chart { fetched: now, songs });
@@ -309,7 +344,7 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
     let ready: Vec<Want> = wants.into_iter().filter(|w| charts.contains_key(w.country)).collect();
     if !ready.is_empty() && retry_ok(&file, "picks", now) {
         changed = true;
-        let answer = ask_claude(ws, &ctx.studio, &pick_prompt(&ready, &charts)).await;
+        let answer = ask_claude(Spend::new(ws, "music").units(ready.len()), &ctx.studio, &pick_prompt(&ready, &charts)).await;
         match answer.and_then(|a| json_array::<Choice>(&a)) {
             Ok(choices) => {
                 file.failed.remove("picks");
@@ -339,8 +374,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn workspace() -> Workspace {
-        let root = std::env::temp_dir().join(format!("music-keys-{}", std::process::id()));
+    /// Un dossier par test : les tests tournent en même temps, et chacun efface le sien en partant.
+    fn workspace(name: &str) -> Workspace {
+        let root = std::env::temp_dir().join(format!("music-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("config/games/g/drafts")).unwrap();
         fs::create_dir_all(root.join("config/games/g/atelier")).unwrap();
@@ -359,7 +395,7 @@ mod tests {
 
     #[test]
     fn a_pick_is_kept_under_its_draft_or_its_video() {
-        let ws = workspace();
+        let ws = workspace("keys");
         assert_eq!(content_key(&ws, "g", "carrousel-1").unwrap(), "g/draft/carrousel-1");
         assert_eq!(content_key(&ws, "g", "video-1").unwrap(), "g/video-1");
         assert!(content_key(&ws, "g", "inconnu").is_err());
@@ -369,6 +405,28 @@ mod tests {
         assert_eq!(load(&ws).picks["g/draft/carrousel-1"].by.as_deref(), Some("claude"));
         set_pick(&ws, "g/draft/carrousel-1", None).unwrap();
         assert!(load(&ws).picks.is_empty());
+        let _ = fs::remove_dir_all(&ws.root);
+    }
+
+    #[test]
+    fn each_screen_of_a_story_has_its_own_pick() {
+        let ws = workspace("screens");
+        fs::write(ws.game_dir("g").join("drafts/story-1.md"), "---\nchannel: instagram\nformat: story\ntitle: S\n---\n").unwrap();
+        assert_eq!(pick_key(&ws, "g", "story-1", None).unwrap(), "g/draft/story-1");
+        assert_eq!(pick_key(&ws, "g", "story-1", Some(1)).unwrap(), "g/draft/story-1");
+        assert_eq!(pick_key(&ws, "g", "story-1", Some(3)).unwrap(), "g/draft/story-1#3");
+        assert!(pick_key(&ws, "g", "story-1", Some(8)).is_err());
+        assert!(pick_key(&ws, "g", "story-1", Some(0)).is_err());
+        assert!(pick_key(&ws, "g", "carrousel-1", Some(2)).is_err());
+        let p = |t: &str| Pick { title: t.into(), artist: "A".into(), url: None, why: None, country: String::new(), by: Some("toi".into()) };
+        let mut picks: BTreeMap<String, Pick> = [("g/draft/story-1", "un"), ("g/draft/story-1#2", "deux"), ("g/draft/story-1#3", "trois"), ("g/draft/story-10", "autre")]
+            .into_iter()
+            .map(|(k, t)| (k.to_string(), p(t)))
+            .collect();
+        let screens = take_screens(&mut picks, "g/draft/story-1");
+        assert_eq!(screens.keys().copied().collect::<Vec<_>>(), vec![2, 3]);
+        assert_eq!(screens[&3].title, "trois");
+        assert_eq!(picks.len(), 2, "le premier écran et l'autre story restent");
         let _ = fs::remove_dir_all(&ws.root);
     }
 

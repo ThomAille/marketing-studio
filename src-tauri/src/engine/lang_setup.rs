@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::config::{self, Studio};
+use super::costs::Spend;
 use super::generate::run_claude;
 use super::journal::Logger;
 use super::locale::{language_name, language_rule, valid_code};
@@ -157,7 +158,8 @@ pub async fn prepare(ws: &Workspace, studio: &Studio, id: &str, lang: &str, log:
         )
         .replace("{{EXAMPLE}}", &example);
     log.info(format!("{} : Claude prépare les textes en {}…", main.name, language_name(lang)));
-    let texts: Texts = serde_json::from_value(first_object(&run_claude(studio, &prompt, "", &[]).await?)?).context("Réponse de Claude incomplète")?;
+    let texts: Texts = serde_json::from_value(first_object(&run_claude(Spend::new(ws, "language").project(id), studio, &prompt, "", &[]).await?)?)
+        .context("Réponse de Claude incomplète")?;
     let tags: Vec<String> = texts
         .hashtags
         .into_iter()

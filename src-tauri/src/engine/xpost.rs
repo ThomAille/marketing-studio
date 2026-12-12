@@ -12,6 +12,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 use super::bins;
+use super::costs::Spend;
 use super::workspace::Workspace;
 
 /// Claude in Chrome n'envoie pas plus de 10 Mo par fichier.
@@ -130,16 +131,16 @@ fn not_connected(text: &str) -> bool {
     t.contains("extension is not connected") || t.contains("browser extension") && t.contains("not connected")
 }
 
-async fn run(prompt: &str, dir: &Path, timeout: Duration) -> Result<String> {
-    run_schema(prompt, dir, timeout, SCHEMA).await
+async fn run(spend: Spend<'_>, prompt: &str, dir: &Path, timeout: Duration) -> Result<String> {
+    run_schema(spend, prompt, dir, timeout, SCHEMA).await
 }
 
 /// Claude dans Chrome avec une consigne et le schéma de sa réponse (aussi utilisé pour TikTok) :
 /// renvoie la réponse structurée, ou une erreur si Chrome ou l'extension ne répondent pas.
-pub(super) async fn chrome_json(prompt: &str, schema: &str, timeout: Duration) -> Result<Value> {
+pub(super) async fn chrome_json(spend: Spend<'_>, prompt: &str, schema: &str, timeout: Duration) -> Result<Value> {
     let dir = work_dir();
     tokio::fs::create_dir_all(&dir).await?;
-    let stdout = run_schema(prompt, &dir, timeout, schema).await?;
+    let stdout = run_schema(spend, prompt, &dir, timeout, schema).await?;
     let v: Value = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
     let text = v["result"].as_str().unwrap_or(&stdout).to_string();
     if not_connected(&text) {
@@ -176,7 +177,7 @@ fn browser_window(cmd: &str) -> bool {
         })
 }
 
-async fn run_schema(prompt: &str, dir: &Path, timeout: Duration, schema: &str) -> Result<String> {
+async fn run_schema(spend: Spend<'_>, prompt: &str, dir: &Path, timeout: Duration, schema: &str) -> Result<String> {
     let claude = bins::claude().ok_or_else(|| anyhow!("CLI « claude » introuvable"))?;
     let allowed: Vec<String> = TOOLS.iter().map(|t| format!("mcp__claude-in-chrome__{t}")).collect();
     // La consigne passe par l'entrée standard : les options à plusieurs valeurs (--tools,
@@ -199,6 +200,7 @@ async fn run_schema(prompt: &str, dir: &Path, timeout: Duration, schema: &str) -
     drop(stdin);
     let out = tokio::time::timeout(timeout, child.wait_with_output()).await.map_err(|_| anyhow!("Claude n'a pas fini dans le temps imparti"))??;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    spend.note(&serde_json::from_str(stdout.trim()).unwrap_or(Value::Null));
     if stdout.trim().is_empty() {
         bail!("claude a échoué : {}", String::from_utf8_lossy(&out.stderr).chars().take(300).collect::<String>());
     }
@@ -217,7 +219,7 @@ pub async fn post(ws: &Workspace, handle: &str, text: &str, video: &Path) -> Out
         Ok(p) => p,
         Err(e) => return Outcome::Failed(format!("{e:#}")),
     };
-    let result = run(&post_prompt(handle, text, &light), &dir, POST_TIMEOUT).await;
+    let result = run(Spend::new(ws, "chrome"), &post_prompt(handle, text, &light), &dir, POST_TIMEOUT).await;
     let _ = tokio::fs::remove_file(&light).await;
     let stdout = match result {
         Ok(s) => s,
@@ -237,11 +239,11 @@ pub async fn post(ws: &Workspace, handle: &str, text: &str, video: &Path) -> Out
 }
 
 /// Vérifie, sans rien publier, que Claude voit bien le compte X dans Chrome.
-pub async fn check(handle: &str) -> Result<String> {
+pub async fn check(ws: &Workspace, handle: &str) -> Result<String> {
     let handle = handle_of(handle);
     let dir = work_dir();
     tokio::fs::create_dir_all(&dir).await?;
-    let stdout = run(&check_prompt(handle), &dir, CHECK_TIMEOUT).await?;
+    let stdout = run(Spend::new(ws, "chrome"), &check_prompt(handle), &dir, CHECK_TIMEOUT).await?;
     let (status, _, reason, text) = parse_reply(&stdout);
     if not_connected(&text) {
         bail!("Claude ne voit pas Chrome : ouvre Chrome et vérifie que l'extension Claude in Chrome est connectée au même compte que Claude Code");

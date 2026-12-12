@@ -93,6 +93,12 @@ button.ed-when:hover:not(:disabled) { border-color: var(--accent-line, var(--bor
 .music-own summary { cursor: pointer; font-size: 12.5px; color: var(--fg-muted); }
 .music-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-top: 6px; }
 .music-form input { min-width: 0; }
+.music-form.screens { grid-template-columns: auto 1fr 1fr auto; }
+.music-screens { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.music-screens li { display: grid; grid-template-columns: 58px 1fr auto; gap: 8px; align-items: start; font-size: 13px; line-height: 1.4; }
+.music-screens .ms-n { font: 500 10.5px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-label); padding-top: 3px; }
+.music-screens .ms-acts { display: flex; gap: 2px; }
+.music-screens .ms-acts .icon-btn { width: 24px; height: 24px; padding: 4px; }
 .hand-meta.music-line { display: inline-flex; align-items: center; gap: 5px; }
 
 /* ---------- Contenus : le tableau de l'idée à la publication */
@@ -194,6 +200,13 @@ details.today-block > summary::-webkit-details-marker { display: none; }
 @media (max-width: 1100px) { .today-grid { grid-template-columns: minmax(0, 1fr); } .today-aside { position: static; } }
 .claude-settings { display: flex; flex-direction: column; gap: 14px; max-width: 920px; }
 .claude-settings .cs-row.two { display: grid; grid-template-columns: 1fr 220px; gap: 14px; }
+.cost-periods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.cost-tile { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.cost-tile strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.cost-tile .hint { margin: 0; }
+.cost-label { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-subtle); }
+.cost-h { margin: 16px 0 2px; font-size: 13px; font-weight: 600; }
+.claude-settings .table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .claude-settings label { display: grid; gap: 6px; font-size: 12.5px; color: var(--fg-subtle); }
 .claude-settings .agreements { display: flex; flex-direction: column; }
 .claude-settings .agreement { display: grid; grid-template-columns: minmax(0, 1fr) 130px 30px; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px solid var(--border-subtle); }

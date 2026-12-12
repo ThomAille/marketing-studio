@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { EFFORTS, MODELS } from './chatComposer';
 import { chat } from './chatState';
 import { MODES, type Mode } from './chatView';
-import { dateShort, esc } from './format';
+import { dateShort, esc, usd } from './format';
 import { icon } from './icons';
 
 /**
@@ -11,7 +11,15 @@ import { icon } from './icons';
  */
 
 type Defaults = { mode: Mode; model: string | null; effort: string | null };
-const S = { d: null as Defaults | null, error: null as string | null };
+
+/** Le compteur du coût de Claude (costs.rs), au prix de l'API. */
+type Period = { label: string; usd: number; sonnet: number; haiku: number; calls: number };
+type Line = { id: string; label: string; usd: number; calls: number; units: number };
+type Kind = { kind: string; label: string; contents: number; average: number; max: number };
+type Content = { context: string; projectName: string; label: string; title: string; usd: number; turns: number };
+type Costs = { since: string | null; periods: Period[]; sources: Line[]; projects: Line[]; kinds: Kind[]; contents: Content[] };
+
+const S = { d: null as Defaults | null, error: null as string | null, costs: null as Costs | null };
 
 export async function loadClaudeSettings() {
   try {
@@ -22,6 +30,47 @@ export async function loadClaudeSettings() {
   } catch (e) {
     S.error = String(e);
   }
+  // Sans compteur lisible, le reste de la page s'affiche quand même.
+  S.costs = await invoke<Costs>('claude_costs').catch(() => null);
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+const linesTable = (lines: Line[], what: string) =>
+  `<table class="table"><thead><tr><th>${esc(what)}</th><th class="num">Appels</th><th class="num">Coût</th></tr></thead><tbody>${lines
+    .map((l) => `<tr><td>${esc(l.label)}${l.units ? ` <span class="muted">· ${l.units} demandés</span>` : ''}</td><td class="num">${l.calls}</td><td class="num">${usd(l.usd)}</td></tr>`)
+    .join('')}</tbody></table>`;
+
+function costsView() {
+  const c = S.costs;
+  const head = `<div class="block-title"><span>${icon('chart', 14)} Ce que coûte Claude</span><span class="muted">${
+    c?.since ? `au prix de l’API, depuis le ${esc(dateShort(c.since))}` : 'au prix de l’API'
+  }</span></div>`;
+  if (!c?.since) return `<section class="card block">${head}<p class="muted">Rien encore : le compteur démarre à la prochaine réponse de Claude.</p></section>`;
+  const periods = c.periods
+    .map((p) => `<div class="cost-tile"><span class="cost-label">${esc(p.label)}</span><strong>${usd(p.usd)}</strong>
+      <span class="hint">${plural(p.calls, 'appel', 'appels')}</span>
+      <span class="hint">avec Sonnet 5.5 : ${usd(p.sonnet)}<br>avec Haiku 5.5 : ${usd(p.haiku)}</span></div>`)
+    .join('');
+  const kinds = c.kinds.length
+    ? `<p class="cost-h">Ce que coûte un contenu</p>
+      <table class="table"><thead><tr><th>Sorte</th><th class="num">Nombre</th><th class="num">En moyenne</th><th class="num">Le plus cher</th></tr></thead><tbody>${c.kinds
+        .map((k) => `<tr><td>${esc(k.label)}</td><td class="num">${k.contents}</td><td class="num">${usd(k.average)}</td><td class="num">${usd(k.max)}</td></tr>`)
+        .join('')}</tbody></table>`
+    : '';
+  const contents = c.contents.length
+    ? `<p class="cost-h">Les plus chers</p>
+      <table class="table"><thead><tr><th>Contenu ou conversation</th><th>Sorte</th><th class="num">Tours</th><th class="num">Coût</th></tr></thead><tbody>${c.contents
+        .map((x) => `<tr><td>${esc(x.title)} <span class="muted">· ${esc(x.projectName)}</span></td><td>${esc(x.label)}</td><td class="num">${x.turns}</td><td class="num">${usd(x.usd)}</td></tr>`)
+        .join('')}</tbody></table>`
+    : '';
+  const sources = c.sources.length ? `<p class="cost-h">Sur 30 jours, par usage</p>${linesTable(c.sources, 'Usage')}` : '';
+  const projects = c.projects.length > 1 ? `<p class="cost-h">Sur 30 jours, par projet</p>${linesTable(c.projects, 'Projet')}` : '';
+  return `<section class="card block">${head}
+    <div class="cost-periods">${periods}</div>
+    ${kinds}${contents}${sources}${projects}
+    <p class="hint">Calculé sur les jetons de chaque appel, au prix public de l’API Claude. Avec un abonnement Claude, rien n’est facturé en plus : ce compteur dit ce que coûterait l’app si elle payait Claude à l’usage. « Avec Sonnet 5.5 » et « avec Haiku 5.5 » : les mêmes jetons au prix de ces modèles. Les images de Codex et les réponses interrompues ne sont pas comptées.</p>
+  </section>`;
 }
 
 export function claudeView() {
@@ -47,6 +96,7 @@ export function claudeView() {
       </div>
       <p class="hint">Plus de réflexion aide sur un problème difficile, mais c’est plus lent et prend plus de ton forfait.</p>
     </section>
+    ${costsView()}
     <section class="card block">
       <div class="block-title"><span>${icon('shieldCheck', 14)} Commandes qu’il lance sans demander</span></div>
       <div class="agreements">${agreements}</div>

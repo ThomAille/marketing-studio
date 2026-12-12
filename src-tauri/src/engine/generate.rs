@@ -2,6 +2,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use chrono::Utc;
+use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -12,6 +13,7 @@ use tokio::process::Command;
 
 use super::bins;
 use super::config::{self, Game, Post, Studio};
+use super::costs::Spend;
 use super::journal::Logger;
 use super::validate::validate_post;
 use super::workspace::Workspace;
@@ -143,15 +145,16 @@ fn build_prompt(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], co
 }
 
 /// Lance `claude -p` sans conversation, avec seulement les outils donnés, et renvoie sa réponse.
-pub async fn run_claude(studio: &Studio, prompt: &str, tools: &str, allowed: &[String]) -> Result<String> {
-    run_with(studio, prompt, tools, allowed, None).await
+/// Son coût va au compteur (`spend`).
+pub async fn run_claude(spend: Spend<'_>, studio: &Studio, prompt: &str, tools: &str, allowed: &[String]) -> Result<String> {
+    run_with(spend, studio, prompt, tools, allowed, None).await
 }
 
 /// `methods` : le dossier des méthodes marketing livrées avec l'app, quand Claude doit en charger.
-async fn run_with(studio: &Studio, prompt: &str, tools: &str, allowed: &[String], methods: Option<&Path>) -> Result<String> {
+async fn run_with(spend: Spend<'_>, studio: &Studio, prompt: &str, tools: &str, allowed: &[String], methods: Option<&Path>) -> Result<String> {
     let claude = bins::claude().ok_or_else(|| anyhow!("CLI « claude » introuvable (définis CLAUDE_BINARY)"))?;
     let mut cmd = Command::new(claude);
-    cmd.args(["-p", "--output-format", "text", "--no-session-persistence", "--tools", tools]);
+    cmd.args(["-p", "--output-format", "json", "--no-session-persistence", "--tools", tools]);
     if !allowed.is_empty() {
         cmd.args(["--allowedTools", &allowed.join(",")]);
     }
@@ -175,19 +178,24 @@ async fn run_with(studio: &Studio, prompt: &str, tools: &str, allowed: &[String]
     stdin.write_all(prompt.as_bytes()).await?;
     drop(stdin);
     let output = tokio::time::timeout(TIMEOUT, child.wait_with_output()).await.map_err(|_| anyhow!("claude n'a pas répondu en 15 minutes"))??;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
+    // Une ligne JSON : la réponse de Claude (`result`) et ce qu'elle a coûté.
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap_or(Value::Null);
+    spend.note(&v);
+    let answer = v["result"].as_str().map(String::from);
+    if !output.status.success() || v["is_error"] == true {
+        let err = answer.filter(|a| !a.trim().is_empty()).unwrap_or_else(|| String::from_utf8_lossy(&output.stderr).into_owned());
         bail!("claude a échoué ({}) : {}", output.status, err.chars().take(400).collect::<String>());
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(answer.unwrap_or_else(|| stdout.into_owned()))
 }
 
-pub(super) async fn ask_claude(ws: &Workspace, studio: &Studio, prompt: &str) -> Result<String> {
+pub(super) async fn ask_claude(spend: Spend<'_>, studio: &Studio, prompt: &str) -> Result<String> {
     // Seul outil autorisé : Skill, pour charger les skills OpenClaudia demandés.
     if studio.generation_skills.is_empty() {
-        run_claude(studio, prompt, "", &[]).await
+        run_claude(spend, studio, prompt, "", &[]).await
     } else {
-        run_with(studio, prompt, "Skill", &["Skill".to_string()], Some(&super::skills::shipped_dir(ws))).await
+        run_with(spend, studio, prompt, "Skill", &["Skill".to_string()], Some(&super::skills::shipped_dir(spend.ws))).await
     }
 }
 
@@ -205,7 +213,7 @@ pub fn json_array<T: serde::de::DeserializeOwned>(text: &str) -> Result<Vec<T>> 
 pub async fn generate_posts(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], count: usize, log: &mut Logger) -> Result<Vec<Post>> {
     let prompt = build_prompt(ws, studio, game, posts, count)?;
     log.info(format!("{} : écriture de {count} nouveaux posts par Claude…", game.name));
-    let answer = ask_claude(ws, studio, &prompt).await?;
+    let answer = ask_claude(Spend::new(ws, "posts").project(&game.id).units(count), studio, &prompt).await?;
     let candidates: Vec<Post> = json_array(&answer)?;
     let mut known: HashSet<String> = posts.iter().map(|p| p.id.clone()).collect();
     let mut accepted = Vec::new();
@@ -236,5 +244,26 @@ mod tests {
         let posts: Vec<Post> = json_array(text).unwrap();
         assert_eq!(posts.len(), 1);
         assert_eq!(posts[0].youtube_title, "t");
+    }
+
+    /// Appelle vraiment Claude (Haiku) : `cargo test --lib live_run_claude -- --ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_run_claude_answers_and_notes_its_cost() {
+        let mut studio = config::load_studio(&Workspace::locate().unwrap()).unwrap();
+        studio.claude_model = Some("haiku".into());
+        let root = std::env::temp_dir().join(format!("studio-live-cost-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let ws = Workspace { root };
+        let answer = run_claude(Spend::new(&ws, "posts").project("jeu").units(1), &studio, "Réponds seulement : bonjour", "", &[]).await.unwrap();
+        assert!(answer.to_lowercase().contains("bonjour"), "{answer}");
+        let entries = super::super::costs::load(&ws);
+        assert_eq!(entries.len(), 1);
+        let e = &entries[0];
+        assert!(e.usd > 0.0 && e.tokens.total() > 0, "{e:?}");
+        assert_eq!((e.source.as_str(), e.project.as_deref(), e.units), ("posts", Some("jeu"), Some(1)));
+        assert!(e.model.as_deref().is_some_and(|m| m.contains("haiku")), "{e:?}");
+        let _ = fs::remove_dir_all(&ws.root);
     }
 }

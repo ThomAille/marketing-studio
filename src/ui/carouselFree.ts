@@ -19,6 +19,8 @@ export const free = {
   /** Redessine l'Atelier ; `stale` : la diapositive affichée doit être reposée. */
   redraw: (() => {}) as (stale?: boolean) => void,
   reload: (async () => {}) as () => Promise<void>,
+  /** Dessine plusieurs éléments choisis ensemble (carouselFreeGroup.ts) ; `false` : il n'y en a pas. */
+  group: (() => false) as (over: HTMLElement, d: CarouselDetail) => boolean,
 };
 
 export const ROLE: Record<string, string> = {
@@ -44,10 +46,10 @@ export const curEl = (): Element | null => freeSlide()?.elements?.find((e) => e.
 let counter = 0;
 export const newId = () => `e${Date.now().toString(36)}${(counter++).toString(36)}`;
 export const r1 = (v: number) => Math.round(v * 10) / 10;
-const node = (id: string) => document.querySelector<HTMLElement>(`#cs-frame .cs [data-el="${CSS.escape(id)}"]`);
+export const node = (id: string) => document.querySelector<HTMLElement>(`#cs-frame .cs [data-el="${CSS.escape(id)}"]`);
 const slideH = () => C.detail?.height ?? 1350;
 /** La hauteur d'un élément en % : la sienne, ou celle de ses lignes pour un texte. */
-const hPct = (e: Element) => e.h ?? ((node(e.id)?.offsetHeight ?? 0) / slideH()) * 100;
+export const hPct = (e: Element) => e.h ?? ((node(e.id)?.offsetHeight ?? 0) / slideH()) * 100;
 
 export const titleFont = (e: Element) => (e.font ? e.font === 'titre' : ['title', 'number', 'note'].includes(e.role ?? ''));
 export const sizeOf = (e: Element) =>
@@ -101,7 +103,7 @@ function toolbar(d: CarouselDetail, e: Element) {
     <span class="fr-sep"></span><button class="fr-claude" data-fr-act="claude" title="Écrire à Claude à propos de cet élément">${icon('sparkles', 13)} Claude</button>`;
 }
 
-function placeToolbar(tb: HTMLElement, sel: { left: number; top: number; width: number; height: number }) {
+export function placeToolbar(tb: HTMLElement, sel: { left: number; top: number; width: number; height: number }) {
   const box = $('#cs-box');
   const frame = $('#cs-frame');
   if (!box || !frame) return;
@@ -127,6 +129,7 @@ export function drawFree() {
     if (p.then === 'edit') return startEdit(p.id);
     window.setTimeout(() => $<HTMLTextAreaElement>('[data-cs-draw] textarea')?.focus(), 0);
   }
+  if (over && d && !C.commenting && free.group(over, d)) return;
   const e = curEl();
   const nd = e && node(e.id);
   if (!over || !d || !e || !nd || C.commenting) {
@@ -159,7 +162,7 @@ export function drawFree() {
   placeToolbar(tb, sel);
 }
 
-function showGuides(lines: [string, number][]) {
+export function showGuides(lines: [string, number][]) {
   const g = $('#fr-guides');
   if (g) g.innerHTML = lines.map(([dir, p]) => `<i class="cs-guide ${dir}" style="${dir === 'v' ? 'left' : 'top'}:${p}%"></i>`).join('');
 }
@@ -167,13 +170,18 @@ function showGuides(lines: [string, number][]) {
 // ---------------------------------------------------------------- glisser, agrandir, tourner
 
 const PULL = 1.2;
+/** Les marges d'une diapositive libre, en % : gauche, droite, haut et bas (le pied de page dessous). */
+export const MARGIN = { l: 7.4, r: 92.6, t: 6, b: 92 };
 
-/** L'aimant : bords et centre de l'élément contre les marges, le centre et les autres éléments. */
-function pull(e: Element, hp: number): [string, number][] {
-  const tx = [7.4, 50, 92.6];
-  const ty = [6, 50, 92];
+/**
+ * L'aimant : bords et centre de l'élément (ou d'un groupe) contre les marges, le centre et les autres éléments,
+ * sauf ceux que `skip` écarte (lui-même, ceux du groupe).
+ */
+export function pull(e: { x: number; y: number; w: number }, hp: number, skip: (id: string) => boolean): [string, number][] {
+  const tx = [MARGIN.l, 50, MARGIN.r];
+  const ty = [MARGIN.t, 50, MARGIN.b];
   for (const o of freeSlide()?.elements ?? []) {
-    if (o.id === e.id || o.hidden) continue;
+    if (skip(o.id) || o.hidden) continue;
     const oh = hPct(o);
     tx.push(o.x, o.x + o.w / 2, o.x + o.w);
     ty.push(o.y, o.y + oh / 2, o.y + oh);
@@ -260,6 +268,8 @@ export function show(e: Element) {
 type Drag = { kind: 'move' | 'size' | 'rot'; id: string; sx: number; sy: number; o: Start; live: Element; moved: boolean; h: string };
 let drag: Drag | null = null;
 let last = { id: '', t: 0 };
+/** Un appui sur cet élément, pris par le groupe : un second appui aussitôt après l'écrit (double-clic). */
+export const markClick = (id: string) => void (last = { id, t: Date.now() });
 
 /** Un appui sur une diapositive libre ; `true` : c'en est une, le geste lui revient. */
 export function freeDown(ev: PointerEvent): boolean {
@@ -331,7 +341,7 @@ export function freeMove(ev: PointerEvent): boolean {
   if (drag.kind === 'move') {
     e.x = o.x + dx;
     e.y = o.y + dy;
-    if (!ev.altKey) lines = pull(e, o.hp);
+    if (!ev.altKey) lines = pull(e, o.hp, (id) => id === e.id);
   } else if (drag.kind === 'size') resize(e, o, drag.h, dx, dy, ev.shiftKey);
   else rotate(e, o, ev);
   e.x = r1(e.x);

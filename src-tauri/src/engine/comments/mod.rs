@@ -130,7 +130,7 @@ async fn fetch(pubs: &mut Publishers<'_>, st: &State, cs: &mut CommentsState, no
             continue;
         }
         let urls: Vec<(String, String)> = videos.iter().map(|(k, url, _)| (k.clone(), url.clone())).collect();
-        match chrome::fetch(handle(ws, "tiktok", &account).as_deref(), &urls).await {
+        match chrome::fetch(ws, handle(ws, "tiktok", &account).as_deref(), &urls).await {
             Ok(by_video) => {
                 for (k, url, count) in videos {
                     cs.checks.insert(format!("tiktok|{k}"), now);
@@ -337,7 +337,7 @@ async fn send(pubs: &mut Publishers<'_>, c: &Comment, text: &str) -> Result<Opti
         "instagram" => Ok(Some(pubs.instagram(&c.account).await.map_err(|e| anyhow!(e))?.reply(&c.id, text).await?)),
         "tiktok" => {
             let video = c.video.as_deref().ok_or_else(|| anyhow!("adresse de la vidéo TikTok inconnue"))?;
-            chrome::reply(handle(pubs.ws, "tiktok", &c.account).as_deref(), video, &c.author, &c.text, text).await?;
+            chrome::reply(pubs.ws, handle(pubs.ws, "tiktok", &c.account).as_deref(), video, &c.author, &c.text, text).await?;
             Ok(None)
         }
         other => bail!("réseau {other} sans réponse aux commentaires"),

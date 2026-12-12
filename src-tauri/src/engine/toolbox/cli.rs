@@ -39,9 +39,11 @@ fn help() -> String {
   studio voix --liste                              les voix de l'app
   studio clip <projet> <image> \"<mouvement, en anglais>\" [--secondes 4] [--format 9:16|3:4|1:1|16:9]
               [--parole <voix.wav>] [--sortie <nom.mp4>]
-  studio morceau <projet> <contenu> \"<titre>\" \"<artiste>\" [--pourquoi \"<phrase>\"] [--lien <url>]
+  studio morceau <projet> <contenu> \"<titre>\" \"<artiste>\" [--pourquoi \"<phrase>\"] [--lien <url>] [--ecran <n>]
                                                    le morceau choisi avec l'utilisateur, à ajouter en publiant
-  studio morceau <projet> <contenu> --retirer      retire le morceau proposé
+                                                   (story : --ecran <n> pour chaque écran, 1 pour le premier)
+  studio morceau <projet> <contenu> --retirer [--ecran <n>]
+                                                   retire le morceau proposé
   studio attendre [<fichier>…]                     attend la fin d'un travail (tous ceux en cours sans fichier)
   studio monter <projet>/<post> […]                monte des vidéos de posts.json
 

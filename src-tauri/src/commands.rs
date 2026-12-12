@@ -541,7 +541,7 @@ pub fn connect_x(state: State<'_, AppState>, account: String, handle: String) ->
 #[tauri::command]
 pub async fn check_x(state: State<'_, AppState>, account: String) -> CmdResult<String> {
     let handle = connections::get(&state.ws, "x", &account).and_then(|c| c.handle).ok_or("Publication X pas activée pour ce compte")?;
-    xpost::check(&handle).await.map_err(err)
+    xpost::check(&state.ws, &handle).await.map_err(err)
 }
 
 #[tauri::command]

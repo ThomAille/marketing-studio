@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 
 use super::config::{self, Game, Post, Studio};
+use super::costs::Spend;
 use super::generate::{ask_claude, json_array, skills_instruction};
 use super::journal::Logger;
 use super::locale::{fingerprint, language_name, language_rule, localize_post, Localized, Translation};
@@ -116,7 +117,8 @@ pub async fn translate(ws: &Workspace, studio: &Studio, unit: &Game, sources: &[
         return Ok(0);
     }
     log.info(format!("{} : transcréation de {} post(s) en {} par Claude…", unit.name, todo.len(), language_name(&lang)));
-    let answer = ask_claude(ws, studio, &build_prompt(ws, studio, unit, &todo)?).await?;
+    let spend = Spend::new(ws, "translation").project(&unit.id).units(todo.len());
+    let answer = ask_claude(spend, studio, &build_prompt(ws, studio, unit, &todo)?).await?;
     let replies: Vec<Reply> = json_array(&answer)?;
     let known: HashSet<String> = sources.iter().map(|p| p.id.clone()).collect();
     let mut accepted: BTreeMap<String, Translation> = BTreeMap::new();

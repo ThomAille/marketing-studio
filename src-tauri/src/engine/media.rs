@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 
 use super::assets;
 use super::config::{self, Game, ImageDef, MediaFile, Rect, Studio, VideoDef, Zone};
+use super::costs::Spend;
 use super::generate::{json_array, run_claude};
 use super::journal::Logger;
 use super::workspace::Workspace;
@@ -251,8 +252,8 @@ Réponds UNIQUEMENT par le tableau JSON des {n} objets, sans texte autour.",
     )
 }
 
-async fn ask(studio: &Studio, prompt: &str, dirs: &[String], log: &mut Logger) -> Option<Vec<Scanned>> {
-    let answer = match run_claude(studio, prompt, "Read", dirs).await {
+async fn ask(spend: Spend<'_>, studio: &Studio, prompt: &str, dirs: &[String], log: &mut Logger) -> Option<Vec<Scanned>> {
+    let answer = match run_claude(spend, studio, prompt, "Read", dirs).await {
         Ok(a) => a,
         Err(e) => {
             log.error(format!("Médiathèque : {e:#}"));
@@ -326,7 +327,8 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&
         dirs.sort();
         dirs.dedup();
         let hints = library::hints(&media, batch.iter().map(|c| c.file.as_str()));
-        let Some(scanned) = ask(studio, &prompt(&game, batch, &hints), &dirs, log).await else {
+        let spend = Spend::new(ws, "media").project(game_id).units(batch.len());
+        let Some(scanned) = ask(spend, studio, &prompt(&game, batch, &hints), &dirs, log).await else {
             continue;
         };
         // Pendant que Claude regardait, l'utilisateur a pu ranger ou corriger des visuels : on repart du fichier.
@@ -352,7 +354,8 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&
             None
         } else {
             let hints = library::hints(&media, sampled.iter().map(|s| s.clip.file.as_str()));
-            ask(studio, &clips::prompt(&game, &rules_of(&game), &sampled, &hints), &[format!("Read(/{}/**)", dir.display())], log).await
+            let spend = Spend::new(ws, "media").project(game_id).units(sampled.len());
+            ask(spend, studio, &clips::prompt(&game, &rules_of(&game), &sampled, &hints), &[format!("Read(/{}/**)", dir.display())], log).await
         };
         let _ = fs::remove_dir_all(&dir);
         let Some(scanned) = answer else {

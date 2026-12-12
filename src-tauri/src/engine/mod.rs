@@ -7,6 +7,7 @@ pub mod chat;
 pub mod comments;
 pub mod config;
 pub mod connections;
+pub mod costs;
 pub mod creation;
 pub mod drafts;
 pub mod due;

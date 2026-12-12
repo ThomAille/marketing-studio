@@ -101,8 +101,10 @@ export type CarouselDetail = {
   planned: boolean;
   auto: boolean;
   caption: string;
-  /** Morceau à ajouter sur le réseau en publiant. */
+  /** Morceau à ajouter sur le réseau en publiant (story : celui du premier écran). */
   music: MusicPick | null;
+  /** Story : les morceaux des écrans suivants (« 2 », « 3 »… → morceau). */
+  musicScreens?: Record<string, MusicPick>;
   design: Design;
   width: number;
   height: number;

@@ -9,6 +9,7 @@ use std::fs;
 
 use super::{Comment, Kind};
 use crate::engine::config::{self, Game, Post, Studio};
+use crate::engine::costs::Spend;
 use crate::engine::generate::{json_array, run_claude};
 use crate::engine::locale::{language_name, language_rule};
 use crate::engine::strategy;
@@ -176,7 +177,8 @@ fn build_prompt(ws: &Workspace, input: &Input) -> Result<String> {
 /// Classe les commentaires ; renvoie un verdict par commentaire reconnu.
 pub async fn classify(ws: &Workspace, studio: &Studio, input: &Input<'_>) -> Result<Vec<Verdict>> {
     let prompt = build_prompt(ws, input)?;
-    let answer = run_claude(studio, &prompt, "", &[]).await?;
+    let spend = Spend::new(ws, "comments").project(&input.game.id).units(input.fresh.len());
+    let answer = run_claude(spend, studio, &prompt, "", &[]).await?;
     let mut verdicts: Vec<Verdict> = json_array(&answer)?;
     // Sans solution publiée, aucun jugement ne compte (même si Claude en donne un).
     if input.solution.is_none() {
