@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use super::super::config::{self, Studio};
 use super::super::pipeline::load_ctx;
 use super::super::workspace::Workspace;
-use super::super::{atelier, bins, carousel, skills, strategy, toolbox};
+use super::super::{atelier, bins, carousel, costs, skills, strategy, toolbox};
 use super::claude::{
     allow, claude_args, control_response, deny, detail, questions_of, short, target, user_message, Setup, PLAN_ANSWER, PLAN_TOOL, QUESTION_TOOL,
 };
@@ -297,6 +297,9 @@ async fn run(
     let mut session = store.session_id.clone();
     let (mut said, mut is_error, mut cancelled) = (false, false, false);
     let mut result_text: Option<String> = None;
+    // Le modèle du tour (lu au début) et ce que le tour a coûté.
+    let mut model: Option<String> = None;
+    let mut cost: Option<costs::Measure> = None;
     loop {
         tokio::select! {
             line = lines.next_line() => {
@@ -305,6 +308,7 @@ async fn run(
                 match v["type"].as_str() {
                     Some("system") if v["subtype"] == "init" => {
                         if let Some(id) = v["session_id"].as_str() { session = Some(id.to_string()); }
+                        if let Some(m) = v["model"].as_str() { model = Some(m.to_string()); }
                     }
                     Some("stream_event") => {
                         let d = &v["event"]["delta"];
@@ -341,6 +345,7 @@ async fn run(
                     Some("result") => {
                         is_error = v["is_error"] == true;
                         result_text = v["result"].as_str().map(String::from);
+                        cost = costs::of_turn(&v, model.as_deref());
                         if let Some(id) = v["session_id"].as_str() { session = Some(id.to_string()); }
                         // Fin du tour : Claude s'arrête quand son entrée se ferme.
                         turn.stdin = None;
@@ -371,6 +376,20 @@ async fn run(
                 turn.push(Item::notice(format!("Claude n'a pas répondu ({code}). {}", short(&err_out, 400)), true));
             }
         }
+    }
+    if let Some(m) = cost {
+        let entry = costs::Entry {
+            at: Utc::now(),
+            source: "conversation".into(),
+            project: Some(project.to_string()),
+            context: Some(context.to_string()),
+            model: m.model.clone(),
+            usd: m.usd,
+            tokens: m.tokens,
+            units: None,
+        };
+        let _ = costs::record(ws, &entry);
+        turn.push(Item::Cost { usd: m.usd, model: m.model, tokens: m.tokens.total() });
     }
 
     let after = snapshot(ws, &studio);

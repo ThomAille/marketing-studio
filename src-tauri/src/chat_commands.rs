@@ -4,6 +4,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::chat::{self, media, threads};
+use crate::engine::costs;
 
 /// Les conversations commencées d'un projet (ou de « studio »), la plus récente d'abord.
 #[tauri::command]
@@ -43,4 +44,11 @@ pub async fn chat_media(app: AppHandle, state: State<'_, AppState>, context: Str
         }
     }
     Ok(found)
+}
+
+/// Le compteur du coût de Claude, au prix de l'API (Réglages › Claude).
+#[tauri::command]
+pub async fn claude_costs(state: State<'_, AppState>) -> CmdResult<costs::Summary> {
+    let ws = state.ws.clone();
+    tauri::async_runtime::spawn_blocking(move || costs::summary(&ws)).await.map_err(|e| e.to_string())
 }

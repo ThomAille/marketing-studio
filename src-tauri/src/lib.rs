@@ -62,6 +62,7 @@ pub fn run() {
             commands::chat_attach,
             commands::chat_reset,
             chat_commands::chat_conversations,
+            chat_commands::claude_costs,
             chat_commands::chat_new,
             chat_commands::chat_delete,
             chat_commands::chat_media,

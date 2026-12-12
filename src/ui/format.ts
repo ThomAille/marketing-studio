@@ -97,6 +97,23 @@ export const weekRange = (startIso: string) => {
 export const addDays = (isoDay: string, days: number) =>
   new Date(dayDate(isoDay).getTime() + days * 86400000).toISOString().slice(0, 10);
 
+/** Un montant en dollars : « 0,42 $ », « 120 $ ». */
+export const usd = (n: number): string => {
+  if (n > 0 && n < 0.01) return '< 0,01 $';
+  const digits = n >= 100 ? 0 : 2;
+  return `${n.toLocaleString('fr-FR', { minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
+};
+
+/** Un nombre de jetons, arrondi : « 850 », « 61 k », « 1,2 M ». */
+export const tokenCount = (n: number): string =>
+  n < 1000 ? String(n) : n < 1e6 ? `${Math.round(n / 1000)} k` : `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M`;
+
+/** « claude-opus-5-5 » → « Opus 5.5 ». */
+export const modelName = (id?: string | null): string => {
+  const m = /(fable|mythos|opus|sonnet|haiku)-(\d+)(?:-(\d+))?/.exec(id ?? '');
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}` : (id ?? '');
+};
+
 export const dateTime = (iso: string | null) =>
   iso ? fmt({ weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '';
 

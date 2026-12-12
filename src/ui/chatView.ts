@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { attachedSet, citedView, isMedia, madeView, pathView, withMedia } from './chatMedia';
-import { esc, fileUrl } from './format';
+import { esc, fileUrl, modelName, tokenCount, usd } from './format';
 import { icon, type IconName } from './icons';
 import type { MediaFile } from './viewer';
 
@@ -22,7 +22,8 @@ export type Item =
   | { kind: 'answers'; answers: { question: string; answer: string | null }[] }
   | { kind: 'plan'; plan: string }
   | { kind: 'images'; files: string[] }
-  | { kind: 'notice'; text: string; error?: boolean };
+  | { kind: 'notice'; text: string; error?: boolean }
+  | { kind: 'cost'; usd: number; model?: string | null; tokens: number };
 export type PermissionRequest = {
   kind: 'permission';
   requestId: string;
@@ -121,7 +122,8 @@ const claudeSide = (item: Item) =>
   item.kind === 'permission' ||
   item.kind === 'questions' ||
   item.kind === 'plan' ||
-  item.kind === 'images';
+  item.kind === 'images' ||
+  item.kind === 'cost';
 
 type PlanView = { open: boolean; revising: string | null };
 
@@ -157,6 +159,10 @@ function itemView(item: Item, plan: PlanView | null, cited?: Map<string, MediaFi
       return madeView(item.files);
     case 'notice':
       return `<div class="notice ${item.error ? 'error' : ''}">${md(item.text)}</div>`;
+    case 'cost': {
+      const about = `Ce que ce tour coûterait au prix de l’API Claude${item.model ? ` (${modelName(item.model)})` : ''}. Avec un abonnement Claude, rien n’est facturé en plus.`;
+      return `<p class="turn-cost" title="${esc(about)}">≈ ${usd(item.usd)} · ${tokenCount(item.tokens)} jetons</p>`;
+    }
   }
 }
 
@@ -205,7 +211,7 @@ function stepsSummary(steps: Item[], live: boolean) {
 }
 
 /** Reste visible dans un tour replié : la dernière réponse de Claude, ses questions, plans et médias créés. */
-const kept = (item: Item) => item.kind === 'questions' || item.kind === 'plan' || item.kind === 'images';
+const kept = (item: Item) => item.kind === 'questions' || item.kind === 'plan' || item.kind === 'images' || item.kind === 'cost';
 
 type Opts = { planOpen: boolean; revising: string | null; hideLastQuestions: boolean; openSteps: Set<number>; live: boolean };
 

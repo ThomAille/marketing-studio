@@ -12,6 +12,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 
+use super::costs::Spend;
 use super::generate::{ask_claude, json_array};
 use super::journal::Logger;
 use super::pipeline::Ctx;
@@ -186,8 +187,8 @@ fn parse_chart(v: &Value) -> Vec<Song> {
     songs
 }
 
-async fn read_chart(country: &str) -> Result<Vec<Song>> {
-    let v = chrome_json(&chart_prompt(country), CHART_SCHEMA, READ_TIMEOUT).await?;
+async fn read_chart(ws: &Workspace, country: &str) -> Result<Vec<Song>> {
+    let v = chrome_json(Spend::new(ws, "chrome"), &chart_prompt(country), CHART_SCHEMA, READ_TIMEOUT).await?;
     if v["status"].as_str() != Some("ok") {
         bail!("{}", v["reason"].as_str().unwrap_or("classement illisible"));
     }
@@ -288,7 +289,7 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
             continue;
         }
         changed = true;
-        match read_chart(country).await {
+        match read_chart(ws, country).await {
             Ok(songs) => {
                 log.info(format!("Sons tendance TikTok ({country}) : {} titres relevés", songs.len()));
                 file.charts.insert(country.to_string(), Chart { fetched: now, songs });
@@ -309,7 +310,7 @@ pub async fn run(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> Result<()> {
     let ready: Vec<Want> = wants.into_iter().filter(|w| charts.contains_key(w.country)).collect();
     if !ready.is_empty() && retry_ok(&file, "picks", now) {
         changed = true;
-        let answer = ask_claude(ws, &ctx.studio, &pick_prompt(&ready, &charts)).await;
+        let answer = ask_claude(Spend::new(ws, "music").units(ready.len()), &ctx.studio, &pick_prompt(&ready, &charts)).await;
         match answer.and_then(|a| json_array::<Choice>(&a)) {
             Ok(choices) => {
                 file.failed.remove("picks");
