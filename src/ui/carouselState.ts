@@ -37,7 +37,7 @@ export const C = {
   previews: null as { key: string; list: import('./carouselApi').LayoutPreview[] } | null,
   /** Diapositives dont Codex dessine l'image (`<projet>|<id>|<index>`, et `|<élément>` pour un élément). */
   drawing: new Set<string>(),
-  exporting: null as 'pdf' | 'png' | null,
+  exporting: null as 'pdf' | 'png' | 'mp4' | null,
 };
 
 // Ce que l'Atelier d'un projet montre, gardé d'une session à l'autre : la page « Créer un contenu »,

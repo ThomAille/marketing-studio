@@ -3,6 +3,10 @@
 //! images sont dessinées en Rust (raster.rs), plusieurs à la fois ; le navigateur sans fenêtre imprime le
 //! PDF et les diapositives que ce dessin ne sait pas faire, à partir du même HTML que l'aperçu.
 //! `MARKETING_RENDER=navigateur` fait tout passer par le navigateur, comme avant.
+//!
+//! Une diapositive animée (anim.rs) devient une vidéo MP4 là où une vidéo peut partir (le dossier d'images, le
+//! téléphone, une story) ; le PDF et l'image d'un post image gardent son état final. Le carrousel entier peut
+//! aussi devenir une seule vidéo (video.rs).
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -10,9 +14,11 @@ use std::time::Duration;
 
 use super::super::config;
 use super::super::workspace::Workspace;
+use super::anim;
 use super::model::{self, Design};
 use super::raster::{self, Drawn, Raster};
 use super::render::{self, Ctx, Urls};
+use super::video::{self, Ffmpeg};
 
 fn safe(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
@@ -107,10 +113,32 @@ pub async fn for_post(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<P
     Ok(out)
 }
 
-/// Une image PNG par diapositive (01.png, 02.png…) dans un dossier de ~/Downloads ; renvoie le dossier.
+/// Une image PNG par diapositive (01.png, 02.png…, une vidéo 03.mp4 pour une diapositive animée) dans un
+/// dossier de ~/Downloads ; renvoie le dossier.
 pub async fn images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
     let out = super::super::unlinked::downloads_dir()?.join(file_name(game_id, draft_id));
-    shots(ws, game_id, draft_id, &out, false).await?;
+    shots(ws, game_id, draft_id, &out, false, true).await?;
+    Ok(out)
+}
+
+/// Le carrousel en une seule vidéo dans ~/Downloads (pour un Reel, un TikTok) : chaque diapositive animée
+/// joue son animation, une diapositive fixe reste trois secondes ; renvoie le fichier.
+pub async fn video(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
+    let ff = Ffmpeg::find(&ws.root).ok_or_else(|| anyhow!("ffmpeg introuvable : installe le moteur vidéo (Réglages), ou « brew install ffmpeg »"))?;
+    let (design, _) = super::load(ws, game_id, draft_id)?;
+    // L'image fixe de chaque diapositive d'abord : celle d'une diapositive sans animation, ou que le dessin laisse au navigateur.
+    let parts = ws.data().join("carousels").join(format!("{}-video", file_name(game_id, draft_id)));
+    let stills = shots(ws, game_id, draft_id, &parts, false, false).await?;
+    let out = super::super::unlinked::downloads_dir()?.join(format!("{}.mp4", file_name(game_id, draft_id)));
+    let (ws, game_id, draft_id, to) = (ws.clone(), game_id.to_string(), draft_id.to_string(), out.clone());
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let game = config::load_game(&ws, &game_id)?;
+        let draft = super::drafts::one(&ws, &game_id, &draft_id)?;
+        let raster = Raster::new(&ws, &game, &draft.channel, draft.format == "story").map_err(|e| anyhow!("Dessin des diapositives : {e}"))?;
+        video::whole(&ff, &raster, &design, &stills, &to)
+    })
+    .await
+    .context("Vidéo du carrousel")??;
     Ok(out)
 }
 
@@ -118,39 +146,42 @@ pub async fn images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<Pat
 /// data/carousels/<projet>-<id>-story/ ; renvoie les fichiers, dans l'ordre.
 pub async fn story_images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<Vec<PathBuf>> {
     let out = ws.data().join("carousels").join(format!("{}-story", file_name(game_id, draft_id)));
-    shots(ws, game_id, draft_id, &out, true).await
+    shots(ws, game_id, draft_id, &out, true, true).await
 }
 
 /// Chaque diapositive en JPEG, pour le téléphone (phone.rs), dans data/carousels/<projet>-<id>-telephone/ ;
 /// renvoie les fichiers, dans l'ordre.
 pub async fn phone_images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<Vec<PathBuf>> {
     let out = ws.data().join("carousels").join(format!("{}-telephone", file_name(game_id, draft_id)));
-    shots(ws, game_id, draft_id, &out, true).await
+    shots(ws, game_id, draft_id, &out, true, true).await
 }
 
 /// L'image d'un post image, en PNG, dans data/carousels/<projet>-<id>-image/ (celle qui part avec le post).
 pub async fn post_image(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
     let out = ws.data().join("carousels").join(format!("{}-image", file_name(game_id, draft_id)));
-    shots(ws, game_id, draft_id, &out, false).await?.into_iter().next().ok_or_else(|| anyhow!("Ce post image n'a pas d'image"))
+    shots(ws, game_id, draft_id, &out, false, false).await?.into_iter().next().ok_or_else(|| anyhow!("Ce post image n'a pas d'image"))
 }
 
 /// Chaque diapositive en image dans `out` (vidé de ses anciennes images) : PNG, ou JPEG pour une story ;
-/// renvoie les fichiers, dans l'ordre.
-async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path, jpeg: bool) -> Result<Vec<PathBuf>> {
+/// avec `moving`, une diapositive animée y devient une vidéo MP4. Renvoie les fichiers, dans l'ordre.
+async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path, jpeg: bool, moving: bool) -> Result<Vec<PathBuf>> {
     let (design, _) = super::load(ws, game_id, draft_id)?;
     usable(&design)?;
     if out.is_dir() {
-        for old in std::fs::read_dir(out)?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png" || x == "jpg")) {
+        for old in std::fs::read_dir(out)?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png" || x == "jpg" || x == "mp4")) {
             std::fs::remove_file(old)?;
         }
     }
     std::fs::create_dir_all(out)?;
     let ext = if jpeg { "jpg" } else { "png" };
-    let files: Vec<PathBuf> = (0..design.slides.len()).map(|i| out.join(format!("{:02}.{ext}", i + 1))).collect();
-    let left = {
+    let mut files: Vec<PathBuf> = (0..design.slides.len()).map(|i| out.join(format!("{:02}.{ext}", i + 1))).collect();
+    let (left, videos) = {
         let (ws, game_id, draft_id, design, files) = (ws.clone(), game_id.to_string(), draft_id.to_string(), design.clone(), files.clone());
-        tokio::task::spawn_blocking(move || drawn(&ws, &game_id, &draft_id, &design, &files, jpeg)).await.context("Dessin des diapositives")??
+        tokio::task::spawn_blocking(move || drawn(&ws, &game_id, &draft_id, &design, &files, jpeg, moving)).await.context("Dessin des diapositives")??
     };
+    for i in videos {
+        files[i] = files[i].with_extension("mp4");
+    }
     if !left.is_empty() {
         let browser = browser(ws)?;
         for i in left {
@@ -160,11 +191,12 @@ async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path, jpeg: 
     Ok(files)
 }
 
-/// Les diapositives dessinées en Rust, plusieurs à la fois ; renvoie celles que le navigateur doit faire.
-fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: &[PathBuf], jpeg: bool) -> Result<Vec<usize>> {
+/// Les diapositives dessinées en Rust, plusieurs à la fois, puis les animées en vidéo (avec `moving`) ;
+/// renvoie celles que le navigateur doit faire, et celles devenues des vidéos.
+fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: &[PathBuf], jpeg: bool, moving: bool) -> Result<(Vec<usize>, Vec<usize>)> {
     let all: Vec<usize> = (0..design.slides.len()).collect();
     if std::env::var("MARKETING_RENDER").is_ok_and(|v| v == "navigateur") {
-        return Ok(all);
+        return Ok((all, Vec::new()));
     }
     let game = config::load_game(ws, game_id)?;
     let draft = super::drafts::one(ws, game_id, draft_id)?;
@@ -172,16 +204,32 @@ fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: 
         Ok(r) => r,
         Err(why) => {
             eprintln!("Carrousel {draft_id} : dessiné par le navigateur ({why})");
-            return Ok(all);
+            return Ok((all, Vec::new()));
         }
     };
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4).min(all.len().max(1));
+    // Les vidéos d'abord, l'une après l'autre (chacune dessine plusieurs images à la fois) ; une vidéo qui ne
+    // se fait pas laisse sa diapositive en image fixe.
+    let mut videos = Vec::new();
+    let ff = if moving { Ffmpeg::find(&ws.root) } else { None };
+    for (i, s) in design.slides.iter().enumerate() {
+        let (Some(ff), Some(tl)) = (&ff, s.elements.as_deref().and_then(anim::timeline)) else { continue };
+        match video::slide(ff, &raster, design, i, &tl, &files[i].with_extension("mp4")) {
+            Ok(true) => videos.push(i),
+            Ok(false) => {}
+            Err(e) => eprintln!("Carrousel {draft_id}, diapositive {} : image fixe ({e:#})", i + 1),
+        }
+    }
+    if moving && ff.is_none() && design.slides.iter().any(|s| s.elements.as_deref().and_then(anim::timeline).is_some()) {
+        eprintln!("Carrousel {draft_id} : ffmpeg introuvable, les diapositives animées restent des images");
+    }
+    let still: Vec<usize> = all.iter().copied().filter(|i| !videos.contains(i)).collect();
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4).min(still.len().max(1));
     let left = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for t in 0..threads {
-            let (raster, left) = (&raster, &left);
+            let (raster, left, still) = (&raster, &left, &still);
             scope.spawn(move || {
-                for i in (t..design.slides.len()).step_by(threads) {
+                for &i in still.iter().skip(t).step_by(threads) {
                     // Une diapositive qui ferait échouer le dessin repasse par le navigateur, sans arrêter les autres.
                     let draw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| raster.draw(design, i)));
                     let done = match draw {
@@ -202,7 +250,7 @@ fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: 
     });
     let mut left = left.into_inner().unwrap_or_else(|e| e.into_inner());
     left.sort_unstable();
-    Ok(left)
+    Ok((left, videos))
 }
 
 /// Une diapositive capturée par le navigateur (la page HTML reste dans data/carousels/<projet>-<id>/).

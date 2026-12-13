@@ -77,6 +77,25 @@
 .cs.free.full .el-text { text-shadow: 0 2px 22px var(--sh, rgba(0, 0, 0, 0.55)); }
 .cs.free.full .foot { color: #fff; }
 
+/* Apparitions (anim.rs) : rien ne bouge sans .playing, l'état final est celui des images et des exports.
+   `translate` et `scale` laissent intact le `transform: rotate()` de l'élément. */
+.cs .ap.w { display: inline-block; }
+.cs.playing .anim, .cs.playing .ap { animation-duration: .6s; animation-timing-function: cubic-bezier(.22, .61, .36, 1); animation-delay: var(--a-at, 0s); animation-fill-mode: both; }
+.cs.playing .ap.w { animation-duration: .45s; }
+.cs.playing .ap.l { animation-duration: .04s; animation-timing-function: linear; }
+.cs.playing .a-fondu.anim, .cs.playing .a-fondu .ap, .cs.playing .a-machine .ap, .cs.playing .a-zoom .ap { animation-name: a-fondu; }
+.cs.playing .a-montee.anim { animation-name: a-montee; }
+.cs.playing .a-montee .ap { animation-name: a-montee-p; }
+.cs.playing .a-glisse.anim { animation-name: a-glisse; }
+.cs.playing .a-glisse .ap { animation-name: a-glisse-p; }
+.cs.playing .a-zoom.anim { animation-name: a-zoom; }
+@keyframes a-fondu { from { opacity: 0; } }
+@keyframes a-montee { from { opacity: 0; translate: 0 60px; } }
+@keyframes a-montee-p { from { opacity: 0; translate: 0 28px; } }
+@keyframes a-glisse { from { opacity: 0; translate: -90px 0; } }
+@keyframes a-glisse-p { from { opacity: 0; translate: -30px 0; } }
+@keyframes a-zoom { from { opacity: 0; scale: .8; } }
+
 /* Formats */
 .cs.r-1-1 { padding: 110px 90px 140px; gap: 30px; }
 .cs.r-1-1 .foot { bottom: 52px; left: 90px; right: 90px; }

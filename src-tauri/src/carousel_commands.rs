@@ -107,10 +107,16 @@ pub async fn post_to_phone(state: State<'_, AppState>, game_id: String, id: Stri
     phone::send_now(&state.ws, &game_id, &id).await.map_err(err)
 }
 
-/// Une image PNG par diapositive dans ~/Downloads ; renvoie le dossier.
+/// Une image PNG par diapositive (une vidéo pour une diapositive animée) dans ~/Downloads ; renvoie le dossier.
 #[tauri::command]
 pub async fn carousel_images(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
     carousel::images(&state.ws, &game_id, &id).await.map(|p| p.to_string_lossy().into_owned()).map_err(err)
+}
+
+/// Le carrousel en une seule vidéo MP4 dans ~/Downloads ; renvoie le fichier.
+#[tauri::command]
+pub async fn carousel_video(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
+    carousel::video(&state.ws, &game_id, &id).await.map(|p| p.to_string_lossy().into_owned()).map_err(err)
 }
 
 /// Chaque mise en page (du projet, puis de départ) appliquée à la diapositive `index` de la maquette en cours.

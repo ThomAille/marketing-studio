@@ -169,6 +169,7 @@ pub fn run() {
             carousel_commands::post_to_phone,
             carousel_commands::post_image,
             carousel_commands::carousel_images,
+            carousel_commands::carousel_video,
             carousel_commands::carousel_layout_previews,
             carousel_commands::carousel_make_free,
             carousel_commands::layouts_compose,

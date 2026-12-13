@@ -224,6 +224,10 @@ sombre qui monte du bas, pour un texte posé sur la photo). Plein cadre : x 0, y
 une pastille : c'est ce qui donne un style.
   - Un décor : un petit dessin sans texte (un brin de houx, une tache d'aquarelle, une feuille), posé par-dessus. Comme une image qui n'existe pas \
 encore : écris `prompt` (ce qu'il montre) sans `src` ; l'utilisateur le fait dessiner par Codex depuis l'Atelier (un décor arrive détouré).
+  - Une apparition, seulement si l'utilisateur en demande : `anim`: {{\"effect\": \"fondu\" | \"montee\" | \"zoom\" | \"glisse\" | \"machine\", \
+\"by\": \"point\" | \"mot\"}} (`by` facultatif). La {unit} devient une courte vidéo où ses éléments animés arrivent dans l'ordre de \
+lecture : d'un bloc, point par point (une liste, `by` \"point\") ou mot par mot ; machine les écrit lettre par lettre. Une ou deux apparitions \
+par {unit}, pas sur chaque élément. Le PDF LinkedIn et l'image d'un post image restent fixes (l'état final).
   - JAMAIS de texte dans une image ni dans un décor : tout ce qui se lit est un élément texte, que l'utilisateur corrige d'un double-clic. \
 Une image de référence montre un style à refaire en éléments, pas une image à recopier.
   - Les marges : de 7 % à 93 % en largeur, de 6 % à 92 % en hauteur ; le pied de page occupe le bas. Un élément ne cache pas un texte.
@@ -257,6 +261,7 @@ mod tests {
         let ws = Workspace::locate().unwrap();
         let r = rules(&ws, "absent", "absent");
         assert!(r.contains("\"elements\"") && r.contains("JAMAIS de texte dans une image") && r.contains("polaroid") && r.contains("scotch"));
+        assert!(r.contains("`anim`: {\"effect\": \"fondu\"") && r.contains("point par point"));
         assert!(r.contains("config/games/absent/layouts.json") && r.contains("composer librement"));
         assert!(short("p").contains("layouts.json"));
     }

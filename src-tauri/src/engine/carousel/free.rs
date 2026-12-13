@@ -2,6 +2,7 @@
 //! dans l'ordre (le dernier est devant), puis le pied de page. Le même HTML sert à l'aperçu de l'Atelier
 //! (qui déplace les éléments à la souris), aux mises en page, à l'identité et aux exports.
 
+use super::anim::{self, Timeline, Track};
 use super::backdrop::{self, Painted};
 use super::element::{self, Element};
 use super::model::{self, Design, SlideDesign};
@@ -33,7 +34,7 @@ fn place(e: &Element) -> String {
     s
 }
 
-fn text(e: &Element) -> (String, String) {
+fn text(e: &Element, track: Option<&Track>) -> (String, String) {
     let titled = element::title_font(e);
     let size = e.size.unwrap_or_else(|| element::default_size(e.role.as_deref()));
     let mut s = format!(
@@ -66,7 +67,9 @@ fn text(e: &Element) -> (String, String) {
             _ => format!("background:linear-gradient(transparent 52%,{c} 52%,{c} 90%,transparent 90%);-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:0 .12em;"),
         }
     });
-    let body = if e.list {
+    let body = if let Some(tr) = track.filter(|t| t.unit.is_some()) {
+        anim::text_html(e, tr)
+    } else if e.list {
         e.text.lines().map(item).filter(|l| !l.is_empty()).map(|l| format!(r#"<span class="li"><i></i>{}</span>"#, rich(l))).collect()
     } else {
         rich(&e.text)
@@ -104,15 +107,18 @@ fn wanted(e: &Element) -> String {
     format!(r#"<div class="wanted"><span>{}</span></div>"#, esc(&said))
 }
 
-fn el(ctx: &Ctx, e: &Element) -> String {
+fn el(ctx: &Ctx, e: &Element, timeline: Option<&Timeline>) -> String {
     let mut style = place(e);
-    let state = format!("{}{}", if e.hidden { " is-hidden" } else { "" }, if e.locked { " is-locked" } else { "" });
+    let track = timeline.and_then(|t| t.track(&e.id));
+    let (moving, delay) = track.map(anim::attrs).unwrap_or_default();
+    style += &delay;
+    let state = format!("{}{}{moving}", if e.hidden { " is-hidden" } else { "" }, if e.locked { " is-locked" } else { "" });
     if e.shadow && e.kind != "text" {
         style += "filter:drop-shadow(0 14px 22px rgb(40 24 10 / .28));";
     }
     let inner = match e.kind.as_str() {
         "text" => {
-            let (s, inner) = text(e);
+            let (s, inner) = text(e, track);
             style += &s;
             inner
         }
@@ -166,7 +172,8 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign, list: &[Element])
         let l = ctx.look;
         (fg, hi, shadow) = ("#ffffff".into(), best(&l.shade, &[&l.vive, &l.accent]).to_string(), "rgba(0,0,0,0.55)");
     }
-    let mut body: String = list.iter().filter(|e| ctx.app || !e.hidden).map(|e| el(ctx, e)).collect();
+    let timeline = anim::timeline(list);
+    let mut body: String = list.iter().filter(|e| ctx.app || !e.hidden).map(|e| el(ctx, e, timeline.as_ref())).collect();
     if ctx.story && ctx.app {
         if let Some(k) = &s.sticker {
             body += &super::story::html(k, s.edits.get("sticker"));

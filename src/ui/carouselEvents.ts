@@ -2,7 +2,7 @@ import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
 import { $ } from './atelierState';
 import {
-  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, hooks, load, moveSlide, reloadSoon,
+  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, hooks, load, moveSlide, playSlide, reloadSoon,
   renderCarousel, save, settings, snapshot, status, take, undoRedo,
 } from './carousel';
 import { carouselApi, type CarouselDetail } from './carouselApi';
@@ -53,10 +53,11 @@ function onClick(t: HTMLElement, shift = false) {
       await hooks.refresh();
     }).catch(fail);
   }
+  if (t.closest('[data-cs-play]')) return playSlide();
   if (t.closest('[data-cs-undo]')) return undoRedo(true);
   if (t.closest('[data-cs-redo]')) return undoRedo(false);
   const exp = data('data-cs-export');
-  if (exp) return void exportAs(exp as 'pdf' | 'png');
+  if (exp) return void exportAs(exp as 'pdf' | 'png' | 'mp4');
   if (t.closest('[data-cs-validate]')) return void status('ready');
   if (t.closest('[data-cs-unvalidate]')) return void status('draft');
   if (t.closest('[data-cs-done]')) return void status('done');

@@ -7,6 +7,7 @@
 //! carrousel plutôt qu'une vidéo ou un post texte. Un post image (`format: image`) est un carrousel
 //! d'une seule diapositive ; une story Instagram (`format: story`), 1 à 7 écrans en 9:16 (story.rs).
 
+pub mod anim;
 pub mod backdrop;
 mod detail;
 pub mod element;
@@ -22,9 +23,10 @@ pub mod raster;
 pub mod render;
 pub mod shapes;
 pub mod story;
+mod video;
 
 pub use detail::{detail, make_free, previews, swatches, Detail, Swatch};
-pub use export::{export, for_post, images, phone_images, post_image, story_images};
+pub use export::{export, for_post, images, phone_images, post_image, story_images, video};
 pub use model::{Design, Layout, Problem};
 
 use anyhow::{anyhow, bail, Context, Result};

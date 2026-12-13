@@ -16,7 +16,7 @@ use tiny_skia::{Color, PixmapPaint, Point, Rect, Transform};
 pub use fill::{Blend, Fill};
 pub use font::{covers, sfnt};
 pub use picture::{dimensions, Clip, Picture};
-pub use text::{measure, Align, Backing, Shadow, Span, TextBox};
+pub use text::{measure, Align, Appear, Backing, Reveal, Shadow, Span, TextBox, Unit};
 pub use tiny_skia::Pixmap;
 
 /// Une couleur : rouge, vert, bleu (0 à 255) et opacité (0 à 1).
@@ -93,12 +93,15 @@ pub enum Layer<'a> {
 
 /// Des calques dessinés ensemble : tournés autour du centre de `frame` (en degrés), avec une opacité et une
 /// ombre portée (`filter: drop-shadow`, dont le flou est un écart type), comme un élément de diapositive.
+/// `shift` (en pixels) et `scale` (autour du centre) le déplacent pendant une animation (`translate`, `scale`).
 pub struct Group<'a> {
     pub layers: Vec<Layer<'a>>,
     pub frame: Frame,
     pub rotate: f32,
     pub opacity: f32,
     pub shadow: Option<Shadow>,
+    pub shift: [f32; 2],
+    pub scale: f32,
 }
 
 pub struct Scene<'a> {
@@ -200,7 +203,12 @@ pub(crate) fn colorize(p: &mut Pixmap, c: Rgba) {
 
 fn group(canvas: &mut Pixmap, g: &Group, ts: Transform) -> Result<(), String> {
     let f = g.frame;
-    let full = ts.pre_concat(Transform::from_rotate_at(g.rotate, f[0] + f[2] / 2.0, f[1] + f[3] / 2.0));
+    let (cx, cy) = (f[0] + f[2] / 2.0, f[1] + f[3] / 2.0);
+    // Comme le CSS : `translate`, puis la rotation de `transform`, puis `scale`, autour du centre de l'élément.
+    let full = ts
+        .pre_translate(g.shift[0], g.shift[1])
+        .pre_concat(Transform::from_rotate_at(g.rotate, cx, cy))
+        .pre_concat(Transform::from_translate(cx, cy).pre_scale(g.scale, g.scale).pre_translate(-cx, -cy));
     // `drop-shadow` : le flou est l'écart type lui-même (le double de celui de `text-shadow`), mesuré face à Chrome.
     let sigma = g.shadow.map(|s| s.blur).unwrap_or(0.0);
     let reach = g.shadow.map(|s| s.dx.abs().max(s.dy.abs())).unwrap_or(0.0) + sigma * 3.0;
@@ -260,7 +268,8 @@ mod tests {
         let red = Rgba(200, 0, 0, 1.0);
         let square = Layer::Fill { frame: [40.0, 40.0, 40.0, 40.0], fill: Fill::Solid(red), opacity: 1.0, blend: Blend::Normal };
         let shadow = Shadow { dx: 0.0, dy: 14.0, blur: 22.0, color: Rgba(40, 24, 10, 0.28) };
-        let g = Group { layers: vec![square], frame: [40.0, 40.0, 40.0, 40.0], rotate: 45.0, opacity: 1.0, shadow: Some(shadow) };
+        let g =
+            Group { layers: vec![square], frame: [40.0, 40.0, 40.0, 40.0], rotate: 45.0, opacity: 1.0, shadow: Some(shadow), shift: [0.0, 0.0], scale: 1.0 };
         let p = draw(&Scene { width: 120, height: 140, background: Rgba::WHITE, layers: vec![Layer::Group(g)] }).unwrap();
         let at = |x, y| p.pixel(x, y).map(|c| (c.red(), c.green(), c.blue())).unwrap();
         assert_eq!(at(60, 60), (200, 0, 0), "le centre reste rouge");
