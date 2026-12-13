@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import type { MusicPick } from './api';
+import type { MusicPick, Twin } from './api';
 
 /** Les carrousels : leur maquette (diapositives, mises en page, retouches) et les commandes du moteur. */
 
@@ -139,6 +139,9 @@ export type CarouselDetail = {
   /** [id, nom] des effets d'un fond de couleur. */
   effects: [string, string][];
   networks: string[];
+  twins: Twin[];
+  phone: string | null;
+  phoneError: string | null;
   versions: Version[];
   context: string;
   error: string | null;

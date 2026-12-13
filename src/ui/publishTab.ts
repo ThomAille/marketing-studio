@@ -8,6 +8,7 @@ import { musicGroup, type MusicTarget } from './musicPick';
 import { netName } from './posts';
 import { describe, isStory, MAX_SCREENS } from './storyView';
 import { checks as textChecks, TEXT_NETWORKS } from './textPostView';
+import { alsoOn, phoneBox, takenBy } from './twins';
 
 /**
  * L'onglet Publication, le même dans les cinq éditeurs : Où · Quand · Texte · Comment il part ·
@@ -74,7 +75,7 @@ function route(p: Project, d: { auto: boolean; channel: string; format: string; 
   const when = whenOf(d);
   if (d.auto) return `Part tout seul sur ${esc(netName(d.channel))}${when ? ` ${esc(when)}` : ''}, une fois validé.`;
   if (d.format === 'story' && stickers)
-    return 'À publier depuis ton téléphone : Instagram ne pose pas les stickers par son API. Le jour venu, elle t’attend dans Aujourd’hui, avec ses images et les stickers à poser.';
+    return 'À publier depuis ton téléphone : Instagram ne pose pas les stickers par son API. Le jour venu, ses écrans arrivent dans Photos et elle t’attend dans Aujourd’hui, avec les stickers à poser.';
   const what =
     d.format === 'text' ? (d.image ? 'avec son texte à copier et son image' : 'avec son texte à copier')
     : d.format === 'story' ? 'avec ses images' : 'avec ses images et sa légende';
@@ -102,8 +103,9 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
   const where = story
     ? '<p class="muted small-text">Instagram : une story ne part que là, en 9:16.</p>'
     : `<div class="cs-row two">
-        <label>Réseau<select data-cs-set="channel" ${done ? 'disabled' : ''}>${d.networks.map((n) => `<option value="${esc(n)}" ${n === d.channel ? 'selected' : ''}>${esc(netName(n))}</option>`).join('')}</select></label>
-        <label>Format<select data-cs-ratio>${RATIOS.map(([r, l]) => `<option value="${r}" ${r === d.design.ratio ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>`;
+        <label>Réseau<select data-cs-set="channel" ${done ? 'disabled' : ''}>${d.networks.filter((n) => n === d.channel || !takenBy(d).has(n)).map((n) => `<option value="${esc(n)}" ${n === d.channel ? 'selected' : ''}>${esc(netName(n))}</option>`).join('')}</select></label>
+        <label>Format<select data-cs-ratio>${RATIOS.map(([r, l]) => `<option value="${r}" ${r === d.design.ratio ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
+      ${alsoOn(d, d.networks)}`;
   const text = story
     ? '<p class="muted small-text">Une story n’a pas de légende.</p>'
     : `<label>Légende ${max ? `<span class="counter ${[...caption].length > max ? 'over' : ''}">${[...caption].length}/${max}</span>` : ''}
@@ -122,6 +124,7 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
     ${group('Texte', text)}
     ${musicGroup(musicOf(d), { alone: d.auto, done })}
     ${howBox(d.auto, route(p, d, stickers.length))}
+    ${phoneBox(d)}
     ${checksGroup(list)}
   </div>`;
 }
@@ -130,11 +133,14 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
 export function textPublishTab(p: Project, d: Draft, text: string, videoProject: boolean) {
   const done = d.status === 'done';
   const nets = [...new Set([d.channel, ...p.platforms.filter((x) => TEXT_NETWORKS.includes(x))])];
+  const own = nets.filter((x) => x === d.channel || !takenBy(d).has(x));
+  const instagram = p.platforms.includes('instagram') ? 'Instagram ne prend pas de post texte : passe-le en post image pour l’y mettre aussi.' : '';
   return `<div class="side-body">
-    ${group('Où', `<select data-tp-set="channel" ${done ? 'disabled' : ''}>${nets.map((x) => `<option value="${esc(x)}" ${x === d.channel ? 'selected' : ''}>${esc(netName(x))}</option>`).join('')}</select>`)}
+    ${group('Où', `<select data-tp-set="channel" ${done ? 'disabled' : ''}>${own.map((x) => `<option value="${esc(x)}" ${x === d.channel ? 'selected' : ''}>${esc(netName(x))}</option>`).join('')}</select>${alsoOn(d, nets, instagram)}`)}
     ${whenGroup(d, 'tp', videoProject)}
     ${group('Texte', '<p class="muted small-text">Le texte du post est dans l’onglet Texte.</p>')}
     ${howBox(d.auto, route(p, d, 0))}
+    ${phoneBox(d)}
     ${d.status === 'ready' && d.error ? `<p class="hint warn-text">${icon('alert', 13)} Envoi automatique arrêté : ${esc(d.error)}</p>` : ''}
     ${checksGroup(textChecks(d.channel, text, d))}
   </div>`;

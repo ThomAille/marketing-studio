@@ -1,5 +1,5 @@
-//! Côté Mac pour les brouillons : notification, presse-papiers, et vidéo déposée dans Photos
-//! (synchronisée par iCloud avec l'iPhone, pour publier depuis l'app Instagram).
+//! Côté Mac pour les brouillons : notification, presse-papiers, et vidéo ou images déposées dans Photos
+//! (synchronisées par iCloud avec l'iPhone, pour publier depuis l'app du réseau).
 
 use anyhow::{bail, Context, Result};
 use std::io::Write;
@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::workspace::Workspace;
 
-/// Album Photos où arrivent les vidéos à publier à la main.
+/// Album Photos où arrivent les vidéos et les images à publier à la main.
 pub const ALBUM: &str = "Marketing Studio";
 /// Photos peut attendre une autorisation (Automatisation) : on n'attend pas plus.
 const PHOTOS_TIMEOUT: Duration = Duration::from_secs(120);
@@ -49,21 +49,25 @@ pub fn show(title: &str, subtitle: &str, body: &str) -> Result<()> {
     Ok(())
 }
 
+// L'album d'abord, puis les fichiers, importés ensemble.
 const PHOTOS_SCRIPT: &str = r#"on run argv
-  set f to POSIX file (item 1 of argv)
-  set albumName to item 2 of argv
+  set albumName to item 1 of argv
+  set fs to {}
+  repeat with i from 2 to count of argv
+    set end of fs to POSIX file (item i of argv)
+  end repeat
   tell application "Photos"
     if not (exists album albumName) then make new album named albumName
-    import {f} into album albumName skip check duplicates true
+    import fs into album albumName skip check duplicates true
   end tell
 end run"#;
 
-async fn import_photos(file: &Path) -> Result<()> {
+async fn import_photos(files: &[PathBuf]) -> Result<()> {
     let child = tokio::process::Command::new("osascript")
         .arg("-e")
         .arg(PHOTOS_SCRIPT)
-        .arg(file)
         .arg(ALBUM)
+        .args(files)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true)
@@ -73,20 +77,21 @@ async fn import_photos(file: &Path) -> Result<()> {
         .await
         .map_err(|_| anyhow::anyhow!("Photos n'a pas répondu (autorisation « Automatisation » à donner dans Réglages Système ?)"))??;
     if !out.status.success() {
-        bail!("Photos a refusé la vidéo : {}", String::from_utf8_lossy(&out.stderr).trim());
+        bail!("Photos a refusé {} : {}", if files.len() > 1 { "les fichiers" } else { "le fichier" }, String::from_utf8_lossy(&out.stderr).trim());
     }
     Ok(())
 }
 
+/// Le dossier « Marketing Studio » d'iCloud Drive (app Fichiers de l'iPhone), s'il y a iCloud Drive.
+pub fn phone_folder() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
+    icloud.is_dir().then(|| icloud.join(ALBUM))
+}
+
 /// Dossier iCloud Drive de secours (visible dans l'app Fichiers de l'iPhone), sinon ~/Movies.
 fn fallback_dir() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let icloud = home.join("Library/Mobile Documents/com~apple~CloudDocs");
-    if icloud.is_dir() {
-        icloud.join(ALBUM)
-    } else {
-        home.join("Movies").join(ALBUM)
-    }
+    phone_folder().unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Movies").join(ALBUM))
 }
 
 /// Dépose la vidéo dans Photos (album « Marketing Studio ») ; si Photos refuse, dans iCloud Drive.
@@ -95,20 +100,39 @@ pub async fn to_photos(ws: &Workspace, video: &Path, name: &str) -> Result<Strin
     if !video.is_file() {
         bail!("vidéo introuvable : {}", video.display());
     }
-    // Copie au nom du post : toutes les langues ont des vidéos du même nom.
-    std::fs::create_dir_all(ws.tmp())?;
-    let named = ws.tmp().join(name);
-    std::fs::copy(video, &named)?;
-    let photos = import_photos(&named).await;
-    let place = match photos {
+    files_to_photos(ws, &[(video.to_path_buf(), name.to_string())]).await
+}
+
+/// Dépose ces fichiers (chemin, nom à lui donner) dans Photos, dans l'ordre : chacun date d'une seconde
+/// après le précédent, l'album les range ainsi. Si Photos refuse, ils vont dans iCloud Drive. Renvoie où ils sont.
+pub async fn files_to_photos(ws: &Workspace, files: &[(PathBuf, String)]) -> Result<String> {
+    if files.is_empty() {
+        bail!("rien à envoyer");
+    }
+    // Copies au nom du post (toutes les langues ont des vidéos du même nom, les diapositives s'appellent 01, 02…).
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let dir = ws.tmp().join(format!("photos-{}-{stamp}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir)?;
+    let start = std::time::SystemTime::now() - Duration::from_secs(files.len() as u64);
+    let mut named = Vec::new();
+    for (i, (file, name)) in files.iter().enumerate() {
+        let to = dir.join(name);
+        std::fs::copy(file, &to).with_context(|| format!("copie de {}", file.display()))?;
+        let _ = std::fs::File::options().write(true).open(&to).and_then(|f| f.set_modified(start + Duration::from_secs(i as u64)));
+        named.push(to);
+    }
+    let place = match import_photos(&named).await {
         Ok(()) => format!("Photos, album « {ALBUM} »"),
         Err(e) => {
-            let dir = fallback_dir();
-            std::fs::create_dir_all(&dir)?;
-            std::fs::copy(&named, dir.join(name))?;
-            format!("{} (Photos indisponible : {e:#})", dir.display())
+            let fallback = fallback_dir();
+            std::fs::create_dir_all(&fallback)?;
+            for (file, (_, name)) in named.iter().zip(files) {
+                std::fs::copy(file, fallback.join(name))?;
+            }
+            format!("{} (Photos indisponible : {e:#})", fallback.display())
         }
     };
-    let _ = std::fs::remove_file(&named);
+    let _ = std::fs::remove_dir_all(&dir);
     Ok(place)
 }

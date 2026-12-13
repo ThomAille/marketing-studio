@@ -24,7 +24,7 @@ pub mod shapes;
 pub mod story;
 
 pub use detail::{detail, make_free, previews, swatches, Detail, Swatch};
-pub use export::{export, for_post, images, post_image, story_images};
+pub use export::{export, for_post, images, phone_images, post_image, story_images};
 pub use model::{Design, Layout, Problem};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -109,19 +109,32 @@ fn write(ws: &Workspace, project: &str, id: &str, design: &Design, caption: Opti
     if draft.format == "story" {
         d.ratio = story::RATIO.into();
     }
-    let path = design_file(ws, project, id);
-    let text = serde_json::to_string_pretty(&d)? + "\n";
-    if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, &text)?;
-        fs::rename(&tmp, &path)?;
-    }
+    // Les jumeaux reçoivent la maquette même quand ce fichier-ci était déjà à jour (Claude l'a écrit lui-même).
+    put(ws, project, id, &d)?;
+    super::twins::spread_design(ws, project, id, &draft.format, &d)?;
     let caption = caption.map(|c| c.trim().to_string()).unwrap_or_else(|| draft.caption.clone());
     let kind = if matches!(draft.format.as_str(), "image" | "story") { draft.format.as_str() } else { "carousel" };
     if caption != draft.body.trim() || draft.format != kind {
         drafts::update(ws, project, id, &[("format", Some(kind.into()))], Some(&caption))?;
     }
     Ok((d, caption))
+}
+
+/// Écrit la maquette (déjà normalisée) si elle change ; renvoie vrai si elle a changé. Les images envoyées
+/// sur le téléphone (phone.rs) ne sont alors plus les bonnes : elles repartiront.
+pub fn put(ws: &Workspace, project: &str, id: &str, design: &Design) -> Result<bool> {
+    let path = design_file(ws, project, id);
+    let text = serde_json::to_string_pretty(design)? + "\n";
+    if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+        return Ok(false);
+    }
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &text)?;
+    fs::rename(&tmp, &path)?;
+    if drafts::field(ws, project, id, "phone").is_some() || drafts::field(ws, project, id, "phone_error").is_some() {
+        drafts::update_header(ws, project, id, &[("phone", None), ("phone_error", None)])?;
+    }
+    Ok(true)
 }
 
 /// Retouche faite dans l'Atelier.
@@ -276,6 +289,9 @@ pub fn settings(ws: &Workspace, project: &str, id: &str, title: Option<&str>, ch
         if c != "instagram" && drafts::one(ws, project, id)?.format == "story" {
             bail!("Une story se publie sur Instagram");
         }
+        if super::twins::others(ws, project, id).iter().any(|t| t.channel == c) {
+            bail!("Ce post part déjà sur {} : ouvre son brouillon", super::publish::label(c));
+        }
         fields.push(("channel", Some(c.to_string())));
     }
     if let Some(s) = slot {
@@ -283,7 +299,10 @@ pub fn settings(ws: &Workspace, project: &str, id: &str, title: Option<&str>, ch
         let t = if s.trim().is_empty() { None } else { Some(super::textposts::parse_slot(tz, s).ok_or_else(|| anyhow!("Heure invalide : {s}"))?) };
         fields.push(("slot", t.map(|t| t.with_timezone(&tz).format("%Y-%m-%dT%H:%M").to_string())));
     }
-    drafts::update(ws, project, id, &fields, None)
+    drafts::update(ws, project, id, &fields, None)?;
+    // Le titre et l'heure valent pour tous les réseaux du post.
+    fields.retain(|(k, _)| *k != "channel");
+    super::twins::spread(ws, project, id, &fields)
 }
 
 /// Après une réponse de Claude dans la conversation du carrousel : la maquette écrite est remise

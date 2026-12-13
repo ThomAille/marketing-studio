@@ -165,6 +165,8 @@ pub fn run() {
             carousel_commands::carousel_restore,
             carousel_commands::carousel_settings,
             carousel_commands::post_format,
+            carousel_commands::post_add_network,
+            carousel_commands::post_to_phone,
             carousel_commands::post_image,
             carousel_commands::carousel_images,
             carousel_commands::carousel_layout_previews,

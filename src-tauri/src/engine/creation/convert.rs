@@ -57,6 +57,8 @@ pub fn change_format(ws: &Workspace, project: &str, id: &str, to: &str) -> Resul
     if d.status == "done" {
         bail!("Ce post est déjà publié : son format ne change plus");
     }
+    // Dans un autre format, il ne partage plus la maquette de ses autres réseaux : il quitte leur groupe.
+    super::super::twins::unlink(ws, project, id)?;
     // La maquette d'avant (lue tant que l'en-tête dit encore son format) et la photo qui passe d'un format à l'autre.
     let before: Option<Design> = (d.format != "text").then(|| carousel::load(ws, project, id).ok().map(|(x, _)| x)).flatten();
     let photo = match d.format.as_str() {
@@ -122,7 +124,10 @@ pub fn set_image(ws: &Workspace, project: &str, id: &str, image: Option<&str>) -
             bail!("Image introuvable dans la médiathèque : {r}");
         }
     }
-    drafts::update_header(ws, project, id, &[("image", image.map(String::from))])
+    // La même image sur tous les réseaux du post ; elle n'est plus celle envoyée sur le téléphone.
+    let fields = [("image", image.map(String::from)), ("phone", None), ("phone_error", None)];
+    drafts::update_header(ws, project, id, &fields)?;
+    super::super::twins::spread(ws, project, id, &fields)
 }
 
 #[cfg(test)]

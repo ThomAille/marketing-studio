@@ -287,6 +287,9 @@ export type StudioForm = {
   draftSessionTime: string;
 };
 
+/** Un autre réseau du même post : son brouillon, son réseau, son état. */
+export type Twin = { id: string; channel: string; status: string };
+
 export type Draft = {
   gameId: string;
   gameName: string;
@@ -329,6 +332,10 @@ export type Draft = {
   music: MusicPick | null;
   /** Story : les morceaux des écrans suivants (« 2 », « 3 »… → morceau). */
   musicScreens?: Record<string, MusicPick>;
+  /** Le même post sur d'autres réseaux (un brouillon chacun) ; où ses images sont allées sur le téléphone. */
+  twins: Twin[];
+  phone: string | null;
+  phoneError: string | null;
 };
 
 export type CommentStats = {
@@ -483,6 +490,8 @@ export const api = {
   draftCarouselPdf: (gameId: string, id: string) => invoke<string>('draft_carousel_pdf', { gameId, id }),
   /** Change le format d'un post (text, image, carousel, story) : son texte, sa photo et sa conversation le suivent. */
   postFormat: (gameId: string, id: string, format: string) => invoke<void>('post_format', { gameId, id, format }),
+  postAddNetwork: (gameId: string, id: string, network: string) => invoke<string>('post_add_network', { gameId, id, network }),
+  postToPhone: (gameId: string, id: string) => invoke<string>('post_to_phone', { gameId, id }),
   /** L'image d'un post texte ; null la retire. */
   postImage: (gameId: string, id: string, image: string | null) => invoke<void>('post_image', { gameId, id, image }),
   /** Codex dessine l'image d'une diapositive (index 0 = la première) ; renvoie `@generated/…`. */

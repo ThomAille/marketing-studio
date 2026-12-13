@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::carousel::{self, layouts, model::SlideDesign, Design, Detail};
 use crate::engine::creation::{self, Created};
+use crate::engine::{phone, twins};
 
 /// « Créer un contenu » : la vidéo, le carrousel, l'image ou le post texte, qui reprend la conversation de création.
 #[tauri::command]
@@ -92,6 +93,18 @@ pub fn post_format(state: State<'_, AppState>, game_id: String, id: String, form
 #[tauri::command]
 pub fn post_image(state: State<'_, AppState>, game_id: String, id: String, image: Option<String>) -> CmdResult<()> {
     creation::convert::set_image(&state.ws, &game_id, &id, image.as_deref()).map_err(err)
+}
+
+/// Le post part aussi sur `network` : un nouveau brouillon lié (même visuel, même heure) ; renvoie son id.
+#[tauri::command]
+pub fn post_add_network(state: State<'_, AppState>, game_id: String, id: String, network: String) -> CmdResult<String> {
+    twins::add(&state.ws, &game_id, &id, &network).map_err(err)
+}
+
+/// Les images du post dans Photos maintenant (sinon, elles y vont le jour venu) ; renvoie où elles sont.
+#[tauri::command]
+pub async fn post_to_phone(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
+    phone::send_now(&state.ws, &game_id, &id).await.map_err(err)
 }
 
 /// Une image PNG par diapositive dans ~/Downloads ; renvoie le dossier.

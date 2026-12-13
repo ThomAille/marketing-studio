@@ -10,6 +10,7 @@ import { initials } from './shell';
 import { carouselApi } from './carouselApi';
 import { openCarousel } from './carouselState';
 import { onRefsClick } from './slideRefs';
+import { alsoValidated } from './twins';
 
 /** Où publier à la main, réseau par réseau. */
 export const COMPOSE: Record<string, string> = {
@@ -136,6 +137,15 @@ function picksOf(d: Draft): { n: number; pick: MusicPick }[] {
 }
 const pickText = (x: { n: number; pick: MusicPick }) => `${x.n ? `Écran ${x.n} : ` : ''}${x.pick.title} — ${x.pick.artist}`;
 
+const hasVisual = (d: Draft) => d.format !== 'text' || !!d.image;
+
+/** Où sont ses images sur le téléphone (phone.rs), ou ce qui a manqué. */
+const phoneLine = (d: Draft) =>
+  !hasVisual(d) ? ''
+  : d.phone ? `<span class="hand-meta">${icon('phone', 12)} ${d.format === 'text' || d.format === 'image' ? 'Image' : 'Images'} dans ${esc(d.phone)}</span>`
+  : d.phoneError ? `<span class="hand-meta warn-text">${icon('alert', 12)} Pas arrivé sur le téléphone : ${esc(d.phoneError)}</span>`
+  : '';
+
 /** Lignes « à publier » : posts validés dont l'heure est venue (jusqu'à deux jours après). */
 export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now()) {
   return drafts
@@ -149,6 +159,7 @@ export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now())
           <span class="hand-meta">${esc(netName(d.channel))} · ${esc(when(d, today))} · ${esc(d.gameName)}</span>
           <span class="hand-meta">${d.error ? `Envoi automatique arrêté : ${esc(d.error)}` : d.format === 'story' ? `${esc(kindLabel(d))} validée, à publier depuis ton téléphone${d.stickers.length ? ' avec ses stickers' : ''}` : `${esc(kindLabel(d))} validé, à coller sur ${esc(netName(d.channel))}`}</span>
           ${d.format === 'story' ? stickerList(d) : ''}
+          ${phoneLine(d)}
           ${picksOf(d).length ? `<span class="hand-meta music-line">${icon('music', 12)} Musique à ajouter : ${picksOf(d).map((x) => `${x.n ? `écran ${x.n} ` : ''}« ${esc(x.pick.title)} » — ${esc(x.pick.artist)}`).join(' · ')}</span>` : ''}
         </span>
         <span class="todo-actions">
@@ -158,6 +169,7 @@ export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now())
           ${d.format === 'image' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Image</button>` : ''}
           ${d.format === 'text' && d.imageSrc ? `<button class="small" data-post="photo|${k}" title="Montre l’image dans le Finder, à joindre au post">${icon('image', 13)} Image</button>` : ''}
           ${d.format === 'story' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Images</button>` : ''}
+          ${hasVisual(d) ? `<button class="small" data-post="phone|${k}" ${S.busy.has(postKey(d)) ? 'disabled' : ''} title="Ses images dans Photos, album « Marketing Studio »">${icon('phone', 13)} ${d.phone ? 'Renvoyer' : 'Sur le téléphone'}</button>` : ''}
           ${COMPOSE[d.channel] ? `<button class="small" data-post="open|${k}">Ouvrir ${esc(netName(d.channel))}</button>` : ''}
           <button class="primary small" data-post="done|${k}">C’est publié</button>
         </span>
@@ -217,6 +229,17 @@ export function initPosts(deps: Deps) {
         deps.toast(`PDF prêt : ${path.replace(/^\/Users\/[^/]+/, '~')}`);
         return;
       }
+      if (action === 'phone') {
+        S.busy.add(k);
+        deps.rerender();
+        try {
+          deps.toast(`Sur ton téléphone : ${await api.postToPhone(gameId, id)}`);
+        } finally {
+          S.busy.delete(k);
+        }
+        await deps.changed();
+        return;
+      }
       if (action === 'images') {
         S.busy.add(k);
         deps.rerender();
@@ -238,7 +261,7 @@ export function initPosts(deps: Deps) {
         if (action === 'validate') {
           await api.draftStatus(gameId, id, 'ready', d.slot, null);
           const at = d.localDate ? `le ${shortDay(d.localDate)} à ${d.localTime}` : '';
-          deps.toast(d.auto ? `Validé : part tout seul sur ${netName(d.channel)} ${at}` : `Validé : à publier ${at}`);
+          deps.toast((d.auto ? `Validé : part tout seul sur ${netName(d.channel)} ${at}` : `Validé : à publier ${at}`) + alsoValidated(d));
         } else if (action === 'undo') await api.draftStatus(gameId, id, 'draft', null, null);
         S.busy.delete(k);
         await deps.changed();

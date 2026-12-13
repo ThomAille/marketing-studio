@@ -18,6 +18,7 @@ import { emptyChat, layoutOf } from './carouselView';
 import { MAX_SCREENS, isStory } from './storyView';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 import { musicOf } from './publishTab';
+import { addTwin, sendToPhone } from './twins';
 import { prefillChat } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { currentProject, toast } from './state';
@@ -35,6 +36,10 @@ function onClick(t: HTMLElement, shift = false) {
   const d = C.detail;
   if (!d || !t.closest('.cs-work')) return;
   if (onMusicClick(t, musicOf(d), () => void load())) return;
+  const twin = t.closest<HTMLElement>('[data-twin-add]')?.dataset.twinAdd;
+  if (twin) return void flush().then(() => addTwin(d, twin, async () => (await hooks.refresh(), await load())));
+  const phone = t.closest<HTMLButtonElement>('[data-phone-send]');
+  if (phone) return void flush().then(() => sendToPhone(d, phone, load));
   if (t.closest('[data-cs-back]')) return close();
   if (!t.closest('[data-cs-remove]') && C.confirmRemove) C.confirmRemove = false;
   if (t.closest('[data-cs-remove]')) {
