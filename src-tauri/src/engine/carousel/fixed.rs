@@ -106,7 +106,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign) -> String {
     if let (Some(p), false, false) = (&ctx.look.corner, ctx.story, lay.id == "fin") {
         blocks += &format!(r#"<img class="corner" src="{}" alt="">"#, esc(&ctx.urls.of(p)));
     }
-    let backdrop::Painted { html: back, bg, fg, hi, image: full, shadow } = painted;
+    let backdrop::Painted { html: back, bg, fg, hi, image: full, shadow, .. } = painted;
     format!(
         r#"<section class="cs l-{layout} r-{ratio}{full}" data-i="{i}" style="--h:{h}px;--bg:{bg};--fg:{fg};--hi:{hi};--sh:{shadow}">{back}{blocks}{foot}</section>"#,
         layout = lay.id,
