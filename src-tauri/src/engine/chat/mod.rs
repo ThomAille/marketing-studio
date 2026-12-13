@@ -27,7 +27,7 @@ use tokio::sync::Notify;
 
 use super::workspace::Workspace;
 use super::{atelier, carousel, config, creation};
-pub use defaults::{defaults, save_defaults, with_defaults, Defaults};
+pub use defaults::{defaults, save_defaults, studio_model, with_defaults, Defaults};
 pub use rights::Mode;
 pub use turn::send;
 
