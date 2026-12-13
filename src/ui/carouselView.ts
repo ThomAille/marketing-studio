@@ -4,7 +4,7 @@ import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { chatHandle, sideHandle } from './columns';
 import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
-import { dateShort, esc, fileUrl } from './format';
+import { dateShort, esc, fileUrl, secs } from './format';
 import { formatMenu } from './formatSwitch';
 import { waitingPicks } from './media';
 import { icon } from './icons';
@@ -65,9 +65,10 @@ export function barView(_p: Project, d: CarouselDetail) {
     .map((v) => `<option value="${v.n}">v${v.n} · ${v.by === 'claude' ? 'Claude' : v.by === 'codex' ? 'Codex' : 'toi'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
     .join('');
   const off = C.exporting || !n ? 'disabled' : '';
+  const moving = d.durations.some((t) => t != null);
   const exports = image
     ? item(`data-cs-export="png" ${off}`, 'download', C.exporting ? 'Export…' : 'Télécharger l’image')
-    : `${story ? '' : item(`data-cs-export="pdf" ${off}`, 'download', C.exporting === 'pdf' ? 'PDF…' : 'Télécharger le PDF (LinkedIn)')}${item(`data-cs-export="png" ${off}`, 'download', C.exporting === 'png' ? 'Images…' : story ? 'Télécharger les images (sans les stickers)' : 'Télécharger les images')}`;
+    : `${story ? '' : item(`data-cs-export="pdf" ${off}`, 'download', C.exporting === 'pdf' ? 'PDF…' : 'Télécharger le PDF (LinkedIn)')}${item(`data-cs-export="png" ${off}`, 'download', C.exporting === 'png' ? (moving ? 'Images et vidéos…' : 'Images…') : `Télécharger les images${moving ? ' et les vidéos' : ''}${story ? ' (sans les stickers)' : ''}`)}${item(`data-cs-export="mp4" ${off}`, 'play', C.exporting === 'mp4' ? 'Vidéo…' : 'Télécharger en une vidéo (Reel, TikTok)')}`;
   const more = `${exports}${d.status === 'ready' && !d.auto ? item('data-cs-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
     ${item('data-cs-remove', 'trash', C.confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
   const options = d.slot ? whenOption('data-cs-validate', d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
@@ -94,19 +95,28 @@ export function barView(_p: Project, d: CarouselDetail) {
   });
 }
 
+/** Lire l'animation de la diapositive affichée (elle devient une vidéo à l'export). */
+function play(d: CarouselDetail, i: number) {
+  const t = d.durations[i];
+  if (t == null) return '';
+  const still = d.format === 'image' ? ' · l’image du post reste fixe' : '';
+  return `<button class="small" data-cs-play title="Rejouer les apparitions : ${isStory(d) ? 'l’écran' : 'la diapositive'} part en vidéo de ${secs(t)}${still}">${icon('play', 13)} Lire · ${secs(t)}</button>`;
+}
+
 export function toolsView(d: CarouselDetail) {
   const n = d.design.slides.length;
   const i = Math.min(C.slide, Math.max(0, n - 1));
   const lay = n ? layoutName(d, d.design.slides[i]) : null;
   const comment = `<button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${d.format === 'image' ? 'l’image' : 'la diapositive'} : ton retour part dans le message à Claude">${icon('notePlus', 13)} Commenter</button>`;
   if (d.format === 'image' && n <= 1)
-    return `<span class="cs-count">Post image${lay ? ` · ${esc(lay)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${comment}`;
+    return `<span class="cs-count">Post image${lay ? ` · ${esc(lay)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${play(d, i)}${comment}`;
   return `
     <button class="icon-btn" data-cs-go="${i - 1}" ${i > 0 ? '' : 'disabled'} aria-label="Diapositive précédente">${icon('left', 14)}</button>
     <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(lay!)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
     <button class="icon-btn" data-cs-go="${i + 1}" ${i < n - 1 ? '' : 'disabled'} aria-label="Diapositive suivante">${icon('right', 14)}</button>
     <span class="bar-spacer"></span>
     <span class="cs-over" id="cs-over"></span>
+    ${play(d, i)}
     <button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${isStory(d) ? 'l’écran' : 'la diapositive'} : ton retour part dans le message à Claude">${icon('notePlus', 13)} Commenter</button>`;
 }
 
@@ -117,7 +127,7 @@ export function stripView(d: CarouselDetail) {
     .map(
       (html, i) => `<div class="cs-thumb ${i === C.slide ? 'on' : ''}" data-cs-go="${i}" draggable="true" data-cs-drag="${i}" title="${unitOf(d)} ${i + 1} · glisse pour ${isStory(d) ? 'le' : 'la'} déplacer">
         <span class="cs-mini" style="width:${Math.round(d.width * k)}px;height:${Math.round(d.height * k)}px"><span class="cs-scale" style="--k:${k};transform:scale(${k})">${html}</span></span>
-        <span class="cs-thumb-n">${i + 1}</span>
+        <span class="cs-thumb-n">${i + 1}</span>${d.durations[i] != null ? `<span class="cs-thumb-anim" title="Animée : une vidéo de ${secs(d.durations[i]!)}">${icon('play', 9)}</span>` : ''}
         ${d.problems.some((p) => p.slide === i) ? `<span class="cs-thumb-warn" title="${esc(d.problems.filter((p) => p.slide === i).map((p) => p.text).join(' · '))}">${icon('alert', 11)}</span>` : ''}
       </div>`,
     )

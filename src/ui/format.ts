@@ -154,3 +154,6 @@ export const PILLAR_LABEL: Record<string, string> = {
   univers: 'Univers',
   communaute: 'Communauté',
 };
+
+/** Une durée de vidéo : « 4,8 s ». */
+export const secs = (t: number) => `${(Math.round(t * 10) / 10).toLocaleString('fr-FR')} s`;

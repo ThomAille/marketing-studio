@@ -4,7 +4,7 @@ import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { COLOR_NAMES, colorOf, curEl, elLabel, sizeOf, titleFont } from './carouselFree';
 import { groupEls } from './carouselFreeGroup';
-import { esc, fileUrl, shortDay } from './format';
+import { esc, fileUrl, secs, shortDay } from './format';
 import { icon, type IconName } from './icons';
 import { refsField } from './slideRefs';
 import { app } from './state';
@@ -127,6 +127,7 @@ function elementBox(p: Project, d: CarouselDetail, e: Element) {
     <div class="fr-head"><span class="fr-ico">${icon(ic, 15)}</span><b>${kind}</b>${role}<button class="ghost icon-btn" data-fr-desel title="Ne plus choisir (Échap)">${icon('x', 14)}</button></div>
     ${body}
     ${row('Rotation', range('rot', e.rot ?? 0, -45, 45, 1, '°'))}
+    ${animRows(d, e)}
     ${row('Sur la diapo', sides('place', placeTitle(false)))}
     <div class="fr-acts">
       <button class="small" data-fr-act="front" title="Passer devant">${icon('arrowUp', 13)} Devant</button><button class="small" data-fr-act="back" title="Passer derrière">${icon('arrowDown', 13)} Derrière</button>
@@ -136,6 +137,36 @@ function elementBox(p: Project, d: CarouselDetail, e: Element) {
       <button class="ghost small danger" data-fr-act="del">${icon('trash', 13)} Supprimer</button>
     </div>
   </div>`;
+}
+
+/** Son apparition, quand la diapositive devient une vidéo ; un texte arrive d'un bloc, point par point ou mot par mot. */
+function animRows(d: CarouselDetail, e: Element) {
+  const fx = e.anim?.effect ?? '';
+  const byParts = e.type === 'text' && fx && fx !== 'machine' && fx !== 'zoom';
+  const by = d.animBy.filter(([v]) => v !== 'point' || e.list);
+  // La machine à écrire n'écrit que du texte : une image, une forme ou un décor n'ont que les autres effets.
+  const effects = e.type === 'text' ? d.animEffects : d.animEffects.filter(([v]) => v !== 'machine');
+  return `${row('Apparition', seg('anim.effect', fx, [['', 'Aucune'], ...effects]))}
+    ${byParts ? row('', seg('anim.by', e.anim?.by ?? 'tout', by)) : ''}`;
+}
+
+/** L'animation de la diapositive : sa durée en vidéo, la rejouer, tout animer d'un coup ou tout retirer. */
+function motionBox(d: CarouselDetail, s: SlideDesign) {
+  const list = (s.elements ?? []).filter((e) => !e.hidden);
+  if (!list.length) return '';
+  const t = d.durations[C.slide];
+  const n = list.filter((e) => e.anim).length;
+  const unit = isStory(d) ? 'L’écran' : 'La diapositive';
+  const still = d.format === 'image' ? ' L’image du post, elle, reste fixe : la vidéo sert à l’export.' : '';
+  const said = t == null
+    ? `Fais apparaître ses éléments l’un après l’autre : ${unit.toLowerCase()} devient une courte vidéo (dans Photos, une story, l’export).`
+    : `${unit} part en vidéo de ${secs(t)} : ${n} élément${n > 1 ? 's' : ''} ${n > 1 ? 'apparaissent' : 'apparaît'}, dans l’ordre de lecture.${still}`;
+  return `<div class="cs-group"><span class="cs-label">Animation</span><p class="muted small-text">${said}</p>
+    <div class="cs-row wrap">
+      ${t == null ? '' : `<button class="small" data-cs-play>${icon('play', 13)} Lire</button>`}
+      <button class="small" data-fr-act="animate">${icon('sparkles', 13)} ${t == null ? 'Animer' : 'Tout animer'}</button>
+      ${t == null ? '' : '<button class="ghost small" data-fr-act="still">Sans animation</button>'}
+    </div></div>`;
 }
 
 function addBox(d: CarouselDetail) {
@@ -181,6 +212,7 @@ export function freeSlideTab(p: Project, d: CarouselDetail, s: SlideDesign) {
     ${head}
     ${addBox(d)}
     ${layersBox(d, s)}
+    ${motionBox(d, s)}
     ${backdropBox(p, d, s)}
     ${foot ? `<div class="cs-group">${foot}</div>` : ''}
     ${isStory(d) ? stickerBox(d, s) : ''}

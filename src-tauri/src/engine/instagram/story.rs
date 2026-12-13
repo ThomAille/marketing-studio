@@ -1,5 +1,5 @@
-//! Stories : chaque écran (une image JPEG) devient une story du compte. Instagram télécharge les
-//! images par le tunnel ; tous les conteneurs sont créés et prêts avant la première publication,
+//! Stories : chaque écran (une image JPEG, ou une vidéo MP4 s'il est animé) devient une story du compte.
+//! Instagram télécharge les fichiers par le tunnel ; tous les conteneurs sont créés et prêts avant la première publication,
 //! pour qu'une image refusée ne laisse pas une story à moitié en ligne.
 
 use anyhow::{anyhow, Error};
@@ -17,9 +17,10 @@ fn network(e: &Error) -> bool {
 }
 
 impl Client {
-    /// Attend qu'Instagram ait récupéré et traité l'image d'un conteneur.
-    async fn story_ready(&self, container: &str, screen: usize) -> Result<(), Failure> {
-        for _ in 0..30 {
+    /// Attend qu'Instagram ait récupéré et traité l'image (ou la vidéo, plus longue) d'un conteneur.
+    async fn story_ready(&self, container: &str, screen: usize, video: bool) -> Result<(), Failure> {
+        let tries = if video { 100 } else { 30 };
+        for _ in 0..tries {
             let v = self.get(container, &[("fields", "status_code,status")]).await.map_err(|e| Failure::Retry(format!("écran {screen} : {e:#}")))?;
             match v["status_code"].as_str().unwrap_or("") {
                 "FINISHED" => return Ok(()),
@@ -27,7 +28,8 @@ impl Client {
                 _ => tokio::time::sleep(Duration::from_secs(3)).await,
             }
         }
-        Err(Failure::Retry(format!("Instagram traite encore l'écran {screen} après une minute et demie : rien n'a été publié")))
+        let waited = if video { "cinq minutes" } else { "une minute et demie" };
+        Err(Failure::Retry(format!("Instagram traite encore l'écran {screen} après {waited} : rien n'a été publié")))
     }
 
     /// Publie les écrans d'une story, dans l'ordre ; renvoie l'adresse de la story du compte.
@@ -37,8 +39,10 @@ impl Client {
         }
         let shared = tunnel::share_all(images).await.map_err(|e| Failure::Retry(format!("{e:#}")))?;
         let mut containers = Vec::new();
+        let video = |i: usize| images[i].extension().is_some_and(|x| x == "mp4");
         for (i, url) in shared.urls.iter().enumerate() {
-            let v = self.post(&format!("{}/media", self.user), &[("media_type", "STORIES"), ("image_url", url)]).await.map_err(|e| {
+            let field = if video(i) { "video_url" } else { "image_url" };
+            let v = self.post(&format!("{}/media", self.user), &[("media_type", "STORIES"), (field, url)]).await.map_err(|e| {
                 let m = format!("écran {} : {e:#}", i + 1);
                 if network(&e) { Failure::Retry(m) } else { Failure::Refused(m) }
             })?;
@@ -46,7 +50,7 @@ impl Client {
             containers.push(id.to_string());
         }
         for (i, c) in containers.iter().enumerate() {
-            self.story_ready(c, i + 1).await?;
+            self.story_ready(c, i + 1, video(i)).await?;
         }
         drop(shared);
         let mut first = None;

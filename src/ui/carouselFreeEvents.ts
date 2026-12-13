@@ -4,6 +4,7 @@ import { C } from './carouselState';
 import { curEl, free, freeSlide } from './carouselFree';
 import { act, add, onEl, useMedia } from './carouselFreeActs';
 import { groupAct, setPicked, toggle } from './carouselFreeGroup';
+import { playOnSave } from './carousel';
 import { toast } from './state';
 
 /**
@@ -92,14 +93,29 @@ async function makeFree(all: boolean) {
 function set(prop: string, v: string) {
   const e = curEl();
   if (!e) return;
-  const label: Record<string, string> = { font: 'police', align: 'alignement', color: 'couleur', hi: 'mots en couleur', frame: 'cadre', fit: 'remplissage', shape: 'forme', 'bg.style': 'fond du texte', 'bg.color': 'fond du texte' };
+  const label: Record<string, string> = { font: 'police', align: 'alignement', color: 'couleur', hi: 'mots en couleur', frame: 'cadre', fit: 'remplissage', shape: 'forme', 'bg.style': 'fond du texte', 'bg.color': 'fond du texte', 'anim.effect': 'apparition', 'anim.by': 'apparition' };
+  if (prop.startsWith('anim.') && v) playOnSave();
   onEl((x) => {
-    if (prop === 'bg.style') x.bg = v ? { style: v, color: x.bg?.color ?? 'accent' } : undefined;
+    if (prop === 'anim.effect') x.anim = v ? { effect: v, by: x.anim?.by } : undefined;
+    else if (prop === 'anim.by') x.anim = { effect: x.anim?.effect ?? 'fondu', by: v === 'tout' ? undefined : v };
+    else if (prop === 'bg.style') x.bg = v ? { style: v, color: x.bg?.color ?? 'accent' } : undefined;
     else if (prop === 'bg.color') x.bg = { style: x.bg?.style ?? 'pastille', color: v };
     else if (prop === 'align') x.align = v === 'left' ? undefined : v;
     else if (prop === 'fit') x.fit = v === 'cover' ? undefined : v;
     else (x as Record<string, unknown>)[prop] = v || undefined;
   }, label[prop] ?? prop);
+}
+
+/** Tout animer (chaque texte monte, une liste point par point, le reste arrive en fondu ; les choix déjà faits
+ * restent), ou plus aucune animation. */
+function animateSlide(on: boolean) {
+  if (on) playOnSave();
+  free.slide((s) => {
+    for (const e of s.elements ?? []) {
+      if (e.hidden || (on && e.anim)) continue;
+      e.anim = !on ? undefined : e.type === 'text' ? { effect: 'montee', by: e.list ? 'point' : undefined } : { effect: 'fondu' };
+    }
+  }, on ? 'animation de la diapositive' : 'sans animation');
 }
 
 /** Un clic du panneau ou de la barre flottante (`shift` : Maj enfoncée) ; `false` : ce n'en était pas un. */
@@ -110,6 +126,7 @@ export function onFreeClick(t: HTMLElement, shift = false): boolean {
   const g = q('[data-fr-group]');
   if (g) return groupAct(g.dataset.frGroup!), true;
   const a = q('[data-fr-act]');
+  if (a?.dataset.frAct === 'animate' || a?.dataset.frAct === 'still') return animateSlide(a.dataset.frAct === 'animate'), true;
   if (a) return act(a.dataset.frAct!, a.dataset.frArg), true;
   const s = q('[data-fr-set]');
   if (s) return set(s.dataset.frSet!, s.dataset.frV ?? ''), true;

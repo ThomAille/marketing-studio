@@ -65,6 +65,7 @@
   position: absolute; left: 4px; bottom: 4px; padding: 0 4px; border-radius: 3px; line-height: 1.5;
   background: rgb(0 0 0 / 0.62); color: #fff; font: 600 10px/1.5 var(--font-mono);
 }
+.cs-thumb-anim { position: absolute; right: 4px; bottom: 4px; display: grid; padding: 3px; border-radius: 50%; background: rgb(0 0 0 / 0.62); color: #fff; line-height: 0; }
 .cs-thumb-warn { position: absolute; right: 3px; top: 3px; display: grid; padding: 2px; border-radius: 50%; background: rgb(0 0 0 / 0.62); color: var(--watch); line-height: 0; }
 .cs-add { flex: none; width: 44px; height: 56px; display: grid; place-items: center; border-style: dashed; color: var(--fg-subtle); background: transparent; }
 

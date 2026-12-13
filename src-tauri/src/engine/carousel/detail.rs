@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use super::super::config;
 use super::super::drafts;
 use super::super::workspace::Workspace;
-use super::{backdrop, check, context, element, history, layouts, load, model, networks, render, story, Design, Layout, Problem};
+use super::{anim, backdrop, check, context, element, history, layouts, load, model, networks, render, story, Design, Layout, Problem};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +47,11 @@ pub struct Detail {
     pub text_bgs: &'static [(&'static str, &'static str)],
     pub text_roles: &'static [(&'static str, &'static str)],
     pub image_roles: &'static [(&'static str, &'static str)],
+    /// Les apparitions d'un élément (anim.rs) : effets et morceaux, (id, nom) ; et la durée de la vidéo de
+    /// chaque diapositive animée (`None` : elle reste une image).
+    pub anim_effects: &'static [(&'static str, &'static str)],
+    pub anim_by: &'static [(&'static str, &'static str)],
+    pub durations: Vec<Option<f32>>,
     /// Le compte du projet, tel que le pied de page l'écrit.
     pub handle: String,
     /// Le morceau à ajouter dans Instagram ou TikTok au moment de publier, s'il y en a un (story : celui
@@ -131,6 +136,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
     if !nets.contains(&draft.channel) {
         nets.insert(0, draft.channel.clone());
     }
+    let durations = design.slides.iter().map(|s| s.elements.as_deref().and_then(anim::timeline).map(|t| t.total)).collect();
     Ok(Detail {
         game_id: project.into(),
         id: id.into(),
@@ -162,6 +168,9 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         text_bgs: element::TEXT_BGS,
         text_roles: element::TEXT_ROLES,
         image_roles: element::IMAGE_ROLES,
+        anim_effects: anim::EFFECTS,
+        anim_by: anim::BY,
+        durations,
         handle: look.handle.clone(),
         music: draft.music,
         music_screens: draft.music_screens,

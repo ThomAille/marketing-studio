@@ -149,6 +149,21 @@ export async function flush() {
 }
 
 let pendingSave = false;
+let playing = false;
+
+/** Rejoue les apparitions de la diapositive affichée (sans `.playing`, elle montre son état final). */
+export function playSlide() {
+  const s = document.querySelector<HTMLElement>('#cs-frame .cs');
+  if (!s) return;
+  s.classList.remove('playing');
+  void s.offsetWidth;
+  s.classList.add('playing');
+}
+
+/** Rejoue les apparitions dès que le moteur a rendu la retouche en cours. */
+export function playOnSave() {
+  playing = true;
+}
 
 async function persist() {
   pendingSave = false;
@@ -165,6 +180,10 @@ async function persist() {
     take(fresh, false);
     C.detail!.caption = caption;
     renderCarousel();
+    if (playing) {
+      playing = false;
+      playSlide();
+    }
     refreshSoon();
   } catch (e) {
     fail(e);
@@ -298,15 +317,15 @@ export function carouselRouteChanged() {
 
 // ---------------------------------------------------------------- actions
 
-export async function exportAs(kind: 'pdf' | 'png') {
+export async function exportAs(kind: 'pdf' | 'png' | 'mp4') {
   const d = C.detail;
   if (!d || C.exporting) return;
   C.exporting = kind;
   renderCarousel();
   try {
-    const path = kind === 'pdf' ? await carouselApi.pdf(d.gameId, d.id) : await carouselApi.images(d.gameId, d.id);
+    const path = kind === 'pdf' ? await carouselApi.pdf(d.gameId, d.id) : kind === 'mp4' ? await carouselApi.video(d.gameId, d.id) : await carouselApi.images(d.gameId, d.id);
     void revealItemInDir(path);
-    toast(`${kind === 'pdf' ? 'PDF prêt' : 'Images prêtes'} : ${path.replace(/^\/Users\/[^/]+/, '~')}`);
+    toast(`${kind === 'pdf' ? 'PDF prêt' : kind === 'mp4' ? 'Vidéo prête' : 'Images prêtes'} : ${path.replace(/^\/Users\/[^/]+/, '~')}`);
   } catch (e) {
     fail(e);
   } finally {

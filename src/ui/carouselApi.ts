@@ -52,7 +52,10 @@ export type Element = {
   veil?: number;
   /** Forme : scotch, rond, carte, etoile, fleche, vague, coeur, bulle, guillemet, flocon. */
   shape?: string;
+  /** Son apparition quand la diapositive devient une vidéo : un effet, d'un bloc, point par point ou mot par mot. */
+  anim?: Anim;
 };
+export type Anim = { effect: string; by?: string };
 /** Une mise en page : une diapositive libre type (du projet, ou de départ). */
 export type Template = { id: string; name: string; by: 'app' | 'claude' | 'toi'; note?: string; when?: string; background?: string; effect?: string; foot?: boolean; elements: Element[] };
 export type ShapeInfo = { id: string; label: string; stretch: boolean; svg: string };
@@ -126,6 +129,10 @@ export type CarouselDetail = {
   textBgs: [string, string][];
   textRoles: [string, string][];
   imageRoles: [string, string][];
+  /** Les apparitions : effets et morceaux (id, nom) ; la durée de la vidéo de chaque diapositive animée (null : une image). */
+  animEffects: [string, string][];
+  animBy: [string, string][];
+  durations: (number | null)[];
   /** Le compte du projet, tel que le pied de page l'écrit. */
   handle: string;
   /** [id, nom] des stickers qu'un écran de story peut prévoir. */
@@ -181,6 +188,8 @@ export const carouselApi = {
   settings: (gameId: string, id: string, s: { title?: string; channel?: string; slot?: string }) =>
     invoke<void>('carousel_settings', { gameId, id, title: s.title ?? null, channel: s.channel ?? null, slot: s.slot ?? null }),
   images: (gameId: string, id: string) => invoke<string>('carousel_images', { gameId, id }),
+  /** Le carrousel en une seule vidéo MP4 (les diapositives animées jouent leur animation). */
+  video: (gameId: string, id: string) => invoke<string>('carousel_video', { gameId, id }),
   pdf: (gameId: string, id: string) => invoke<string>('draft_carousel_pdf', { gameId, id }),
   /** Codex dessine l'image de la diapositive, ou celle de son élément `element` (une image, un décor). */
   draw: (gameId: string, id: string, index: number, wish: string, references: string[], element: string | null = null) =>

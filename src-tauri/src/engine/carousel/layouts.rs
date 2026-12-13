@@ -176,6 +176,8 @@ pub fn apply(s: &SlideDesign, t: &Template, handle: &str) -> (SlideDesign, Vec<S
             match by.get(role).filter(|from| from.kind == te.kind) {
                 Some(from) => {
                     used.insert(role.to_string());
+                    // Son apparition le suit, sauf si la mise en page en prévoit une.
+                    ne.anim = te.anim.clone().or_else(|| from.anim.clone());
                     if te.kind == "text" {
                         ne.text = from.text.clone();
                         // Un texte plus long que celui de la mise en page se resserre pour tenir à sa place.

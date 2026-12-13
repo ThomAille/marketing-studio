@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 use super::super::textposts::Slide;
+use super::anim::{self, Anim};
 use super::backdrop::is_hex;
 use super::lenient::{flag, num, num0, opt_string, pair, string, text_bg};
 pub use super::shapes::{shape, Shape, SHAPES};
@@ -127,6 +128,10 @@ pub struct Element {
     /// Forme : une des SHAPES.
     #[serde(skip_serializing_if = "Option::is_none", alias = "kind", deserialize_with = "opt_string")]
     pub shape: Option<String>,
+
+    /// Son apparition, quand la diapositive devient une vidéo (anim.rs).
+    #[serde(skip_serializing_if = "Option::is_none", alias = "animation", deserialize_with = "super::anim::lenient")]
+    pub anim: Option<Anim>,
 }
 
 // ------------------------------------------------------------------ noms que Claude pourrait employer
@@ -314,6 +319,7 @@ fn tidy(e: &mut Element) {
         e.prompt.clear();
     }
     e.shape = (t == "shape").then(|| shape_id(e.shape.as_deref().unwrap_or("")).to_string());
+    anim::normalize(e);
 }
 
 // ------------------------------------------------------------------ lecture
