@@ -132,6 +132,13 @@ fn project(state: &AppState, game_id: &str) -> CmdResult<()> {
     crate::engine::config::load_game(&state.ws, game_id).map(|_| ()).map_err(err)
 }
 
+/// Un brouillon d'une diapositive pour composer une mise en page à la main, depuis la mise en page `from` ; renvoie son id.
+#[tauri::command]
+pub fn layouts_compose(state: State<'_, AppState>, game_id: String, from: String) -> CmdResult<String> {
+    project(&state, &game_id)?;
+    carousel::layout_draft(&state.ws, &game_id, &from).map_err(err)
+}
+
 /// Enregistre une diapositive libre comme mise en page du projet ; renvoie son id.
 #[tauri::command]
 pub fn layouts_save_slide(state: State<'_, AppState>, game_id: String, name: String, slide: SlideDesign) -> CmdResult<String> {

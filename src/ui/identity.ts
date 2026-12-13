@@ -187,6 +187,8 @@ function previewProps(pv: Preview): VideoProps {
   p.brand = { ...p.brand, gold: l.gold, accent: l.accent, ink: l.ink, parchment: l.parchment, cardStyle: l.cardStyle };
   if (l.shade) p.brand.shade = l.shade;
   else delete p.brand.shade;
+  const c = I.charter;
+  if (c) p.endCard = { ...p.endCard, title: c.endTitle.trim() || p.endCard.title, lines: c.endLines };
   return p;
 }
 
@@ -291,7 +293,7 @@ export function renderIdentity() {
     const slides = { sizes: sizesBlock(I.charter), backdrops: backdropsCard(p, I.charter, I.samples?.backdrops, named) };
     paint($('#identity-form'), `<div class="id-cols">
       <div class="id-col">${leftColumn(p, I.data, I.look, I.charter, o, slides)}</div>
-      <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.picker)}</div></div>
+      <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.charter, I.picker)}</div></div>
       <div id="identity-layouts">${layoutsCard(I.samples?.layouts, I.samples?.freedom)}</div>`);
   }
   renderStage();
@@ -415,6 +417,8 @@ function charterField(t: HTMLInputElement | HTMLTextAreaElement) {
     else if (key === 'style.text') c.style.text = v;
     else if (key === 'style.avoid') c.style.avoid = v;
     else if (key === 'hashtags') c.hashtags = v.split(/[\s,;]+/).filter(Boolean);
+    else if (key === 'endTitle') c.endTitle = v;
+    else if (key === 'endLines') c.endLines = v.split('\n').map((x) => x.trim()).filter(Boolean);
   });
 }
 
@@ -428,11 +432,12 @@ function charterLive(mutate: (c: Charter) => void) {
   refreshSoon();
 }
 
-export function initIdentity() {
+/** `refresh` : relit les projets et leurs contenus (un brouillon vient d'être créé). */
+export function initIdentity(refresh: () => Promise<void>) {
   const root = $('#view-identity')!;
   initSlides({ charter: () => I.charter, change: charterChange, live: charterLive, rerender: renderIdentity });
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
-  initLayouts(root, { refresh: () => void refreshSamples(), tiles: () => I.samples?.layouts, freedom: () => I.samples?.freedom });
+  initLayouts(root, { refresh: () => void refreshSamples(), reload: refresh, tiles: () => I.samples?.layouts, freedom: () => I.samples?.freedom });
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
     if (onSlidesInput(t, false)) return;

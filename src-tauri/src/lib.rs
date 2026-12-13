@@ -169,6 +169,7 @@ pub fn run() {
             carousel_commands::carousel_images,
             carousel_commands::carousel_layout_previews,
             carousel_commands::carousel_make_free,
+            carousel_commands::layouts_compose,
             carousel_commands::layouts_save_slide,
             carousel_commands::layouts_rename,
             carousel_commands::layouts_remove,
