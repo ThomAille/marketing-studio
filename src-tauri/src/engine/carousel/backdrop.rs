@@ -218,10 +218,36 @@ fn auto_veil(look: &Look, avg: &str, min: f32) -> (f32, String) {
 
 // ------------------------------------------------------------------ le rendu
 
+/// Ce qu'un fond pose sous les éléments, décrit pour le dessin sans navigateur (raster.rs) ; `Painted::html`
+/// en est la version HTML.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Base {
+    /// La couleur `bg`, unie (les mises en page fixes y ajoutent la bande du haut).
+    Plain,
+    /// Une couleur et son effet : la couleur, la seconde, celle du texte (points, lignes) et l'effet.
+    Effect { c: String, c2: String, fg: String, effect: String },
+    /// Une image cadrée sur `focus` (en %), sous un voile.
+    Picture { path: PathBuf, focus: Option<[f32; 2]>, veil: Veil },
+}
+
+/// Le voile d'une image de fond.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Veil {
+    None,
+    /// Uni, blanc ou noir (`.veil.even`, ou réglé).
+    Even {
+        light: bool,
+        alpha: f32,
+    },
+    /// Le dégradé sombre sous le texte d'une couverture (`.veil`).
+    Rise,
+}
+
 /// Ce qu'un fond donne à une diapositive.
 pub struct Painted {
     /// Les calques sous les blocs.
     pub html: String,
+    pub base: Base,
     pub bg: String,
     pub fg: String,
     pub hi: String,
@@ -262,8 +288,8 @@ fn second(look: &Look, c: &str, color2: Option<&str>) -> String {
     }
 }
 
-const GRAIN: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E";
-const PAPER: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='540' height='540'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.045 .09' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E";
+pub(super) const GRAIN: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E";
+pub(super) const PAPER: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='540' height='540'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.045 .09' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)'/%3E%3C/svg%3E";
 
 /// Les calques d'un fond de couleur avec son effet.
 fn color_layers(c: &str, c2: &str, fg: &str, effect: Option<&str>) -> String {
@@ -304,9 +330,10 @@ pub fn color(look: &Look, name: &str, color2: Option<&str>, effect: Option<&str>
     if effect.is_none() {
         // Un fond uni reste comme avant les effets : ses couleurs, et la bande du haut.
         let (bg, fg, hi) = look.colors(name);
-        return Painted { html: r#"<i class="band"></i>"#.into(), bg, fg, hi, image: false, shadow: "none" };
+        return Painted { html: r#"<i class="band"></i>"#.into(), base: Base::Plain, bg, fg, hi, image: false, shadow: "none" };
     }
-    Painted { html: color_layers(&c, &c2, &fg, effect), bg: c, fg, hi, image: false, shadow: "none" }
+    let base = Base::Effect { c: c.clone(), c2: c2.clone(), fg: fg.clone(), effect: effect.unwrap_or_default().to_string() };
+    Painted { html: color_layers(&c, &c2, &fg, effect), base, bg: c, fg, hi, image: false, shadow: "none" }
 }
 
 /// Voile automatique minimal d'une photo posée en fond : une photo est chargée, le texte s'y perd sans voile.
@@ -325,12 +352,14 @@ pub fn picture(look: &Look, urls: &Urls, path: &Path, veil: Option<f32>, focus: 
         None => auto_veil(look, &avg, min),
     };
     let under = mix(&avg, if v < 0.0 { "#ffffff" } else { "#000000" }, v.abs());
-    let focus = focus.map(|[x, y]| format!(" style=\"--focus:{x}% {y}%\"")).unwrap_or_default();
+    let focus_css = focus.map(|[x, y]| format!(" style=\"--focus:{x}% {y}%\"")).unwrap_or_default();
     let tint = if v < 0.0 { "255,255,255" } else { "0,0,0" };
     let veil_html = if v.abs() < 0.01 { String::new() } else { format!(r#"<i class="veil" style="background:rgba({tint},{:.2})"></i>"#, v.abs()) };
     let light = contrast(&fg, "#000000") > contrast(&fg, "#ffffff");
+    let veil = if v.abs() < 0.01 { Veil::None } else { Veil::Even { light: v < 0.0, alpha: (v.abs() * 100.0).round() / 100.0 } };
     Painted {
-        html: format!(r#"<img class="bgimg" src="{}" alt=""{focus}>{veil_html}"#, esc(&urls.of(path))),
+        html: format!(r#"<img class="bgimg" src="{}" alt=""{focus_css}>{veil_html}"#, esc(&urls.of(path))),
+        base: Base::Picture { path: path.to_path_buf(), focus, veil },
         hi: highlight(look, &under, &fg),
         bg: under,
         fg,
@@ -380,14 +409,15 @@ pub fn paint(ctx: &Ctx, s: &SlideDesign, layout: &str, full: bool, own: Option<&
             return picture(look, &ctx.urls, p, s.veil, s.focus, 0.0);
         }
         // Comme avant les voiles réglables : texte blanc, voile en dégradé sous le texte (aucun sur une photo seule).
-        let veil = match layout {
-            "photo" => "",
-            "plein-cadre" | "couverture" => r#"<i class="veil"></i>"#,
-            _ => r#"<i class="veil even"></i>"#,
+        let (veil, kind) = match layout {
+            "photo" => ("", Veil::None),
+            "plein-cadre" | "couverture" => (r#"<i class="veil"></i>"#, Veil::Rise),
+            _ => (r#"<i class="veil even"></i>"#, Veil::Even { light: false, alpha: 0.55 }),
         };
         let hi = best(&look.shade, &[&look.vive, &look.accent]).to_string();
         let html = format!(r#"<img class="bgimg" src="{}" alt="" style="{focus}">{veil}"#, esc(&ctx.urls.of(p)));
-        return Painted { html, bg: look.shade.clone(), fg: "#ffffff".into(), hi, image: true, shadow: "rgba(0,0,0,0.55)" };
+        let base = Base::Picture { path: p.to_path_buf(), focus: s.focus, veil: kind };
+        return Painted { html, base, bg: look.shade.clone(), fg: "#ffffff".into(), hi, image: true, shadow: "rgba(0,0,0,0.55)" };
     }
     let fallback = || color(look, if full { "sombre" } else { super::model::layout(layout).background }, None, s.effect.as_deref());
     let chosen = s.background.clone().filter(|b| b != "image").or_else(|| (!full).then(|| look.default_backdrop.as_ref().map(|id| format!("fond:{id}"))).flatten());

@@ -31,6 +31,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
 tauri-plugin-dialog = "2"
 sha2 = "0.10"
+# Les diapositives dessinées sans navigateur (crates/slide-raster), et les polices du système lues sans les copier.
+slide-raster = { path = "crates/slide-raster" }
+memmap2 = "0.9"
 
 # Le décodage des captures PNG est très lent sans optimisation, même en dev.
 [profile.dev.package.image]
@@ -42,4 +45,19 @@ opt-level = 3
 [profile.dev.package.miniz_oxide]
 opt-level = 3
 [profile.dev.package.zune-jpeg]
+opt-level = 3
+# Le dessin des diapositives sans navigateur, lui aussi trop lent sans optimisation.
+[profile.dev.package.slide-raster]
+opt-level = 3
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.rustybuzz]
+opt-level = 3
+[profile.dev.package.ttf-parser]
+opt-level = 3
+[profile.dev.package.resvg]
+opt-level = 3
+[profile.dev.package.usvg]
 opt-level = 3

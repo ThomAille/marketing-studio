@@ -1,0 +1,17 @@
+[package]
+name = "slide-raster"
+version = "0.1.0"
+edition = "2021"
+description = "Les diapositives dessinées en image sans navigateur"
+publish = false
+
+[dependencies]
+tiny-skia = "0.12"
+rustybuzz = "0.20"
+# Les formes et les textures des fonds sont des SVG : resvg les dessine avec le même tiny-skia.
+resvg = { version = "0.47", default-features = false }
+# Les retours à la ligne permis, comme le navigateur (UAX #14) : après un trait d'union, une barre…
+unicode-linebreak = "0.1"
+# Les polices WOFF (celles de l'app) : leurs tables sont compressées par zlib.
+miniz_oxide = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }

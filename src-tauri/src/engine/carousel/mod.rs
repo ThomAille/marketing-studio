@@ -18,6 +18,7 @@ pub mod history;
 pub mod layouts;
 mod lenient;
 pub mod model;
+pub mod raster;
 pub mod render;
 pub mod shapes;
 pub mod story;

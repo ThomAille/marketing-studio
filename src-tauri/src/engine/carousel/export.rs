@@ -1,6 +1,8 @@
-//! Exports d'un carrousel, imprimés par un navigateur sans fenêtre à partir du même HTML que
-//! l'aperçu : un PDF (le format des « documents » LinkedIn, texte sélectionnable) ou une image PNG
-//! par diapositive (Instagram, TikTok) ; pour une story publiée par l'app, un JPEG par écran.
+//! Exports d'un carrousel : une image PNG par diapositive (Instagram, TikTok), un JPEG par écran d'une
+//! story publiée par l'app, ou un PDF (le format des « documents » LinkedIn, texte sélectionnable). Les
+//! images sont dessinées en Rust (raster.rs), plusieurs à la fois ; le navigateur sans fenêtre imprime le
+//! PDF et les diapositives que ce dessin ne sait pas faire, à partir du même HTML que l'aperçu.
+//! `MARKETING_RENDER=navigateur` fait tout passer par le navigateur, comme avant.
 
 use anyhow::{anyhow, bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -9,6 +11,7 @@ use std::time::Duration;
 use super::super::config;
 use super::super::workspace::Workspace;
 use super::model::{self, Design};
+use super::raster::{self, Drawn, Raster};
 use super::render::{self, Ctx, Urls};
 
 fn safe(s: &str) -> String {
@@ -20,7 +23,7 @@ fn file_name(game_id: &str, draft_id: &str) -> String {
 }
 
 /// Geist, la police de secours des diapositives (fournie avec l'app).
-fn geist(root: &Path) -> String {
+pub(super) fn geist(root: &Path) -> String {
     [400, 600, 700]
         .iter()
         .map(|w| {
@@ -107,7 +110,7 @@ pub async fn for_post(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<P
 /// Une image PNG par diapositive (01.png, 02.png…) dans un dossier de ~/Downloads ; renvoie le dossier.
 pub async fn images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
     let out = super::super::unlinked::downloads_dir()?.join(file_name(game_id, draft_id));
-    shots(ws, game_id, draft_id, &out).await?;
+    shots(ws, game_id, draft_id, &out, false).await?;
     Ok(out)
 }
 
@@ -115,55 +118,151 @@ pub async fn images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<Pat
 /// data/carousels/<projet>-<id>-story/ ; renvoie les fichiers, dans l'ordre.
 pub async fn story_images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<Vec<PathBuf>> {
     let out = ws.data().join("carousels").join(format!("{}-story", file_name(game_id, draft_id)));
-    let mut files = Vec::new();
-    for png in shots(ws, game_id, draft_id, &out).await? {
-        let jpg = png.with_extension("jpg");
-        let img = image::open(&png).with_context(|| format!("Lecture de {}", png.display()))?.to_rgb8();
-        let mut w = std::io::BufWriter::new(std::fs::File::create(&jpg)?);
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut w, 92).encode_image(&img).context("Image JPEG de la story")?;
-        std::fs::remove_file(&png)?;
-        files.push(jpg);
-    }
-    Ok(files)
+    shots(ws, game_id, draft_id, &out, true).await
 }
 
 /// L'image d'un post image, en PNG, dans data/carousels/<projet>-<id>-image/ (celle qui part avec le post).
 pub async fn post_image(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
     let out = ws.data().join("carousels").join(format!("{}-image", file_name(game_id, draft_id)));
-    shots(ws, game_id, draft_id, &out).await?.into_iter().next().ok_or_else(|| anyhow!("Ce post image n'a pas d'image"))
+    shots(ws, game_id, draft_id, &out, false).await?.into_iter().next().ok_or_else(|| anyhow!("Ce post image n'a pas d'image"))
 }
 
-/// Capture chaque diapositive en PNG dans `out` (vidé de ses anciennes images) ; renvoie les fichiers.
-async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path) -> Result<Vec<PathBuf>> {
+/// Chaque diapositive en image dans `out` (vidé de ses anciennes images) : PNG, ou JPEG pour une story ;
+/// renvoie les fichiers, dans l'ordre.
+async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path, jpeg: bool) -> Result<Vec<PathBuf>> {
     let (design, _) = super::load(ws, game_id, draft_id)?;
     usable(&design)?;
-    let browser = browser(ws)?;
-    let (w, h) = model::size(&design.ratio);
     if out.is_dir() {
         for old in std::fs::read_dir(out)?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "png" || x == "jpg")) {
             std::fs::remove_file(old)?;
         }
     }
     std::fs::create_dir_all(out)?;
-    let pages = ws.data().join("carousels").join(file_name(game_id, draft_id));
-    std::fs::create_dir_all(&pages)?;
-    let mut files = Vec::new();
-    for i in 0..design.slides.len() {
-        let html = pages.join(format!("{:02}.html", i + 1));
-        std::fs::write(&html, page(ws, game_id, draft_id, &design, Some(i))?)?;
-        let png = out.join(format!("{:02}.png", i + 1));
-        // Le temps virtuel laisse aux polices et aux images le temps d'arriver avant la capture.
-        let args = vec![
-            format!("--window-size={w},{h}"),
-            "--virtual-time-budget=3000".into(),
-            format!("--screenshot={}", png.to_string_lossy()),
-            render::file_url(&html),
-        ];
-        run(&browser, args, &format!("l'image {}", i + 1)).await?;
-        if !png.is_file() {
-            bail!("Le navigateur n'a pas pu faire l'image {}", i + 1);
+    let ext = if jpeg { "jpg" } else { "png" };
+    let files: Vec<PathBuf> = (0..design.slides.len()).map(|i| out.join(format!("{:02}.{ext}", i + 1))).collect();
+    let left = {
+        let (ws, game_id, draft_id, design, files) = (ws.clone(), game_id.to_string(), draft_id.to_string(), design.clone(), files.clone());
+        tokio::task::spawn_blocking(move || drawn(&ws, &game_id, &draft_id, &design, &files, jpeg)).await.context("Dessin des diapositives")??
+    };
+    if !left.is_empty() {
+        let browser = browser(ws)?;
+        for i in left {
+            capture(ws, &browser, game_id, draft_id, &design, i, &files[i], jpeg).await?;
         }
-        files.push(png);
     }
     Ok(files)
+}
+
+/// Les diapositives dessinées en Rust, plusieurs à la fois ; renvoie celles que le navigateur doit faire.
+fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: &[PathBuf], jpeg: bool) -> Result<Vec<usize>> {
+    let all: Vec<usize> = (0..design.slides.len()).collect();
+    if std::env::var("MARKETING_RENDER").is_ok_and(|v| v == "navigateur") {
+        return Ok(all);
+    }
+    let game = config::load_game(ws, game_id)?;
+    let draft = super::drafts::one(ws, game_id, draft_id)?;
+    let raster = match Raster::new(ws, &game, &draft.channel, draft.format == "story") {
+        Ok(r) => r,
+        Err(why) => {
+            eprintln!("Carrousel {draft_id} : dessiné par le navigateur ({why})");
+            return Ok(all);
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 4).min(all.len().max(1));
+    let left = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for t in 0..threads {
+            let (raster, left) = (&raster, &left);
+            scope.spawn(move || {
+                for i in (t..design.slides.len()).step_by(threads) {
+                    // Une diapositive qui ferait échouer le dessin repasse par le navigateur, sans arrêter les autres.
+                    let draw = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| raster.draw(design, i)));
+                    let done = match draw {
+                        Ok(Ok(Drawn::Image(p))) => {
+                            raster::encode(&p, jpeg).and_then(|bytes| Ok(std::fs::write(&files[i], bytes)?)).map_err(|e| format!("{e:#}"))
+                        }
+                        Ok(Ok(Drawn::Browser(why))) => Err(why),
+                        Ok(Err(e)) => Err(format!("{e:#}")),
+                        Err(_) => Err("le dessin a échoué".into()),
+                    };
+                    if let Err(why) = done {
+                        eprintln!("Carrousel {draft_id}, diapositive {} : dessinée par le navigateur ({why})", i + 1);
+                        left.lock().unwrap_or_else(|e| e.into_inner()).push(i);
+                    }
+                }
+            });
+        }
+    });
+    let mut left = left.into_inner().unwrap_or_else(|e| e.into_inner());
+    left.sort_unstable();
+    Ok(left)
+}
+
+/// Une diapositive capturée par le navigateur (la page HTML reste dans data/carousels/<projet>-<id>/).
+#[allow(clippy::too_many_arguments)]
+async fn capture(ws: &Workspace, browser: &Path, game_id: &str, draft_id: &str, design: &Design, i: usize, file: &Path, jpeg: bool) -> Result<()> {
+    let (w, h) = model::size(&design.ratio);
+    let pages = ws.data().join("carousels").join(file_name(game_id, draft_id));
+    std::fs::create_dir_all(&pages)?;
+    let html = pages.join(format!("{:02}.html", i + 1));
+    std::fs::write(&html, page(ws, game_id, draft_id, design, Some(i))?)?;
+    let png = file.with_extension("png");
+    // Le temps virtuel laisse aux polices et aux images le temps d'arriver avant la capture.
+    let args =
+        vec![format!("--window-size={w},{h}"), "--virtual-time-budget=3000".into(), format!("--screenshot={}", png.to_string_lossy()), render::file_url(&html)];
+    run(browser, args, &format!("l'image {}", i + 1)).await?;
+    if !png.is_file() {
+        bail!("Le navigateur n'a pas pu faire l'image {}", i + 1);
+    }
+    if jpeg {
+        let img = image::open(&png).with_context(|| format!("Lecture de {}", png.display()))?.to_rgb8();
+        let mut w = std::io::BufWriter::new(std::fs::File::create(file)?);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut w, 92).encode_image(&img).context("Image JPEG de la story")?;
+        std::fs::remove_file(&png)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// Une story et un post image passent par le dessin en Rust : des JPEG et un PNG à la bonne taille, sans
+    /// navigateur (aucune page HTML écrite pour lui).
+    #[tokio::test]
+    async fn images_are_drawn_without_a_browser() {
+        let real = Workspace::locate().unwrap();
+        let tmp = std::env::temp_dir().join(format!("tm-export-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("config/games")).unwrap();
+        fs::copy(real.config().join("studio.json"), tmp.join("config/studio.json")).unwrap();
+        let ws = Workspace::at(&tmp).unwrap();
+        let mut form = super::super::super::editor::blank_form();
+        form.name = "Essai".into();
+        form.kind = "perso".into();
+        form.formats = vec!["text".into()];
+        form.platforms = vec!["instagram".into()];
+        let project = super::super::super::editor::save(&ws, &form).unwrap();
+
+        let story = super::super::create(&ws, &project, None, "story").unwrap();
+        let design = r#"{"ratio":"9:16","slides":[
+          {"layout":"texte","background":"vive","effect":"halo","elements":[{"type":"text","role":"title","text":"Un **écran**","x":8,"y":40,"w":84}]},
+          {"layout":"texte","elements":[{"type":"shape","shape":"coeur","x":30,"y":30,"w":40,"h":20,"rot":8}]}
+        ]}"#;
+        fs::write(super::super::design_file(&ws, &project, &story), design).unwrap();
+        let files = story_images(&ws, &project, &story).await.unwrap();
+        assert_eq!(files.iter().map(|f| f.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>(), ["01.jpg", "02.jpg"]);
+        for f in &files {
+            assert_eq!(image::image_dimensions(f).unwrap(), (1080, 1920));
+        }
+
+        let post = super::super::create(&ws, &project, None, "image").unwrap();
+        let png = post_image(&ws, &project, &post).await.unwrap();
+        assert_eq!((png.extension().unwrap().to_string_lossy().as_ref(), image::image_dimensions(&png).unwrap()), ("png", (1080, 1350)));
+        for id in [&story, &post] {
+            assert!(!ws.data().join("carousels").join(file_name(&project, id)).exists(), "le navigateur n'a pas servi");
+        }
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }
