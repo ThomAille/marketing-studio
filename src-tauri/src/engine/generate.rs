@@ -158,9 +158,7 @@ async fn run_with(spend: Spend<'_>, studio: &Studio, prompt: &str, tools: &str, 
     if !allowed.is_empty() {
         cmd.args(["--allowedTools", &allowed.join(",")]);
     }
-    if let Some(model) = &studio.claude_model {
-        cmd.args(["--model", model]);
-    }
+    cmd.args(["--model", super::chat::studio_model(studio)]);
     if let Some(dir) = methods {
         cmd.arg("--add-dir").arg(dir);
     }

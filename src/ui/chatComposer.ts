@@ -7,11 +7,11 @@ import { MODES, modeOf, type Mode } from './chatView';
 
 export type Menu = { kind: 'mode' } | { kind: 'model' } | { kind: 'skill'; query: string; highlight: number } | null;
 
-export const MODELS: { id: string | null; label: string; about: string }[] = [
-  { id: null, label: 'automatique', about: 'Claude choisit lui-même' },
+/** Sans choix, l'app prend Sonnet (DEFAULT_MODEL, chat/defaults.rs) : plus de choix « automatique ». */
+export const MODELS: { id: string; label: string; about: string }[] = [
   { id: 'fable', label: 'Fable', about: 'le plus capable, pour le plus difficile' },
   { id: 'opus', label: 'Opus', about: 'très capable, pour les tâches difficiles' },
-  { id: 'sonnet', label: 'Sonnet', about: 'rapide et solide, pour presque tout' },
+  { id: 'sonnet', label: 'Sonnet', about: 'rapide et solide, pour presque tout (par défaut)' },
   { id: 'haiku', label: 'Haiku', about: 'le plus rapide, pour les petites tâches' },
 ];
 
@@ -24,7 +24,7 @@ export const EFFORTS: { id: string | null; label: string }[] = [
   { id: 'max', label: 'max' },
 ];
 
-const modelLabel = (id: string | null) => MODELS.find((m) => m.id === id)?.label ?? id ?? 'automatique';
+const modelLabel = (id: string | null) => MODELS.find((m) => m.id === id)?.label ?? id ?? 'Sonnet';
 const effortLabel = (id: string | null) => EFFORTS.find((e) => e.id === id)?.label ?? id;
 
 export function toolsBar(mode: Mode, model: string | null, effort: string | null) {

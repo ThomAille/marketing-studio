@@ -252,12 +252,12 @@ async fn run(
     }
     let readable = prompt::readable_dirs(ws, &studio, context);
     let instructions = format!("{}{}", prompt::system_prompt(ws, &studio, &readable, context, skill), mode.rules());
-    let model = store.model.clone().or_else(|| studio.claude_model.clone());
+    let model = store.model.clone().unwrap_or_else(|| super::studio_model(&studio).to_string());
     let args = claude_args(&Setup {
         mode,
         readable: &readable,
         methods: &skills::shipped_dir(ws),
-        model: model.as_deref(),
+        model: Some(&model),
         effort: store.effort.as_deref().or(studio.claude_effort.as_deref()),
         instructions: &instructions,
         resume: store.session_id.as_deref(),

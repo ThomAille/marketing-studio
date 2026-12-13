@@ -91,7 +91,7 @@ export function claudeView() {
     <section class="card block">
       <div class="block-title"><span>Modèle et réflexion</span></div>
       <div class="cs-row two">
-        <label>Modèle<select data-claude-model>${MODELS.map((m) => `<option value="${esc(m.id ?? '')}" ${m.id === d.model ? 'selected' : ''}>${esc(m.id ? `${m.label} : ${m.about}` : 'Automatique : Claude choisit')}</option>`).join('')}</select></label>
+        <label>Modèle<select data-claude-model>${MODELS.map((m) => `<option value="${esc(m.id)}" ${m.id === d.model ? 'selected' : ''}>${esc(`${m.label} : ${m.about}`)}</option>`).join('')}</select></label>
         <label>Réflexion<select data-claude-effort>${EFFORTS.map((e) => `<option value="${esc(e.id ?? '')}" ${e.id === d.effort ? 'selected' : ''}>${esc(e.id ? e.label : 'Automatique')}</option>`).join('')}</select></label>
       </div>
       <p class="hint">Plus de réflexion aide sur un problème difficile, mais c’est plus lent et prend plus de ton forfait.</p>
