@@ -7,6 +7,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::commands::{err, AppState, CmdResult};
 use crate::engine::carousel::{self, layouts, model::SlideDesign, Design, Detail};
 use crate::engine::creation::{self, Created};
+use crate::engine::{phone, twins};
 
 /// « Créer un contenu » : la vidéo, le carrousel, l'image ou le post texte, qui reprend la conversation de création.
 #[tauri::command]
@@ -94,6 +95,18 @@ pub fn post_image(state: State<'_, AppState>, game_id: String, id: String, image
     creation::convert::set_image(&state.ws, &game_id, &id, image.as_deref()).map_err(err)
 }
 
+/// Le post part aussi sur `network` : un nouveau brouillon lié (même visuel, même heure) ; renvoie son id.
+#[tauri::command]
+pub fn post_add_network(state: State<'_, AppState>, game_id: String, id: String, network: String) -> CmdResult<String> {
+    twins::add(&state.ws, &game_id, &id, &network).map_err(err)
+}
+
+/// Les images du post dans Photos maintenant (sinon, elles y vont le jour venu) ; renvoie où elles sont.
+#[tauri::command]
+pub async fn post_to_phone(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
+    phone::send_now(&state.ws, &game_id, &id).await.map_err(err)
+}
+
 /// Une image PNG par diapositive dans ~/Downloads ; renvoie le dossier.
 #[tauri::command]
 pub async fn carousel_images(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
@@ -130,6 +143,13 @@ fn project(state: &AppState, game_id: &str) -> CmdResult<()> {
         return Err("Projet inconnu".into());
     }
     crate::engine::config::load_game(&state.ws, game_id).map(|_| ()).map_err(err)
+}
+
+/// Un brouillon d'une diapositive pour composer une mise en page à la main, depuis la mise en page `from` ; renvoie son id.
+#[tauri::command]
+pub fn layouts_compose(state: State<'_, AppState>, game_id: String, from: String) -> CmdResult<String> {
+    project(&state, &game_id)?;
+    carousel::layout_draft(&state.ws, &game_id, &from).map_err(err)
 }
 
 /// Enregistre une diapositive libre comme mise en page du projet ; renvoie son id.

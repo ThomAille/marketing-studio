@@ -172,10 +172,21 @@ C'est une maquette de 1 à {} écrans verticaux, montrés l'un après l'autre.",
     } else {
         "`ratio` : 4:5 (Instagram, LinkedIn), 1:1, 3:4 ou 9:16 (TikTok) ; garde celui qui est écrit, sauf demande.".to_string()
     };
+    let twins: Vec<String> = super::super::twins::others(ws, project, id)
+        .iter()
+        .map(|t| format!("{} (brouillon `{}`)", super::super::publish::label(&t.channel), t.id))
+        .collect();
     let caption = if kind == "story" {
         "- Pas de légende : une story n'en a pas, le corps du brouillon reste vide.".to_string()
-    } else {
+    } else if twins.is_empty() {
         format!("- La légende ({network}) : {}.", caption_rule(&channel))
+    } else {
+        format!(
+            "- La légende ({network}) : {}. Ce post part aussi sur {} : la maquette est la même partout (l'app la recopie), mais chaque réseau a sa \
+légende dans son propre brouillon ; ici, n'écris que celle de {network}.",
+            caption_rule(&channel),
+            twins.join(", ")
+        )
     };
     let shapes = SHAPES.iter().map(|s| s.id).collect::<Vec<_>>().join(", ");
     let frames = FRAMES.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ");

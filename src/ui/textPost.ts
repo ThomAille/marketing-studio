@@ -15,6 +15,7 @@ import { netName } from './posts';
 import { app, currentProject, toast } from './state';
 import { shortDay } from './format';
 import { textPublishTab } from './publishTab';
+import { addTwin, alsoValidated, sendToPhone } from './twins';
 import { checks, checksHint, pickItems, preview, textBar, textEmptyChat, textTab, textTabs, textWork } from './textPostView';
 
 /**
@@ -196,6 +197,11 @@ async function onClick(t: HTMLElement) {
     return renderTextPost();
   }
   if (t.closest('[data-tp-slot-free]')) return void setting(d, 'slot', '');
+  const twin = t.closest<HTMLElement>('[data-twin-add]')?.dataset.twinAdd;
+  const phone = t.closest<HTMLButtonElement>('[data-phone-send]');
+  if ((twin || phone || t.closest('[data-open-post]')) && T.buffer !== null) await persist(d);
+  if (twin) return void addTwin(d, twin, () => hooks.refresh());
+  if (phone) return void sendToPhone(d, phone, () => hooks.refresh());
   if (t.closest('[data-tp-pick]')) {
     T.picking = T.tab !== 'text' || !T.picking;
     T.tab = 'text';
@@ -242,7 +248,7 @@ async function validateAt(d: Draft, at: string) {
     if (T.buffer !== null) await persist(d);
     await api.draftStatus(d.gameId, d.id, 'ready', at, null);
     const [day, time] = at.split('T');
-    toast(d.auto ? `Validé : part tout seul sur ${netName(d.channel)} le ${shortDay(day)} à ${time}` : `Validé : à publier le ${shortDay(day)} à ${time}`);
+    toast((d.auto ? `Validé : part tout seul sur ${netName(d.channel)} le ${shortDay(day)} à ${time}` : `Validé : à publier le ${shortDay(day)} à ${time}`) + alsoValidated(d));
     await hooks.refresh();
   } catch (e) {
     fail(e);

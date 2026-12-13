@@ -149,6 +149,26 @@ pub fn today(ws: &Workspace, tz: Tz) -> Vec<Todo> {
     list.into_iter().map(|(_, t)| t).collect()
 }
 
+/// Posts de l'Atelier à publier aujourd'hui de ses mains (validés, qui ne partent pas seuls), avec le
+/// texte à coller : la légende, le texte d'un post texte, les stickers d'une story.
+fn hand_posts(ws: &Workspace, tz: Tz) -> Vec<(Todo, String)> {
+    let day = local_date(tz, Utc::now()).format("%Y-%m-%d").to_string();
+    let Ok(list) = super::drafts::list(ws) else {
+        return Vec::new();
+    };
+    list.into_iter()
+        .filter(|d| d.post && d.status == "ready" && (!d.auto || d.error.is_some()) && d.local_date.as_deref() == Some(day.as_str()))
+        .map(|d| {
+            let text = match d.format.as_str() {
+                "text" => d.body.clone(),
+                "story" => d.stickers.join("\n"),
+                _ => d.caption.clone(),
+            };
+            (Todo { key: format!("{}/{}", d.game_id, d.id), network: d.channel.clone(), ready: d.phone.is_some() || !super::phone::has_visual(&d) }, text)
+        })
+        .collect()
+}
+
 /// Texte de la notification du jour.
 pub fn session_text(todo: &[Todo], copied: bool) -> (String, String, String) {
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
@@ -185,13 +205,17 @@ pub fn session(ws: &Workspace, studio: &Studio, tz: Tz, games: &[(Game, Vec<Post
         return Ok(());
     }
     state::update(ws, |s| s.draft_session = Some(day))?;
-    let todo = today(ws, tz);
+    let posts = hand_posts(ws, tz);
+    let mut todo = today(ws, tz);
+    todo.extend(posts.iter().map(|(t, _)| t.clone()));
     if todo.is_empty() {
         return Ok(());
     }
     // Une seule légende à copier : on la met dans le presse-papiers (YouTube a déjà la sienne).
     let mut copied = false;
-    if let [only] = todo.as_slice() {
+    if let ([_], [(_, text)]) = (todo.as_slice(), posts.as_slice()) {
+        copied = !text.trim().is_empty() && notify::copy(text).is_ok();
+    } else if let [only] = todo.as_slice() {
         let found = only.key.split_once('/').and_then(|(unit, post_id)| {
             let (game, posts) = games.iter().find(|(g, _)| g.unit() == unit)?;
             Some((game, posts.iter().find(|p| p.id == post_id)?))

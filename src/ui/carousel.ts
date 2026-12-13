@@ -18,6 +18,7 @@ import { netName } from './posts';
 import { refsOf } from './slideRefs';
 import { app, currentProject, toast } from './state';
 import { MAX_SCREENS, isStory } from './storyView';
+import { alsoValidated } from './twins';
 
 /**
  * L'Atelier d'un carrousel : Claude le monte dans la conversation, l'aperçu montre les diapositives
@@ -322,7 +323,7 @@ export async function status(to: 'ready' | 'draft' | 'done', slot?: string) {
     await api.draftStatus(d.gameId, d.id, to, to === 'ready' ? (slot ?? d.slot) : null, null);
     const [day, time] = slot ? slot.split('T') : [d.localDate, d.localTime];
     const at = day ? ` ${shortDay(day)} à ${time ?? ''}` : '';
-    if (to === 'ready') toast(d.auto ? `Validé : part tout seul sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`);
+    if (to === 'ready') toast((d.auto ? `Validé : part tout seul sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`) + alsoValidated(d));
     if (to === 'done') toast(`« ${d.title} » est publié sur ${netName(d.channel)}`);
     await hooks.refresh();
     await load();

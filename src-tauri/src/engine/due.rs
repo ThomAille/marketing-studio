@@ -146,6 +146,10 @@ pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log:
     }
     publish::send_tiktok_drafts(pubs, ctx.tz, daily, log).await?;
     let prepared = super::manual::prepare_instagram(pubs.ws, ctx.tz, daily, log).await?;
+    // Carrousels, posts image, stories et posts texte avec image publiés à la main : leurs images dans Photos.
+    if let Err(e) = super::phone::prepare(pubs.ws, ctx.tz, daily, log).await {
+        log.error(format!("Images sur le téléphone : {e:#}"));
+    }
     // Après l'heure : YouTube programmé devenu public ? brouillons publiés depuis l'app ? Vérifié à
     // chaque passage, pour que le Planning le montre vite et pour les commentaires et statistiques.
     if (changed || prepared || super::manual::following(pubs.ws)) && !daily {

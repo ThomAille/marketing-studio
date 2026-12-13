@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import type { MusicPick } from './api';
+import type { MusicPick, Twin } from './api';
 
 /** Les carrousels : leur maquette (diapositives, mises en page, retouches) et les commandes du moteur. */
 
@@ -139,6 +139,9 @@ export type CarouselDetail = {
   /** [id, nom] des effets d'un fond de couleur. */
   effects: [string, string][];
   networks: string[];
+  twins: Twin[];
+  phone: string | null;
+  phoneError: string | null;
   versions: Version[];
   context: string;
   error: string | null;
@@ -191,6 +194,8 @@ export const carouselApi = {
 
 /** Les mises en page du projet (Identité › Mises en page, et l'éditeur). */
 export const layoutsApi = {
+  /** Un brouillon d'une diapositive, depuis la mise en page `from`, pour en composer une à la main ; renvoie son id. */
+  compose: (gameId: string, from: string) => invoke<string>('layouts_compose', { gameId, from }),
   saveSlide: (gameId: string, name: string, slide: SlideDesign) => invoke<string>('layouts_save_slide', { gameId, name, slide }),
   rename: (gameId: string, id: string, name: string) => invoke<void>('layouts_rename', { gameId, id, name }),
   remove: (gameId: string, id: string) => invoke<void>('layouts_remove', { gameId, id }),

@@ -65,6 +65,10 @@ pub struct Detail {
     pub effects: &'static [(&'static str, &'static str)],
     pub colors: Vec<[String; 2]>,
     pub networks: Vec<String>,
+    /// Le même post sur d'autres réseaux (twins.rs) ; où ses images sont allées sur le téléphone (phone.rs).
+    pub twins: Vec<crate::engine::twins::Twin>,
+    pub phone: Option<String>,
+    pub phone_error: Option<String>,
     pub versions: Vec<history::Info>,
     pub context: String,
     /// La maquette écrite ne se lit pas : l'aperçu montre la dernière version gardée.
@@ -171,6 +175,9 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
             .map(|(n, c)| [n.to_string(), c.to_string()])
             .collect(),
         networks: nets,
+        twins: draft.twins,
+        phone: draft.phone,
+        phone_error: draft.phone_error,
         versions: history::list(ws, project, id),
         context: context(project, id),
         error,

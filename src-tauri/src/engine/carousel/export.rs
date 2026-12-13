@@ -121,6 +121,13 @@ pub async fn story_images(ws: &Workspace, game_id: &str, draft_id: &str) -> Resu
     shots(ws, game_id, draft_id, &out, true).await
 }
 
+/// Chaque diapositive en JPEG, pour le téléphone (phone.rs), dans data/carousels/<projet>-<id>-telephone/ ;
+/// renvoie les fichiers, dans l'ordre.
+pub async fn phone_images(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<Vec<PathBuf>> {
+    let out = ws.data().join("carousels").join(format!("{}-telephone", file_name(game_id, draft_id)));
+    shots(ws, game_id, draft_id, &out, true).await
+}
+
 /// L'image d'un post image, en PNG, dans data/carousels/<projet>-<id>-image/ (celle qui part avec le post).
 pub async fn post_image(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {
     let out = ws.data().join("carousels").join(format!("{}-image", file_name(game_id, draft_id)));

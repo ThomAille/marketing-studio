@@ -346,7 +346,7 @@ initEdMenus();
 initFormatSwitch(() => refresh(), draftList);
 void initMedia(() => refresh());
 initLibrary(() => refresh());
-initIdentity();
+initIdentity(() => refresh());
 initVoice();
 initMusic();
 initModels();

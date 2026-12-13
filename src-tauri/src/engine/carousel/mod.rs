@@ -24,7 +24,7 @@ pub mod shapes;
 pub mod story;
 
 pub use detail::{detail, make_free, previews, swatches, Detail, Swatch};
-pub use export::{export, for_post, images, post_image, story_images};
+pub use export::{export, for_post, images, phone_images, post_image, story_images};
 pub use model::{Design, Layout, Problem};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -109,19 +109,32 @@ fn write(ws: &Workspace, project: &str, id: &str, design: &Design, caption: Opti
     if draft.format == "story" {
         d.ratio = story::RATIO.into();
     }
-    let path = design_file(ws, project, id);
-    let text = serde_json::to_string_pretty(&d)? + "\n";
-    if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, &text)?;
-        fs::rename(&tmp, &path)?;
-    }
+    // Les jumeaux reçoivent la maquette même quand ce fichier-ci était déjà à jour (Claude l'a écrit lui-même).
+    put(ws, project, id, &d)?;
+    super::twins::spread_design(ws, project, id, &draft.format, &d)?;
     let caption = caption.map(|c| c.trim().to_string()).unwrap_or_else(|| draft.caption.clone());
     let kind = if matches!(draft.format.as_str(), "image" | "story") { draft.format.as_str() } else { "carousel" };
     if caption != draft.body.trim() || draft.format != kind {
         drafts::update(ws, project, id, &[("format", Some(kind.into()))], Some(&caption))?;
     }
     Ok((d, caption))
+}
+
+/// Écrit la maquette (déjà normalisée) si elle change ; renvoie vrai si elle a changé. Les images envoyées
+/// sur le téléphone (phone.rs) ne sont alors plus les bonnes : elles repartiront.
+pub fn put(ws: &Workspace, project: &str, id: &str, design: &Design) -> Result<bool> {
+    let path = design_file(ws, project, id);
+    let text = serde_json::to_string_pretty(design)? + "\n";
+    if fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+        return Ok(false);
+    }
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, &text)?;
+    fs::rename(&tmp, &path)?;
+    if drafts::field(ws, project, id, "phone").is_some() || drafts::field(ws, project, id, "phone_error").is_some() {
+        drafts::update_header(ws, project, id, &[("phone", None), ("phone_error", None)])?;
+    }
+    Ok(true)
 }
 
 /// Retouche faite dans l'Atelier.
@@ -202,6 +215,18 @@ pub fn networks(ws: &Workspace, project: &str) -> Vec<String> {
 /// Nouveau carrousel vide (ou post image, `kind` = "image", ou story Instagram, `kind` = "story"), que
 /// Claude montera ; renvoie l'id du brouillon.
 pub fn create(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str) -> Result<String> {
+    make(ws, project, channel, kind, None)
+}
+
+/// Un carrousel d'une diapositive pour composer une mise en page à la main (page Identité) : la mise en page
+/// `from`, du projet ou de départ, en éléments avec ses textes d'exemple. Une fois la diapositive enregistrée
+/// comme mise en page, le brouillon se supprime ou devient un post.
+pub fn layout_draft(ws: &Workspace, project: &str, from: &str) -> Result<String> {
+    let t = layouts::all(ws, project).into_iter().find(|t| t.id == from).ok_or_else(|| anyhow!("Mise en page introuvable : {from}"))?;
+    make(ws, project, None, "carousel", Some(&t))
+}
+
+fn make(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str, layout: Option<&layouts::Template>) -> Result<String> {
     if !KINDS.contains(&kind) {
         bail!("Sorte de maquette inconnue : {kind}");
     }
@@ -217,6 +242,7 @@ pub fn create(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str) 
     let (base, title) = match kind {
         "image" => ("image", "Nouvelle image"),
         "story" => ("story", "Nouvelle story"),
+        _ if layout.is_some() => ("mise-en-page", "Mise en page à composer"),
         _ => ("carrousel", "Nouveau carrousel"),
     };
     let id = drafts::free_id(ws, project, base);
@@ -224,7 +250,14 @@ pub fn create(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str) 
     drafts::create(ws, project, &id, &header, "")?;
     let ratio = if channel == "tiktok" || kind == "story" { "9:16" } else { "4:5" };
     // Un post image part avec sa diapositive, en photo seule : il reste à choisir l'image (ou à changer de mise en page).
-    let slides = if image { vec![photo_slide(None)] } else { Vec::new() };
+    let slides = match layout {
+        Some(t) => {
+            let handle = render::look(ws, &config::load_game(ws, project)?, &channel).handle;
+            vec![layouts::apply(&model::SlideDesign { layout: t.id.clone(), ..Default::default() }, t, &handle).0]
+        }
+        None if image => vec![photo_slide(None)],
+        None => Vec::new(),
+    };
     let design = Design { ratio: ratio.into(), slides };
     let text = serde_json::to_string_pretty(&design)? + "\n";
     fs::write(design_file(ws, project, &id), text)?;
@@ -256,6 +289,9 @@ pub fn settings(ws: &Workspace, project: &str, id: &str, title: Option<&str>, ch
         if c != "instagram" && drafts::one(ws, project, id)?.format == "story" {
             bail!("Une story se publie sur Instagram");
         }
+        if super::twins::others(ws, project, id).iter().any(|t| t.channel == c) {
+            bail!("Ce post part déjà sur {} : ouvre son brouillon", super::publish::label(c));
+        }
         fields.push(("channel", Some(c.to_string())));
     }
     if let Some(s) = slot {
@@ -263,7 +299,10 @@ pub fn settings(ws: &Workspace, project: &str, id: &str, title: Option<&str>, ch
         let t = if s.trim().is_empty() { None } else { Some(super::textposts::parse_slot(tz, s).ok_or_else(|| anyhow!("Heure invalide : {s}"))?) };
         fields.push(("slot", t.map(|t| t.with_timezone(&tz).format("%Y-%m-%dT%H:%M").to_string())));
     }
-    drafts::update(ws, project, id, &fields, None)
+    drafts::update(ws, project, id, &fields, None)?;
+    // Le titre et l'heure valent pour tous les réseaux du post.
+    fields.retain(|(k, _)| *k != "channel");
+    super::twins::spread(ws, project, id, &fields)
 }
 
 /// Après une réponse de Claude dans la conversation du carrousel : la maquette écrite est remise
@@ -376,6 +415,16 @@ mod tests {
         let listed = drafts::list(&ws).unwrap().into_iter().find(|x| x.id == id).unwrap();
         assert_eq!((listed.title.as_str(), listed.channel.as_str(), listed.local_time.as_deref()), ("Carrousel · bilan", "instagram", Some("12:00")));
         assert!(settings(&ws, &project, &id, None, Some("youtube"), None).is_err());
+
+        // Composer une mise en page à la main : une diapositive libre, avec les textes d'exemple de celle de départ.
+        let id = layout_draft(&ws, &project, "citation").unwrap();
+        assert!(id.starts_with("mise-en-page-"));
+        let d = read_design(&ws, &project, &id).unwrap();
+        assert_eq!((d.slides.len(), d.slides[0].layout.as_str()), (1, "citation"));
+        assert!(d.slides[0].elements.as_ref().is_some_and(|l| !l.is_empty()));
+        let listed = drafts::list(&ws).unwrap().into_iter().find(|x| x.id == id).unwrap();
+        assert_eq!(listed.title, "Mise en page à composer");
+        assert!(layout_draft(&ws, &project, "inconnue").is_err());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -9,17 +9,20 @@
 //! ---
 //! Texte en Markdown.
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use std::collections::{BTreeMap, HashMap};
 
 use super::config::{self, Game};
 use super::textposts::{self, Raw};
 use super::workspace::Workspace;
+
+#[path = "drafts_send.rs"]
+mod send;
+pub use send::{publish_article, reddit_submit_url, send_discord};
 
 pub const CHANNELS: &[&str] = &["reddit", "discord", "article", "comment"];
 
@@ -84,6 +87,11 @@ pub struct Draft {
     /// Story : les morceaux des écrans suivants (écran 2, 3… → morceau), chacun part avec le sien.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub music_screens: BTreeMap<u32, super::music::Pick>,
+    /// Le même post sur d'autres réseaux (en-tête `twins`, voir twins.rs).
+    pub twins: Vec<super::twins::Twin>,
+    /// Publié à la main : où ses images sont allées le jour venu (en-tête `phone`, voir phone.rs), ou ce qui a manqué.
+    pub phone: Option<String>,
+    pub phone_error: Option<String>,
 }
 
 fn drafts_dir(ws: &Workspace, game_id: &str) -> PathBuf {
@@ -111,21 +119,7 @@ fn get<'a>(header: &'a [(String, String)], key: &str) -> Option<&'a str> {
     header.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
 }
 
-fn encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-pub fn reddit_submit_url(subreddit: &str, title: &str, body: &str) -> String {
-    let sub = subreddit.trim().trim_start_matches("r/");
-    format!("https://www.reddit.com/r/{}/submit?selftext=true&title={}&text={}", encode(sub), encode(title), encode(body))
-}
-
-fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
+pub(super) fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
     let text = fs::read_to_string(path).ok()?;
     let (header, body) = parse(&text);
     let meta = fs::metadata(path).ok();
@@ -195,6 +189,9 @@ fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Raw)> {
         note: get(&header, "note").map(String::from),
         music: None,
         music_screens: BTreeMap::new(),
+        twins: super::twins::parse(get(&header, "twins")),
+        phone: get(&header, "phone").map(String::from),
+        phone_error: get(&header, "phone_error").map(String::from),
     };
     Some((draft, raw))
 }
@@ -221,6 +218,7 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
         }
     }
     textposts::place(ws, &mut out, &raws, chrono::Utc::now())?;
+    super::twins::resolve(&mut out);
     let mut picks = super::music::load(ws).picks;
     for d in out.iter_mut() {
         let key = super::music::draft_key(&d.game_id, &d.id);
@@ -334,6 +332,12 @@ pub fn mark(ws: &Workspace, game_id: &str, draft_id: &str, status: &str, url: Op
     update_header(ws, game_id, draft_id, &fields)
 }
 
+/// Un champ de l'en-tête, tel qu'il est écrit (l'heure fixée, `slot`, que la liste remplace par l'heure calculée).
+pub fn field(ws: &Workspace, game_id: &str, draft_id: &str, key: &str) -> Option<String> {
+    let (header, _) = parse(&fs::read_to_string(path_of(ws, game_id, draft_id).ok()?).ok()?);
+    get(&header, key).map(String::from)
+}
+
 /// Change des champs de l'en-tête (`None` les retire), le reste du fichier est gardé.
 pub fn update_header(ws: &Workspace, game_id: &str, draft_id: &str, fields: &[(&str, Option<String>)]) -> Result<()> {
     update(ws, game_id, draft_id, fields, None)
@@ -406,61 +410,10 @@ pub fn comment_ref(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<(Str
 
 pub fn remove(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<()> {
     let path = path_of(ws, game_id, draft_id)?;
+    super::twins::unlink(ws, game_id, draft_id)?;
     fs::rename(&path, trash_file(ws, &format!("{game_id}-{draft_id}.md"))?)?;
     super::carousel::remove(ws, game_id, draft_id);
     Ok(())
-}
-
-fn http() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder().timeout(Duration::from_secs(60)).user_agent("tool-marketing/0.1").build()?)
-}
-
-/// Annonce Discord via le webhook du projet (2000 caractères max).
-pub async fn send_discord(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<()> {
-    let (game, draft) = find(ws, game_id, draft_id)?;
-    let webhook =
-        config::secret(ws, &config::discord_secret(game_id)).ok_or_else(|| anyhow!("Ajoute le webhook Discord de {} dans le projet (réseaux)", game.name))?;
-    let content = format!("**{}**\n\n{}", draft.title, draft.body);
-    if content.chars().count() > 2000 {
-        bail!("Message trop long pour Discord ({} caractères, 2000 max)", content.chars().count());
-    }
-    let resp = http()?.post(&webhook).json(&serde_json::json!({ "content": content, "username": game.name })).send().await.context("Envoi à Discord")?;
-    if !resp.status().is_success() {
-        bail!("Discord a refusé le message (HTTP {})", resp.status().as_u16());
-    }
-    mark(ws, game_id, draft_id, "done", None)
-}
-
-/// Article sur un site WordPress du projet (mot de passe d'application dans .env).
-pub async fn publish_article(ws: &Workspace, game_id: &str, draft_id: &str, site_id: &str, publish: bool) -> Result<String> {
-    let (game, draft) = find(ws, game_id, draft_id)?;
-    let site = game.sites.iter().find(|s| s.id == site_id).ok_or_else(|| anyhow!("Site « {site_id} » introuvable dans {}", game.name))?;
-    let user = site.user.clone().ok_or_else(|| anyhow!("Renseigne l'identifiant WordPress du site « {} »", site.label))?;
-    let password = config::secret(ws, &config::site_secret(game_id, site_id))
-        .ok_or_else(|| anyhow!("Renseigne le mot de passe d'application WordPress du site « {} »", site.label))?;
-    let mut html = String::new();
-    pulldown_cmark::html::push_html(&mut html, pulldown_cmark::Parser::new(&draft.body));
-    let endpoint = format!("{}/wp-json/wp/v2/posts", site.url.trim_end_matches('/'));
-    let resp = http()?
-        .post(&endpoint)
-        .basic_auth(user, Some(password))
-        .json(&serde_json::json!({
-            "title": draft.title,
-            "content": html,
-            "status": if publish { "publish" } else { "draft" },
-        }))
-        .send()
-        .await
-        .with_context(|| format!("Connexion à {endpoint}"))?;
-    let status = resp.status();
-    let v: serde_json::Value = resp.json().await.unwrap_or_default();
-    if !status.is_success() {
-        let msg = v["message"].as_str().unwrap_or("erreur inconnue");
-        bail!("WordPress a refusé l'article (HTTP {}) : {msg}", status.as_u16());
-    }
-    let link = v["link"].as_str().unwrap_or(&site.url).to_string();
-    mark(ws, game_id, draft_id, if publish { "done" } else { "draft" }, Some(&link))?;
-    Ok(link)
 }
 
 #[cfg(test)]

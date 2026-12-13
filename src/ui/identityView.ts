@@ -39,6 +39,9 @@ export type Charter = {
   textScale: number;
   backgrounds: Backdrop[];
   background: string | null;
+  /** Les textes de l'écran de fin des vidéos, dans la langue principale ; titre vide : le nom du projet. */
+  endTitle: string;
+  endLines: string[];
 };
 export type FontChoice = { source: string; label: string; origin: 'projet' | 'ajoutée' | 'app'; path: string };
 export type Identity = {
@@ -97,7 +100,7 @@ export const skeleton = (p: Project) => `
   <div class="page identity-page" style="--project:${esc(p.color)}">
     <header class="page-head">
       <div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1>
-        <p class="lead">La charte de tout ce que publie le projet : Claude et l’app la suivent pour chaque visuel et chaque texte. L’aperçu montre tes derniers posts avec elle, à chaque changement.</p></div>
+        <p class="lead">La charte de tout ce que publie le projet : l’éditeur et Claude la suivent pour chaque visuel et chaque texte. Tout se règle ici à la main ; l’aperçu montre tes derniers posts avec elle, à chaque changement.</p></div>
       <div class="page-actions"><button data-ask="identity|${esc(p.id)}">${icon('sparkles', 15)} Proposer une charte avec Claude</button></div>
     </header>
     ${identityTabs(p, 'identity')}
@@ -147,7 +150,7 @@ function colorsCard(p: Project, look: Look, defaultShade: string, picker: Picker
   const undone = undo ? `<p class="id-undo small-text">${icon('palette', 13)} Couleurs tirées de « ${esc(undo)} » <button class="ghost small" data-palette-undo>Annuler</button></p>` : '';
   return sec('palette', 'Couleurs', `${extract}${undone}
     <div class="palette">${ROLES.map((r) => `<span style="background:${esc(colorOf(look, r.key, defaultShade))}" title="${esc(r.label)}"></span>`).join('')}</div>${rows}`,
-  `<button class="ghost small" data-pick="palette">${icon('sparkles', 13)} ${picker === 'palette' ? 'Fermer' : 'Tirer les couleurs d’une image'}</button>`);
+  `<button class="ghost small" data-pick="palette">${icon('image', 13)} ${picker === 'palette' ? 'Fermer' : 'Tirer les couleurs d’une image'}</button>`);
 }
 
 function fontsBlock(role: FontRole, title: string, sample: string, fonts: FontChoice[], current: string, family: (f: FontChoice) => string, all: boolean) {
@@ -206,12 +209,18 @@ function cardsTiles(look: Look, defaultShade: string) {
   return `<div class="card-tiles">${tile('light', 'Claires, coins arrondis')}${tile('dark', 'Sombres, coins nets')}</div>`;
 }
 
-function videoCard(p: Project, d: Identity, look: Look, picker: Picker | null) {
-  const lines = [d.endTitle, ...d.endLines].filter(Boolean).map((x) => `« ${esc(x)} »`).join(' · ');
+function videoCard(p: Project, d: Identity, look: Look, c: Charter, picker: Picker | null) {
+  const others = p.languages.length > 1
+    ? '<p class="muted small-text">Dans la langue principale ; chaque autre langue a les siens dans <button class="link-btn" data-page="settings">Réglages du projet</button>.</p>'
+    : '';
   return sec('clapper', 'Vidéo', `
     <div class="id-field"><span class="font-role">Cartes de texte</span>${cardsTiles(look, d.defaultShade)}</div>
     ${endSlot(p, 'backdrop', look.backdrop, picker === 'backdrop', 'Fond de l’écran de fin', look.backdrop ? 'Plein écran, sous un voile du fond sombre' : 'Sans fond : un dégradé de la couleur vive')}
-    <p class="muted small-text">Textes de l’écran de fin : ${lines || 'aucun'}. Ils changent avec chaque langue : <button class="link-btn" data-page="settings">Réglages du projet</button>.</p>
+    <label class="id-field"><span class="font-role">Titre de l’écran de fin <span class="muted">· vide : le nom du projet</span></span>
+      <input data-charter="endTitle" value="${esc(c.endTitle)}" placeholder="${esc(p.name)}" /></label>
+    <label class="id-field"><span class="font-role">Lignes sous le titre <span class="muted">· une par ligne, la première en grand</span></span>
+      <textarea rows="2" data-charter="endLines" placeholder="Le lien est dans la bio">${esc(c.endLines.join('\n'))}</textarea></label>
+    ${others}
     <div class="row"><button class="ghost small" data-page="voice">${icon('mic', 13)} Voix off</button><button class="ghost small" data-page="music">${icon('music', 13)} Musique</button></div>`,
   '<span class="muted small-text">Seulement dans les vidéos</span>');
 }
@@ -223,11 +232,11 @@ export function leftColumn(p: Project, d: Identity, look: Look, c: Charter, o: F
   // Sans fond choisi, les vidéos prennent le violet nuit d'origine et les diapositives l'encre.
   return `${colorsCard(p, look, makesVideos(p.formats) ? d.defaultShade : look.ink, o.picker, o.undo, makesVideos(p.formats) ? 'celui d’origine' : 'l’encre')}
     ${sec('type', 'Polices', `
-      ${fontsBlock('titleFont', 'Titres <span class="muted">· couvertures, titres des diapositives, écran de fin</span>', d.endTitle || p.name, d.fonts, look.titleFont, o.family, o.allFonts.has('titleFont'))}
+      ${fontsBlock('titleFont', 'Titres <span class="muted">· couvertures, titres des diapositives, écran de fin</span>', c.endTitle || p.name, d.fonts, look.titleFont, o.family, o.allFonts.has('titleFont'))}
       ${fontsBlock('font', 'Textes <span class="muted">· textes, cartes, accroches, légendes</span>', 'Ton accroche, avec un mot en couleur', d.fonts, look.font, o.family, o.allFonts.has('font'))}
       ${slides.sizes}`)}
     ${slides.backdrops}
     ${logoCard(p, look, c, d.defaultHandle, o.picker)}`;
 }
 
-export const videoColumn = (p: Project, d: Identity, look: Look, picker: Picker | null) => (makesVideos(p.formats) ? videoCard(p, d, look, picker) : '');
+export const videoColumn = (p: Project, d: Identity, look: Look, c: Charter, picker: Picker | null) => (makesVideos(p.formats) ? videoCard(p, d, look, c, picker) : '');

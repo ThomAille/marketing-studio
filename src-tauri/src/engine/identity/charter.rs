@@ -1,7 +1,8 @@
 //! La charte de la page Identité au-delà des couleurs : taille des textes et fonds des visuels, signature,
 //! places du logo, style des visuels, ton et hashtags. Enregistrée dans game.json (`brand.titleScale`,
 //! `brand.textScale`, `brand.backgrounds`, `brand.background`, `brand.handle`, `brand.logoOn`, `brand.style`,
-//! `tone`, `toneRules`, `hashtags.core`) sans refaire l'aperçu vidéo.
+//! `tone`, `toneRules`, `hashtags.core`, et les textes de l'écran de fin `endCard.title`, `endCard.lines`)
+//! sans refaire l'aperçu vidéo.
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,11 @@ pub struct Charter {
     pub backgrounds: Vec<Backdrop>,
     #[serde(default)]
     pub background: Option<String>,
+    /// Les textes de l'écran de fin des vidéos dans la langue principale ; titre vide : le nom du projet.
+    #[serde(default)]
+    pub end_title: String,
+    #[serde(default)]
+    pub end_lines: Vec<String>,
 }
 
 fn one() -> f32 {
@@ -56,6 +62,8 @@ pub fn of(game: &Game) -> Charter {
         text_scale: render::scale(game.brand.text_scale),
         backgrounds: game.brand.backgrounds.clone(),
         background: game.brand.background.clone(),
+        end_title: game.end_card.title.clone(),
+        end_lines: game.end_card.lines.clone(),
     }
 }
 
@@ -151,6 +159,11 @@ fn checked(game: &Game, c: &Charter) -> Result<Charter> {
         text_scale: render::scale(Some(c.text_scale)),
         backgrounds,
         background,
+        end_title: match c.end_title.trim() {
+            "" => game.name.clone(),
+            t => t.to_string(),
+        },
+        end_lines: c.end_lines.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).map(String::from).collect(),
     })
 }
 
@@ -197,6 +210,8 @@ pub fn save(ws: &Workspace, project: &str, charter: &Charter) -> Result<Charter>
         None => brand.remove("background"),
         Some(id) => brand.insert("background".into(), json!(id)),
     };
+    g["endCard"]["title"] = json!(c.end_title);
+    g["endCard"]["lines"] = json!(c.end_lines);
 
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_string_pretty(&g)? + "\n")?;

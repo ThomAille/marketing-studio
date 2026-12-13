@@ -171,9 +171,15 @@ pub fn place(ws: &Workspace, drafts: &mut [Draft], raw: &HashMap<(String, String
         }
         floating.sort();
         let mut free = slot_instants(tz, &game.slots, now + Duration::minutes(LEAD_MINUTES), now + Duration::days(HORIZON_DAYS))?.into_iter().filter(|t| !taken.contains(t));
+        // Les réseaux d'un même post (twins.rs) partent ensemble : un seul créneau pour tous.
+        let mut given: HashMap<String, DateTime<Utc>> = HashMap::new();
         for (_, _, i) in floating {
-            match free.next() {
-                Some(t) => show(&mut drafts[i], tz, t, true),
+            let twin = drafts[i].twins.iter().find_map(|t| given.get(&t.id).copied());
+            match twin.or_else(|| free.next()) {
+                Some(t) => {
+                    given.insert(drafts[i].id.clone(), t);
+                    show(&mut drafts[i], tz, t, true)
+                }
                 None => break,
             }
         }
@@ -189,8 +195,11 @@ pub fn set_status(ws: &Workspace, game_id: &str, id: &str, status: &str, slot: O
     }
     let studio = config::load_studio(ws)?;
     let tz = super::time::parse_tz(&studio.timezone)?;
-    // Un nouvel état repart de zéro pour l'envoi automatique.
-    let mut fields: Vec<(&str, Option<String>)> = vec![("status", Some(status.to_string())), ("sending", None), ("error", None), ("note", None)];
+    let before = super::drafts::one(ws, game_id, id)?.status;
+    // Un nouvel état repart de zéro pour l'envoi automatique ; un envoi manqué sur le téléphone se retente
+    // (les images déjà envoyées restent bonnes : seule une retouche les refait, phone.rs).
+    let mut fields: Vec<(&str, Option<String>)> =
+        vec![("status", Some(status.to_string())), ("sending", None), ("error", None), ("note", None), ("phone_error", None)];
     match status {
         "ready" => {
             let t = slot.and_then(|s| parse_slot(tz, s)).ok_or_else(|| anyhow!("Ce post n'a pas d'heure : ajoute un créneau au projet ou choisis une heure"))?;
@@ -207,7 +216,12 @@ pub fn set_status(ws: &Workspace, game_id: &str, id: &str, status: &str, slot: O
         }
         _ => fields.push(("published", None)),
     }
-    super::drafts::update_header(ws, game_id, id, &fields)
+    super::drafts::update_header(ws, game_id, id, &fields)?;
+    // Valider ou remettre à relire vaut pour tous les réseaux du post ; publié, il ne l'est que sur le sien.
+    if status != "done" && before != "done" {
+        super::twins::spread(ws, game_id, id, &fields)?;
+    }
+    Ok(())
 }
 
 /// Enregistre le texte retouché (et l'heure, si elle change).
@@ -222,7 +236,9 @@ pub fn save(ws: &Workspace, game_id: &str, id: &str, title: &str, body: &str, sl
         let t = if s.trim().is_empty() { None } else { Some(parse_slot(tz, s).ok_or_else(|| anyhow!("Heure invalide : {s}"))?) };
         fields.push(("slot", t.map(|t| t.with_timezone(&tz).format("%Y-%m-%dT%H:%M").to_string())));
     }
-    super::drafts::update(ws, game_id, id, &fields, Some(body))
+    super::drafts::update(ws, game_id, id, &fields, Some(body))?;
+    // Le titre et l'heure valent pour tous les réseaux du post ; le texte reste à chacun.
+    super::twins::spread(ws, game_id, id, &fields)
 }
 
 #[cfg(test)]
