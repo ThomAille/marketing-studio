@@ -1,0 +1,420 @@
+@font-face {
+  font-family: Geist;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/geist-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Geist;
+  font-weight: 500;
+  font-display: swap;
+  src: url("fonts/geist-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: Geist;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/geist-latin-700-normal.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #0c0d12;
+  --fg: #f6f6f8;
+  --muted: #adaeba;
+  --soft: #9798a9;
+  --tile: #16171f;
+  --rim: #ffffff19;
+  --hover: #ffffff0f;
+  --ring: #ccc2ff;
+  --glow: #8462ff;
+  --warm: #ff9587;
+  --power: 1;
+  --edge: clamp(24px, 3.65vw, 72px);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f5f5f9;
+  --fg: #15151f;
+  --muted: #525463;
+  --soft: #626575;
+  --tile: #ffffffd9;
+  --rim: #16132920;
+  --hover: #1f13360e;
+  --ring: #6142cb;
+  --power: .75;
+}
+* { box-sizing: border-box }
+html { overflow-x: hidden }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  color: var(--fg);
+  background: var(--bg);
+  font: 400 16px/1.35 Geist, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: clip;
+  transition: background-color .35s ease, color .35s ease;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+button:focus-visible, .picker:has(:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+p, h1 { margin: 0 }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+nakiros-iris { display:block; aspect-ratio: 5 / 4; pointer-events: none }
+header, .brand, .actions, #demo, #hint, .colors {
+  display: flex;
+  align-items: center;
+}
+header {
+  position: relative;
+  z-index: 3;
+  justify-content: space-between;
+  padding: clamp(20px, 3.8svh, 42px) var(--edge) 0;
+}
+.brand {
+  gap: 11px;
+  font-size: 23px;
+  letter-spacing: -.055em;
+  white-space: nowrap;
+}
+.brand strong { font-weight: 700 }
+.brand nakiros-iris { width: 42px }
+.actions { gap: 5px }
+.icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: background .2s, color .2s;
+}
+#demo {
+  margin-left: 14px;
+  gap: 9px;
+  justify-content: center;
+  border: 1px solid var(--rim);
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: -.02em;
+  height: 42px;
+  min-width: 161px;
+  padding: 0 15px;
+  border-radius: 30px;
+  transition: background .2s, transform .2s;
+}
+#demo svg { width: 15px; height: 15px; fill: currentColor; stroke: none }
+#demo:active { transform: scale(.97) }
+[data-theme="light"] .sun, [data-theme="dark"] .moon,
+[aria-pressed="false"] :is(.collapse, .stop),
+[aria-pressed="true"] :is(.expand, .play) { display:none }
+
+main {
+  flex: 1;
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: clamp(28px, 5.6svh, 82px);
+}
+.intro {
+  position: relative;
+  text-align: center;
+  margin-top: clamp(6px, 2.8svh, 60px);
+  z-index: 1;
+  pointer-events: none;
+}
+h1 {
+  font-size: clamp(54px, 7.6svh, 80px);
+  letter-spacing: -.062em;
+  font-weight: 700;
+  line-height: 1.06;
+}
+.intro p {
+  margin-top: 9px;
+  color: var(--muted);
+  font-size: clamp(16px, 2.1svh, 20px);
+  letter-spacing: -.025em;
+}
+.stage {
+  flex: 1;
+  position: relative;
+  width: 100%;
+  min-height: 314px;
+  isolation: isolate;
+  overflow-x: clip;
+}
+.light, .sky, #mascot {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  translate: -50% -50%;
+}
+.light {
+  width: min(1190px, (var(--stage-h, 375px) * 260 / 100), 140vw);
+  aspect-ratio: 1.57;
+  background:
+    radial-gradient(ellipse 32% 42% at 57% 47%, color-mix(in srgb, var(--warm) 10%, transparent), transparent 86%),
+    radial-gradient(ellipse closest-side at 46% 52%, color-mix(in srgb, var(--glow) 23%, transparent), transparent);
+  opacity: var(--power);
+  pointer-events: none;
+  transition: opacity .55s;
+}
+.sky {
+  width: clamp(650px, 85%, 1480px);
+  height: 112%;
+  pointer-events: none;
+}
+.sky .spark { translate: -50% -50% }
+.star {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  width: var(--size);
+  height: var(--size);
+  color: var(--star);
+  opacity: var(--opacity);
+  animation: twinkle var(--tempo) ease-in-out infinite alternate;
+  animation-delay: var(--delay);
+}
+.spark {
+  clip-path: polygon(50% 0,58% 30%,67% 40%,100% 50%,68% 58%,58% 70%,50% 100%,42% 70%,32% 58%,0 50%,32% 40%,42% 30%);
+  height: calc(var(--size) * 1.2);
+}
+@keyframes twinkle {
+  0% { opacity: calc(var(--opacity) * .5); transform: scale(.8) }
+  100% { opacity: var(--opacity); transform: scale(1.1) }
+}
+#mascot {
+  width: min((var(--stage-h, 375px) * 70 / 100), 358px, 58vw);
+  aspect-ratio: 5 / 4;
+  border-radius: 22%;
+  cursor: grab;
+  touch-action: none;
+  outline-offset: 22px;
+  -webkit-touch-callout: none;
+}
+#mascot:active { cursor: grabbing }
+#hint {
+  position: relative;
+  font-size: 14px;
+  letter-spacing: -.012em;
+  color: var(--soft);
+  gap: 7px;
+  margin: 0 0 clamp(20px, 3.4svh, 40px);
+}
+#hint svg { width: 17px; height: 17px }
+.controls { position: relative; width: min(864px, 92vw); }
+.poses {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(9px, 1vw, 15px);
+}
+.poses button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 1.9svh, 19px);
+  height: clamp(100px, 13svh, 126px);
+  border-radius: 18px;
+  border: 1px solid var(--rim);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--fg) 1.6%, transparent), transparent), var(--tile);
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: -.02em;
+  color: var(--muted);
+  transition: background-color .25s, color .25s, border-color .25s, transform .2s;
+}
+.poses nakiros-iris {
+  width: clamp(45px, 5.7svh, 56px);
+  transition: transform .3s cubic-bezier(.15,.9,.3,1.7);
+}
+.poses [aria-pressed="true"] {
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--glow) 20%, var(--tile)),
+    color-mix(in srgb, var(--warm) 9%, var(--tile))) padding-box,
+    linear-gradient(120deg, #a899ff, var(--glow) 28%, var(--warm) 92%) border-box;
+  border-color: transparent;
+  color: var(--fg);
+  box-shadow: 0 4px 26px color-mix(in srgb, var(--glow) 12%, transparent);
+}
+.running .poses [aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  width: 42%;
+  height: 2px;
+  bottom: 6px;
+  border-radius: 5px;
+  background: var(--fg);
+  transform-origin: left center;
+  animation: progress var(--duration) linear;
+}
+@keyframes progress { from { transform:scaleX(0) } }
+.colors {
+  justify-content: center;
+  margin-top: clamp(22px, 3.8svh, 40px);
+  gap: 5px;
+}
+.colors > span {
+  font-size: 14px;
+  color: var(--muted);
+  margin-right: 12px;
+  letter-spacing: -.015em;
+  font-weight: 500;
+}
+.swatch, .picker {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+}
+.swatch::before {
+  content: "";
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(48deg, var(--a), var(--b), var(--c));
+  box-shadow: inset 0 1px 3px #ffffff42, inset 0 0 0 1px var(--rim);
+  transition: transform .18s;
+}
+.swatch[aria-pressed=true]::before, .picker.selected {
+  outline: 1.5px solid var(--fg);
+  outline-offset: 3px;
+}
+.picker {
+  position: relative;
+  margin-left: 21px;
+  color: var(--muted);
+}
+.picker::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  width: 1px;
+  height: 19px;
+  background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+.picker input {
+  cursor: pointer;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+}
+.picker.selected {
+  outline-width: 1px;
+  outline-offset: -2px;
+  outline-color: var(--warm);
+  color: var(--warm);
+}
+@media (hover:hover) {
+  .icon:hover, #demo:hover, .picker:hover { color:var(--fg); background-color:var(--hover) }
+  .poses button:hover { color:var(--fg); transform: translateY(-2px) }
+  .poses [aria-pressed=false]:hover { border-color: color-mix(in srgb, var(--fg) 23%, transparent) }
+  .poses button:hover nakiros-iris { transform: translateY(-1px) scale(1.08) rotate(-5deg) }
+  .swatch:hover::before { transform: scale(1.1) }
+}
+body.isolated :is(.brand, .intro, .controls, #hint, #theme, #demo) { display:none }
+.isolated header { position:absolute; right:0 }
+.isolated #focus { opacity: .74; color:var(--fg); background:var(--hover) }
+.isolated #focus:is(:hover, :focus-visible) { opacity: 1 }
+.isolated main { padding:0 }
+.isolated #mascot { width: min((var(--stage-h, 375px) * 51 / 100), 72vw, 620px) }
+.isolated .light { width: min((var(--stage-h, 375px) * 155 / 100), 140vw) }
+.isolated .sky { height: 82% }
+
+@media (min-width:721px) and (max-height:740px) {
+  header { padding-top: 18px }
+  .intro { margin-top: -6px }
+  main { padding-bottom: 20px }
+  .colors { margin-top: 17px }
+  #hint { margin-bottom: 18px }
+  .stage { min-height: 260px }
+}
+@media (max-width: 720px) {
+  :root { --edge: 16px }
+  header { padding-top: 16px }
+  .brand { gap: 6px; font-size: 18px }
+  .brand nakiros-iris { width: 31px }
+  .actions { gap: 0 }
+  .icon { width: 35px }
+  .icon svg { width: 18px; height:18px }
+  #demo { margin-left: 6px; font-size: 13px; gap: 5px; height: 37px; padding: 0 12px; min-width: 87px }
+  #demo svg { width: 13px; height: 13px }
+  .intro { margin-top: clamp(24px, 4.4svh, 44px) }
+  h1 { font-size: 50px }
+  .intro p { font-size: 16px; margin-top: 4px }
+  .stage { min-height: 230px }
+  .light { width: min(195vw, (var(--stage-h, 375px) * 238 / 100)) }
+  .sky { width: 169vw; height: 102% }
+  #mascot { width: min(58vw, (var(--stage-h, 375px) * 73 / 100)) }
+  #hint { font-size: 13px; margin-bottom: 21px }
+  .controls { width: min(460px, 100vw - 32px) }
+  .poses { grid-template-columns: repeat(3, 1fr); gap: 9px }
+  .poses button { font-size: 13px; border-radius: 14px; gap: 10px; height: clamp(84px, 11svh, 106px) }
+  .poses nakiros-iris { width: 42px }
+  .colors { margin-top: 20px; gap: clamp(0px, 1vw, 6px) }
+  .colors > span { font-size: 13px; margin-right: 5px }
+  .swatch, .picker { width: clamp(30px, 8.5vw, 37px); height: 36px }
+  .swatch::before { width: 23px; height: 23px }
+  main { padding-bottom: max(22px, env(safe-area-inset-bottom)) }
+}
+@media (max-width: 375px) {
+  .colors > span { display: none }
+  header { padding-inline: 10px }
+  .brand { font-size: 16px }
+  .brand nakiros-iris { width: 26px }
+  .icon { width: 31px }
+  #demo { min-width: 74px; padding: 0 9px }
+}
+@media (max-width: 720px) and (max-height: 720px) {
+  .intro { margin-top: 14px }
+  h1 { font-size: 42px }
+  #hint { margin-bottom: 14px }
+  .colors { margin-top: 12px }
+  .stage { min-height: 198px }
+  main { padding-bottom: 12px }
+}
+@media (max-width: 720px) and (max-height: 610px) {
+  header { padding-top: 9px }
+  .intro { margin-top: 7px }
+  .poses button { height: 74px; gap: 7px }
+  .poses nakiros-iris { width: 36px }
+  #hint { margin-bottom: 10px }
+  .colors { margin-top: 8px }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}

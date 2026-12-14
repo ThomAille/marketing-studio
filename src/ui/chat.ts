@@ -11,6 +11,7 @@ import { initConversations, loadConversations, projectOf } from './chatThreads';
 import { answerOf, fileChip, itemsView, liveView, modeOf, requestView, type Mode } from './chatView';
 import { esc } from './format';
 import { icon } from './icons';
+import { initIris, irisTurnDone, syncIris } from './iris';
 
 export { chatSidebar } from './chatSide';
 
@@ -35,7 +36,8 @@ function renderItems() {
   }
   if (!chat.items.length && !chat.busy) {
     el.innerHTML = `<div class="chat-empty">
-      <p>Pose une question marketing ou demande une tâche : Claude choisit la bonne méthode OpenClaudia, lit la config de tes projets et te demande ton accord pour ce que son mode ne laisse pas passer.</p>
+      <h2>Sur quoi travaille-t-on aujourd’hui ?</h2>
+      <p>Choisis une idée ou pose ta question. Claude utilise les méthodes OpenClaudia et respecte les autorisations du mode choisi.</p>
       <div class="suggestions">${suggestions(hooks.projects().find((p) => p.id === projectOf(chat.context))).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     </div>`;
     return;
@@ -96,6 +98,7 @@ function render() {
   renderComposer();
   const project = hooks.projects().find((p) => p.id === projectOf(chat.context));
   $('#chat-title').textContent = project ? project.name : 'Tout le studio';
+  syncIris();
   if (stick || chat.busy) scrollDown();
 }
 
@@ -376,6 +379,7 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
   hooks.projects = projects;
   hooks.changed = changed;
   hooks.edited = edited;
+  initIris();
   try {
     chat.skills = await invoke<Skill[]>('skills');
   } catch {
@@ -396,7 +400,9 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
     const e = ev.payload;
     if (e.kind === 'delta') {
       const stick = nearBottom($('#chat-log'));
+      const first = !chat.streaming;
       chat.streaming += e.text;
+      if (first) syncIris();
       renderLive();
       if (stick) scrollDown();
     } else if (e.kind === 'item') {
@@ -412,6 +418,7 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
       chat.mode = e.mode;
       renderComposer();
     } else if (e.kind === 'done') {
+      irisTurnDone(e.edited);
       finishTurn(e.edited);
     } else if (e.kind === 'error') {
       notice(e.message, true);
