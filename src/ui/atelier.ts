@@ -418,7 +418,7 @@ export async function initAtelier(refresh: () => Promise<void>) {
   hooks.refresh = refresh;
   hooks.render = renderAtelier;
   hooks.loadDetail = loadDetail;
-  chatHooks.emptyView = (context) => (A.detail && context === A.detail.context ? emptyChat(A.detail.post) : null);
+  chatHooks.emptyView = (context) => (A.detail && context === A.detail.context ? emptyChat(A.detail.post, A.detail.talks) : null);
   const root = $('#view-atelier')!;
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
   root.addEventListener('click', (ev) => {

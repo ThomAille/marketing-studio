@@ -1,3 +1,4 @@
+pub mod approval;
 pub mod assets;
 pub mod atelier;
 pub mod bins;
@@ -25,6 +26,7 @@ pub mod manual;
 pub mod media;
 pub mod models;
 pub mod montage;
+pub mod montage_rescue;
 pub mod music;
 pub mod notify;
 pub mod phone;

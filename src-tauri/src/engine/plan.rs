@@ -4,6 +4,7 @@ use chrono_tz::Tz;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
+use super::approval;
 use super::config::{Game, Post};
 use super::state::{key, State, Status};
 use super::time::{local_weekday, slot_instants};
@@ -74,7 +75,13 @@ pub fn build_plan(tz: Tz, games: &[(Game, Vec<Post>)], state: &State, now: DateT
         if !game.active || !game.makes_videos() {
             continue;
         }
-        let mut queue: Vec<&Post> = posts.iter().filter(|p| !used.contains(p.id.as_str())).collect();
+        // Projet où l'utilisateur valide chaque post : une vidéo écrite par Claude attend son accord
+        // (approval.rs) avant de prendre un créneau. L'accord porte sur la langue principale.
+        let main_posts = games.iter().find(|(g, _)| g.id == game.id && g.locale.is_none()).map(|(_, p)| p);
+        let waits = |post: &Post| {
+            approval::needed(game) && main_posts.and_then(|ps| ps.iter().find(|p| p.id == post.id)).is_none_or(|p| approval::awaits(game, state, p))
+        };
+        let mut queue: Vec<&Post> = posts.iter().filter(|p| !used.contains(p.id.as_str()) && !waits(p)).collect();
         let start = now + Duration::minutes(LEAD_MINUTES);
         for slot in slot_instants(tz, &game.slots, start, until)? {
             if taken.contains(&slot) {
@@ -263,6 +270,24 @@ pub(crate) mod tests {
         let got: Vec<(&str, &str, PlanStatus)> = plan.items.iter().map(|i| (i.unit.as_str(), i.post_id.as_str(), i.status)).collect();
         assert_eq!(got, vec![("jeu", "a", PlanStatus::Published), ("jeu", "b", PlanStatus::Planned), ("jeu@en", "a", PlanStatus::Planned),]);
         assert!(plan.empty_slots.iter().all(|(u, _)| u == "jeu"));
+    }
+
+    #[test]
+    fn a_project_that_validates_only_plans_approved_videos() {
+        let tz = parse_tz("Europe/Paris").unwrap();
+        let mut me = game();
+        me.validation = Some("me".into());
+        let mut en = me.clone();
+        en.locale = Some("en".into());
+        en.language = "en".into();
+        let (a, b) = (post("a"), post("b"));
+        let mut state = State::default();
+        state.posts.insert(key("jeu", "b"), PostState { approved: Some(approval::mark(&b)), ..Default::default() });
+        let games = vec![(me, vec![a.clone(), b.clone()]), (en, vec![a, b])];
+        let plan = build_plan(tz, &games, &state, now(), now() + Duration::days(2)).unwrap();
+        // « a », écrite par Claude, attend son accord : seule « b » prend un créneau, dans chaque langue.
+        let got: Vec<(&str, &str)> = plan.items.iter().map(|i| (i.unit.as_str(), i.post_id.as_str())).collect();
+        assert_eq!(got, vec![("jeu", "b"), ("jeu@en", "b")]);
     }
 
     #[test]

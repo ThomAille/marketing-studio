@@ -6,6 +6,7 @@ use chrono_tz::Tz;
 use std::collections::HashMap;
 use std::fs;
 
+use super::approval;
 use super::assets::{self, Manifest};
 use super::config::{self, Game, Post, Studio};
 use super::due;
@@ -153,6 +154,8 @@ pub async fn run_daily(ws: &Workspace, mut log: Logger) -> RunSummary {
 }
 
 async fn daily(ws: &Workspace, log: &mut Logger) -> Result<()> {
+    // Avant tout rendu : un montage retouché à la main et mis de côté par une mise à jour est repris.
+    super::montage_rescue::run(ws, log);
     let mut ctx = load_ctx(ws)?;
     for e in &ctx.errors {
         log.error(format!("Post ignoré : {e}"));
@@ -224,7 +227,8 @@ pub async fn run_publish_due(ws: &Workspace, mut log: Logger) -> Result<()> {
     due::publish_due(&mut pubs, &ctx, false, &mut log).await
 }
 
-/// Si la réserve ne couvre pas les `minBankDays` prochains jours, Claude écrit de nouveaux posts.
+/// Si la réserve ne couvre pas les `minBankDays` prochains jours, Claude écrit de nouveaux posts
+/// (seulement dans les projets qui publient seuls : approval::writes_alone).
 async fn refill(ws: &Workspace, ctx: &mut Ctx, log: &mut Logger) {
     let plan = match state::load(ws).and_then(|s| {
         let now = Utc::now();
@@ -250,6 +254,14 @@ async fn refill(ws: &Workspace, ctx: &mut Ctx, log: &mut Logger) {
             .max()
             .unwrap_or(0);
         if empty == 0 {
+            continue;
+        }
+        // Projet où l'utilisateur valide chaque post : rien ne s'écrit (ni ne se paie) sans sa demande.
+        if !approval::writes_alone(&ctx.games[idx].0) {
+            log.info(format!(
+                "{} : {empty} créneau(x) vidéo sans vidéo validée ; le projet valide chaque post, le passage n'en écrit pas (Créer un contenu, dans Contenus)",
+                ctx.games[idx].0.name
+            ));
             continue;
         }
         let count = ctx.studio.generate_batch.max(empty).min(14);

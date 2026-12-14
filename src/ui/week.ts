@@ -136,7 +136,7 @@ export const reserveView = (health: Health, visible: (gameId: string) => boolean
       const pct = Math.min(100, Math.round((days / HORIZON_DAYS) * 100));
       const low = r.emptySoon > 0;
       const label = r.queued
-        ? `${r.queued} post${r.queued > 1 ? 's' : ''} · jusqu’au ${esc(shortDay(r.until!))}${low ? (health.claude ? ', écriture au prochain passage' : ', presque vide') : ''}`
+        ? `${r.queued} post${r.queued > 1 ? 's' : ''} · jusqu’au ${esc(shortDay(r.until!))}${low ? (health.claude && r.writes ? ', écriture au prochain passage' : ', presque vide') : ''}`
         : 'Rien en réserve';
       return `<div class="reserve-row ${low ? 'low' : ''} ${r.queued ? '' : 'none'}" style="--project:${esc(colors.get(r.gameId) ?? '#868b98')}">
         <span class="reserve-name"><span class="project-dot"></span>${esc(r.gameName)}</span>
@@ -146,7 +146,7 @@ export const reserveView = (health: Health, visible: (gameId: string) => boolean
     });
   if (!rows.length) return '';
   return `<section class="card reserve" aria-label="Réserve de posts">
-    <div class="reserve-head"><h2>Réserve de posts</h2><span class="muted">Sous 5 jours de réserve, Claude écrit de nouveaux posts au passage du matin, dans le format de chaque projet.</span></div>
+    <div class="reserve-head"><h2>Réserve de posts</h2><span class="muted">Sous 5 jours de réserve, Claude écrit de nouveaux posts au passage du matin, dans le format de chaque projet. Sauf là où tu valides chaque post : rien ne s’écrit sans ta demande.</span></div>
     ${rows.join('')}
   </section>`;
 };

@@ -1,5 +1,5 @@
 import type { MediaItem, Project } from './api';
-import type { Detail, Note, Post } from './atelierApi';
+import type { Detail, Note, Post, Talk } from './atelierApi';
 import { mediaTab } from './atelierMedia';
 import { chatHandle, sideHandle } from './columns';
 import { clipTime, dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
@@ -56,6 +56,7 @@ export const workView = (p: Project) => `
 /** Étape d'une vidéo : publiée, dans le calendrier, modifiée depuis, prête ou en cours. */
 export const videoStep = (d: Detail) =>
   d.sent ? 'publie' as const
+  : d.awaiting ? 'valider' as const
   : d.postId && d.inSync ? 'programme' as const
   : d.postId || (d.post?.hook && d.post.scenes.length) ? 'valider' as const
   : 'brouillon' as const;
@@ -73,8 +74,10 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
     ? `<span class="ed-blocked">${d.problems.length || 1} point${d.problems.length > 1 ? 's' : ''} à régler d’abord : <button class="link-btn" data-side-tab="texts">voir Publication</button></span>`
     : '';
   const off = ready ? '' : 'disabled';
-  const validate = d.sent || (d.postId && d.inSync)
+  const validate = d.sent || (d.postId && d.inSync && !d.awaiting)
     ? ''
+    : d.awaiting
+      ? `<button class="primary small" data-atelier-calendar="approve" ${off} title="Rien ne part sans ton accord : une fois validée, elle entre dans la file d’attente">${icon('check', 14)} Valider</button>${blocked}`
     : d.postId
       ? `<button class="primary small" data-atelier-calendar="update" ${off} title="Le calendrier a une version plus ancienne">${icon('check', 14)} Mettre à jour le calendrier</button>`
       : validateMenu(`${whenOption(`data-atelier-calendar="next" ${off}`, 'Au prochain créneau libre', 'elle passe avant les vidéos de la file d’attente')}
@@ -87,7 +90,7 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
     format: 'video',
     nets: p.platforms.filter((n) => VIDEO_NETS.has(n)),
     step,
-    stepDetail: d.postId && !d.inSync && !d.sent ? 'modifiée depuis' : '',
+    stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync && !d.sent ? 'modifiée depuis' : '',
     versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Revenir à une version (la version actuelle reste dans la liste)">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
     more: `${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}
       ${item('data-atelier-remove', 'trash', confirmRemove ? 'Vraiment retirer ? (le calendrier la garde)' : 'Retirer des contenus', 'danger')}`,
@@ -276,6 +279,7 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
     ...d.problems.map((x) => ({ ok: false, label: x, text: '' })),
   ];
   const when = d.sent ? 'Déjà publiée.'
+    : d.awaiting ? 'Proposée, pas encore validée : rien ne part sans ton accord. Une fois validée, elle entre dans la file d’attente et prend le prochain créneau libre.'
     : d.postId ? 'Dans le calendrier : elle part à son créneau (voir le Planning).'
     : 'Tu choisis en validant : au prochain créneau libre, ou à la fin de la file d’attente.';
   return `
@@ -312,12 +316,21 @@ export const sideView = (p: Project, d: Detail, tab: SideTab, opts: SideOpts) =>
     <div class="side-body">${body}</div>`;
 };
 
-export const emptyChat = (post: Post | null) => {
+/** Les conversations d'avant sur cette vidéo : une copie s'ouvre avec la sienne, vide. */
+const talksView = (talks: Talk[]) =>
+  talks.length
+    ? `<div class="chat-talks"><p class="muted">Conversations précédentes sur cette vidéo :</p>${talks
+        .map((t) => `<button class="suggestion" data-atelier-open="${esc(t.id)}">${icon('message', 13)} ${t.origin ? 'Vidéo d’origine' : 'Copie'}${t.updated ? ` · ${esc(dateShort(t.updated))}` : ''} · ${t.messages} message${t.messages > 1 ? 's' : ''}</button>`)
+        .join('')}</div>`
+    : '';
+
+export const emptyChat = (post: Post | null, talks: Talk[] = []) => {
   const ideas = post
     ? ['Rends l’accroche plus forte, propose-m’en 3', 'Raccourcis la vidéo à 8 secondes environ', 'Fais-en une variante avec d’autres visuels']
     : ['Propose-moi une vidéo pour cette semaine, d’après la stratégie de contenu', 'Fais une vidéo qui montre ce qui rend le projet unique', 'Une vidéo courte et drôle, à partir des meilleurs visuels'];
   return `<div class="chat-empty">
     <p>${post ? `Dis à Claude ce qu’il faut changer dans « ${esc(plainHook(post.hook))} », ou commente la vidéo directement sur l’aperçu.` : 'Décris la vidéo que tu veux : Claude l’écrit avec les visuels de la médiathèque, et tu la vois tout de suite à côté.'}</p>
+    ${talksView(talks)}
     <div class="suggestions">${ideas.map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
   </div>`;
 };

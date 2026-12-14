@@ -55,7 +55,8 @@ export type CalendarPost = {
   hook: string;
   pillar: string;
   image: string | null;
-  status: 'planned' | 'scheduled' | 'published' | 'failed' | 'skipped';
+  /** pending : écrite par Claude, attend ton accord (projet où tu valides) ; planned : validée, dans la file d'attente. */
+  status: 'pending' | 'planned' | 'scheduled' | 'published' | 'failed' | 'skipped';
   slot: string | null;
   draft: string | null;
 };
@@ -89,11 +90,17 @@ export type Detail = {
   validatedAt: string | null;
   inSync: boolean;
   sent: boolean;
+  /** Vidéo du calendrier qui attend ton accord : le bouton Valider le donne. */
+  awaiting: boolean;
   /** Voix off : celle du projet (nom), le choix de la vidéo, et la phrase de chaque scène. */
   voice: VoiceState | null;
   /** Morceau à ajouter dans Instagram ou TikTok en publiant. */
   music: MusicPick | null;
+  /** Les autres conversations sur la même vidéo du calendrier : celle de la vidéo d'origine, des copies. */
+  talks: Talk[];
 };
+
+export type Talk = { id: string; origin: boolean; messages: number; updated: string | null };
 
 export type VoiceLine = { text: string | null; src: string | null; seconds: number | null };
 export type VoiceState = { name: string | null; on: boolean; byTemplate: boolean; lines: VoiceLine[] };

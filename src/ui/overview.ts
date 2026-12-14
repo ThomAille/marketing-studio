@@ -113,8 +113,10 @@ function todos(p: Project): Todo[] {
   const next = strategyTabs(p).find((t) => !p.sections.includes(t.section));
   if (next) out.push({ icon: 'target', text: `Stratégie ${c.built} / ${c.total} : ${next.label} n’est pas encore construit`, action: `<button class="small" data-page="${next.page}">Construire</button>` });
   if (p.pendingMedia) out.push({ icon: 'image', text: `${p.pendingMedia} visuel${p.pendingMedia > 1 ? 's' : ''} à analyser dans la médiathèque`, action: '<button class="small" data-page="media">Médiathèque</button>' });
+  const proposed = app.health?.runway?.find((r) => r.gameId === p.id)?.toValidate ?? 0;
+  if (proposed) out.push({ icon: 'check', text: `${proposed} vidéo${proposed > 1 ? 's' : ''} proposée${proposed > 1 ? 's' : ''} par Claude, à valider avant de partir`, action: '<button class="small" data-page="atelier">Contenus</button>' });
   const runway = app.health?.runway?.find((r) => r.gameId === p.id && r.emptySoon > 0);
-  if (runway) out.push({ icon: 'alert', text: 'La réserve de vidéos se vide bientôt', action: '<button class="small" data-page="atelier">Contenus</button>' });
+  if (runway) out.push({ icon: 'alert', text: runway.writes ? 'La réserve de vidéos se vide bientôt' : 'Des créneaux vidéo à venir n’ont pas de vidéo validée : Claude n’en écrit que si tu le demandes', action: '<button class="small" data-page="atelier">Contenus</button>' });
   return out;
 }
 
@@ -122,7 +124,7 @@ function todoBlock(p: Project) {
   const list = todos(p);
   return `<section class="card block todo-block">
     <div class="block-title"><span>Ce qui attend ton clic</span><span class="muted">${list.length ? `${list.length} chose${list.length > 1 ? 's' : ''}` : 'rien pour l’instant'}</span></div>
-    ${list.length ? `<div class="todo-list">${list.map((t) => `<div class="todo-row">${icon(t.icon, 15)}<span>${esc(t.text)}</span>${t.action}</div>`).join('')}</div>` : '<p class="muted">Rien n’attend ton clic dans ce projet : Claude prépare la suite.</p>'}
+    ${list.length ? `<div class="todo-list">${list.map((t) => `<div class="todo-row">${icon(t.icon, 15)}<span>${esc(t.text)}</span>${t.action}</div>`).join('')}</div>` : `<p class="muted">Rien n’attend ton clic dans ce projet${p.validation === 'auto' ? ' : Claude prépare la suite' : ''}.</p>`}
   </section>`;
 }
 

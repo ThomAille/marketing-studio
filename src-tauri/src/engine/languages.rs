@@ -118,7 +118,12 @@ pub fn load(ws: &Workspace, id: &str, lang: &str) -> Result<LanguageForm> {
         profile: g.upload_post_profile.clone(),
         platforms: g.platforms.clone().unwrap_or_else(|| studio.platforms.clone()).into_iter().filter(|p| AUTO_PLATFORMS.contains(&p.as_str())).collect(),
         socials: g.socials.clone(),
-        slots: if is_main { Some(main_slots.clone()) } else { slots_of(raw.pointer(&format!("/locales/{lang}/slots"))) },
+        // Langue principale : les horaires en vigueur, ceux de la stratégie s'il y en a (ils se règlent ici aussi).
+        slots: if is_main {
+            Some(if strategy_slots.is_empty() { main_slots.clone() } else { strategy_slots.clone() })
+        } else {
+            slots_of(raw.pointer(&format!("/locales/{lang}/slots")))
+        },
         sites: g.sites.clone(),
         cta_instagram: g.cta_lines.instagram.clone(),
         cta_links: g.cta_lines.links.clone(),
@@ -250,7 +255,29 @@ pub fn save(ws: &Workspace, id: &str, form: &LanguageForm) -> Result<()> {
         fs::write(&path, before)?;
         bail!("Configuration refusée : {e:#}");
     }
+    if let (true, Some(slots)) = (is_main, &form.slots) {
+        if let Err(e) = strategy_follows(ws, id, slots) {
+            fs::write(&path, before)?;
+            bail!("Horaires des vidéos : {e:#}");
+        }
+    }
     Ok(())
+}
+
+/// Les horaires des vidéos se règlent dans le projet : la stratégie de contenu, qui les fixe quand
+/// elle en a (config.rs), reprend ceux de l'utilisateur. Claude ne les change pas sans lui (prompt.rs).
+fn strategy_follows(ws: &Workspace, id: &str, slots: &[Slot]) -> Result<()> {
+    let path = ws.game_dir(id).join("strategy/content.json");
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Ok(());
+    };
+    let mut content: Value = serde_json::from_str(&text)?;
+    let has_slots = content["videoSlots"].as_array().is_some_and(|a| !a.is_empty());
+    if !has_slots || content["videoSlots"] == json!(slots) {
+        return Ok(());
+    }
+    content["videoSlots"] = json!(slots);
+    write(&path, &content)
 }
 
 /// Ajoute une langue, en pause, sur un compte à elle (rien ne part sur le compte principal), à partir

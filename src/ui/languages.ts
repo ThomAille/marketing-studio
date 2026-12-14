@@ -73,11 +73,9 @@ const slotRow = (s: Slot, i: number) => `
   </div>`;
 
 function slotsBlock(f: LanguageForm) {
-  if (f.main && f.strategySlots.length)
-    return `<p>Fixés par la stratégie de contenu : <strong>${esc(slotText(f.strategySlots))}</strong>. <button type="button" class="ghost small" data-page="content">Voir la stratégie</button></p>`;
   const own = f.slots;
   const toggle = f.main
-    ? ''
+    ? `<p class="muted">Les jours et l’heure où partent les vidéos. ${f.strategySlots.length ? 'La stratégie de contenu les reprend : ' : ''}Iris ne les change pas sans toi.</p>`
     : `<label class="check"><input type="checkbox" data-lang-own-slots ${own ? 'checked' : ''} /> Horaires propres à cette langue</label>
        ${own ? '' : `<p class="muted">Comme la langue principale : ${esc(slotText(f.inheritedSlots) || 'aucun horaire')}</p>`}`;
   return `${toggle}${own ? `<div class="slot-list">${own.map(slotRow).join('')}</div><button type="button" class="small" data-slot-add>${icon('plus', 14)} Ajouter un horaire</button>` : ''}`;

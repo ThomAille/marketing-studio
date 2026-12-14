@@ -262,8 +262,13 @@ pub struct GameRunway {
     pub queued: usize,
     /// Dernier jour couvert par la réserve.
     pub until: Option<String>,
-    /// Créneaux sans post dans les `minBankDays` prochains jours.
+    /// Créneaux sans post dans les `minBankDays` prochains jours (les vidéos qui attendent d'être
+    /// validées comptent comme s'ils étaient pris : il reste à les valider, pas à en écrire).
     pub empty_soon: usize,
+    /// Vidéos écrites par Claude qui attendent l'accord de l'utilisateur (approval.rs).
+    pub to_validate: usize,
+    /// Le passage du matin fait écrire des vidéos quand la réserve baisse (pas si l'utilisateur valide chaque post).
+    pub writes: bool,
 }
 
 #[derive(Serialize)]
@@ -306,6 +311,10 @@ pub fn health(ws: &Workspace) -> Result<Health> {
         .map(|(game, _)| {
             let unit = game.unit();
             let planned: Vec<_> = far.items.iter().filter(|i| i.unit == unit && i.status == PlanStatus::Planned).collect();
+            // L'accord porte sur la langue principale : on compte sur ses posts.
+            let to_validate =
+                ctx.games.iter().find(|(g, _)| g.id == game.id && g.locale.is_none()).map_or(0, |(g, posts)| super::approval::waiting(g, &st, posts).len());
+            let empty_soon = far.empty_slots.iter().filter(|(u, t)| *u == unit && *t <= soon_limit).count();
             GameRunway {
                 game_id: unit.clone(),
                 game_name: match &game.locale {
@@ -315,7 +324,9 @@ pub fn health(ws: &Workspace) -> Result<Health> {
                 profile: game.upload_post_profile.clone().or_else(|| ctx.studio.studio_profile.clone()).unwrap_or_default(),
                 queued: planned.len(),
                 until: planned.last().map(|i| local_date(ctx.tz, i.slot).to_string()),
-                empty_soon: far.empty_slots.iter().filter(|(u, t)| *u == unit && *t <= soon_limit).count(),
+                empty_soon: empty_soon.saturating_sub(to_validate),
+                to_validate,
+                writes: super::approval::writes_alone(game),
             }
         })
         .collect();
