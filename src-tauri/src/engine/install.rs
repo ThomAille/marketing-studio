@@ -149,7 +149,7 @@ fn replace(src: &Path, dst: &Path) -> Result<()> {
     }
 }
 
-fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
+pub(crate) fn copy_dir(src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src).with_context(|| format!("Lecture de {}", src.display()))? {
         let entry = entry?;
@@ -204,7 +204,7 @@ pub fn engine_status(ws: &Workspace) -> EngineStatus {
     EngineStatus { state, step: current.map(|(_, s)| s), index: current.map_or(0, |(i, _)| i), steps: ENGINE_STEPS, error }
 }
 
-fn engine_ready(ws: &Workspace) -> bool {
+pub fn engine_ready(ws: &Workspace) -> bool {
     ws.root.join("node_modules/@remotion/renderer").exists()
         && (!STANDALONE || fs::read(ws.root.join(ENGINE_STAMP)).ok() == fs::read(ws.root.join("package.json")).ok())
 }

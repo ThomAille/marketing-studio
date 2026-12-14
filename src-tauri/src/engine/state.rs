@@ -111,6 +111,9 @@ pub struct PostState {
     pub direct: BTreeMap<String, Direct>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<RenderInfo>,
+    /// Projet où l'utilisateur valide chaque post : l'empreinte de la vidéo qu'il a validée (approval.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

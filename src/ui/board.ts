@@ -75,9 +75,19 @@ function videoDraftCard(p: Project, d: DraftSummary): Card | null {
 const videoOpen = (c: CalendarPost) =>
   c.draft ? `data-atelier-open="${esc(c.draft)}"` : `data-atelier-post="${esc(c.id)}|${c.status === 'scheduled' || c.status === 'published' ? 'copy' : 'open'}"`;
 
-/** Une vidéo du calendrier : programmée, partie, ou en échec. */
-function videoCard(p: Project, c: CalendarPost): Card | null {
+/** Une vidéo du calendrier : proposée (à valider), programmée, partie, ou en échec. `editing` : les
+ * vidéos de l'éditeur déjà montrées (une proposée qu'on retouche n'apparaît qu'une fois). */
+function videoCard(p: Project, c: CalendarPost, editing: Set<string>): Card | null {
   if (c.status === 'planned' || c.status === 'skipped') return null;
+  if (c.status === 'pending' && c.draft && editing.has(c.draft)) return null;
+  if (c.status === 'pending')
+    return {
+      col: 'valider', format: 'video', title: plainHook(c.hook), sort: '',
+      html: `<button class="kc" ${videoOpen(c)} title="Proposée : ouvre-la pour la relire, la retoucher et la valider">
+      <span class="kc-r"><span class="kc-thumb video">${thumbOf(p, c.image)}</span><span class="kc-tt">${hookHtml(c.hook)}</span></span>
+      <span class="kc-m">${fmt('video')}</span>
+      <span class="kc-m"><span>proposée, pas encore validée</span></span></button>`,
+    };
   const col: Col = c.status === 'published' ? 'publie' : 'programme';
   const when = c.slot ? dateShort(c.slot) : '';
   return {
@@ -119,11 +129,12 @@ function ideaCards(s: Strategy | null, videos: boolean) {
 export function boardView(p: Project, drafts: Draft[], listing: Listing | null, s: Strategy | null, videos: boolean) {
   const posts = drafts.filter((d) => d.gameId === p.id && d.post && ['text', 'carousel', 'image', 'story'].includes(d.format));
   const queue = (listing?.calendar ?? []).filter((c) => c.status === 'planned');
+  const editing = new Set((listing?.drafts ?? []).filter((d) => !(d.sent || (d.postId && d.inSync))).map((d) => d.id));
   const all: Card[] = [
     ...ideaCards(s, videos),
     ...posts.map((d) => postCard(p, d)),
     ...(listing?.drafts ?? []).map((d) => videoDraftCard(p, d)).filter((c): c is Card => !!c),
-    ...(listing?.calendar ?? []).map((c) => videoCard(p, c)).filter((c): c is Card => !!c),
+    ...(listing?.calendar ?? []).map((c) => videoCard(p, c, editing)).filter((c): c is Card => !!c),
   ];
   const filter = filterOf(p.id);
   const q = B.q.trim().toLowerCase();

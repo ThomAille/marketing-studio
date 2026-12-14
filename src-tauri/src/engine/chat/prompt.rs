@@ -65,9 +65,13 @@ Communautés Reddit visées : {subs}.{fiche}",
         kind = kind_text(game.kind()),
         formats = if game.formats.is_empty() { "vidéos 9:16".to_string() } else { game.formats.iter().map(|f| format_text(f)).collect::<Vec<_>>().join(", ") },
         validation = if game.publishes_by_hand() {
-            "L'utilisateur publie lui-même chaque post, en copiant-collant le texte et en enregistrant les images : l'app n'envoie rien. Écris des posts prêts à coller tels quels."
+            "L'utilisateur publie lui-même chaque post, en copiant-collant le texte et en enregistrant les images : l'app n'envoie rien. Écris des posts prêts à coller tels quels. \
+Il valide chacun d'abord : ce que tu écris est une proposition (une vidéo de posts.json attend son clic sur Valider, colonne « À valider » de Contenus) ; \
+ne dis jamais qu'un contenu est prêt ou programmé tant qu'il ne l'a pas validé."
         } else if game.validated_by_hand() {
-            "L'utilisateur valide chaque post avant publication : rien ne part sans son accord."
+            "L'utilisateur valide chaque post avant publication : rien ne part sans son accord. Ce que tu écris est une proposition : \
+une vidéo de posts.json n'a pas de créneau tant qu'il n'a pas cliqué sur Valider (colonne « À valider » de Contenus), et la changer après \
+la remet à valider. Ne dis jamais qu'un contenu est prêt ou programmé tant qu'il ne l'a pas validé."
         } else {
             "L'app publie seule à l'heure prévue."
         },
@@ -250,7 +254,9 @@ a pu être mis de côté dans data/sauvegardes/ au lancement : reprends-le de l�
 Sections de la Stratégie (onglets Positionnement, Contenu, Calendrier pour la réserve d'idées, Lancement, Croissance, et le \
 Bilan) : chacune est un fichier config/games/<jeu>/strategy/<section>.json construit avec une méthode OpenClaudia. Avant d'en écrire une, \
 lis config/prompts/sections.md (format exact et skill à utiliser), charge le skill, suis sa démarche (pose ses questions si les \
-documents n'y répondent pas), puis écris le fichier. La stratégie de contenu remplace les piliers et le rythme par défaut de l'app.
+documents n'y répondent pas), puis écris le fichier. La stratégie de contenu fixe les piliers. Son `videoSlots` reprend les horaires des vidéos choisis par \
+l'utilisateur (Réglages du projet › Horaires des vidéos, dans la fiche du projet) : ne change ni ses jours ni son heure sans \
+qu'il le demande ou l'accepte ; propose-le-lui si la méthode conseille autre chose.
 
 Brouillons à valider : pour un post Reddit, une annonce Discord ou un article de blog, n'écris pas dans posts.json. \
 Crée un fichier config/games/<jeu>/drafts/<id-court>.md qui commence par l'en-tête \

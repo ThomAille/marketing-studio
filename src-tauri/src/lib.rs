@@ -33,8 +33,10 @@ pub fn run() {
                 let ws = ws.clone();
                 tauri::async_runtime::spawn(async move {
                     let mut log = Logger::new(&ws);
-                    if let Err(e) = engine::install::ensure_video_engine(&ws, &mut log).await {
-                        log.error(format!("Moteur vidéo : {e:#}"));
+                    match engine::install::ensure_video_engine(&ws, &mut log).await {
+                        Err(e) => log.error(format!("Moteur vidéo : {e:#}")),
+                        // Un montage retouché à la main, mis de côté par une mise à jour, redevient celui des projets.
+                        Ok(()) => engine::montage_rescue::run(&ws, &mut log),
                     }
                 });
             }

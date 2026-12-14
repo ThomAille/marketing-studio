@@ -115,7 +115,7 @@ export type Health = {
   /** CLI Codex : elle dessine les images des diapositives. */
   codex: string | null;
   platforms: string[];
-  runway: { gameId: string; gameName: string; profile: string; queued: number; until: string | null; emptySoon: number }[];
+  runway: { gameId: string; gameName: string; profile: string; queued: number; until: string | null; emptySoon: number; toValidate: number; writes: boolean }[];
   lastRun: RunSummary | null;
   configErrors: string[];
   direct: DirectStatus;

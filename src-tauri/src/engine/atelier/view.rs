@@ -11,7 +11,7 @@ use std::fs;
 use super::super::config::{self, Game, Post};
 use super::super::state::{self, Status};
 use super::super::workspace::Workspace;
-use super::super::{assets, render, validate, voice};
+use super::super::{approval, assets, render, validate, voice};
 use super::{check, check_project, context, is_sent, load_meta, meta_dir, read_work, valid_id, Note, FPS};
 
 // ---------------------------------------------------------------- liste
@@ -41,7 +41,8 @@ pub struct CalendarPost {
     pub hook: String,
     pub pillar: String,
     pub image: Option<String>,
-    /// planned (dans la réserve), scheduled, published, failed, skipped.
+    /// pending (écrite par Claude, attend l'accord de l'utilisateur : approval.rs), planned (validée,
+    /// dans la file d'attente), scheduled, published, failed, skipped.
     pub status: String,
     pub slot: Option<DateTime<Utc>>,
     /// Vidéo de l'atelier qui travaille sur ce post.
@@ -65,6 +66,7 @@ fn same_post(work: &Value, saved: &Post) -> bool {
 
 pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
     check_project(ws, project)?;
+    let game = config::load_game(ws, project)?;
     let posts = config::load_posts(ws, project)?;
     let st = state::load(ws)?;
     let mut drafts = Vec::new();
@@ -96,6 +98,7 @@ pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
         .map(|p| {
             let entry = st.posts.get(&state::key(project, &p.id));
             let status = match entry.and_then(|e| e.status) {
+                None if approval::awaits(&game, &st, p) => "pending",
                 None => "planned",
                 Some(Status::Scheduled) => "scheduled",
                 Some(Status::Published) => "published",
@@ -193,9 +196,13 @@ pub struct Detail {
     pub validated_at: Option<DateTime<Utc>>,
     pub in_sync: bool,
     pub sent: bool,
+    /// Vidéo du calendrier qui attend l'accord de l'utilisateur (approval.rs) : le bouton Valider le donne.
+    pub awaiting: bool,
     pub voice: Option<VoiceState>,
     /// Le morceau à ajouter dans Instagram ou TikTok en publiant (data/music.json).
     pub music: Option<crate::engine::music::Pick>,
+    /// Les autres conversations sur la même vidéo du calendrier (celle de la vidéo d'origine…).
+    pub talks: Vec<super::Talk>,
 }
 
 /// La voix off de la vidéo : celle du projet, et la phrase de chaque scène.
@@ -262,6 +269,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
         current: meta.versions.iter().rev().find(|v| Some(&v.post) == post.as_ref()).map(|v| v.n),
         in_sync: matches!((&post, saved), (Some(w), Some(s)) if same_post(w, s)),
         sent: meta.post_id.as_deref().is_some_and(|pid| is_sent(&st, project, pid)),
+        awaiting: saved.is_some_and(|s| approval::awaits(&game, &st, s)),
         post,
         problems,
         preview,
@@ -272,5 +280,6 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
         validated_at: meta.validated_at,
         voice,
         music,
+        talks: super::talks(ws, project, id),
     })
 }

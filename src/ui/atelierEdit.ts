@@ -134,7 +134,7 @@ export async function toCalendar(kind: string) {
   if (!d || !A.open) return;
   try {
     const postId = await atelierApi.toCalendar(projectId(), A.open, kind !== 'end');
-    toast(kind === 'update' ? 'Calendrier mis à jour.' : kind === 'next' ? 'Ajoutée : elle part au prochain créneau libre.' : 'Ajoutée à la fin de la réserve.');
+    toast(kind === 'approve' ? 'Validée : elle entre dans la file d’attente.' : kind === 'update' ? 'Calendrier mis à jour.' : kind === 'next' ? 'Ajoutée : elle part au prochain créneau libre.' : 'Ajoutée à la fin de la réserve.');
     void api.render(projectId(), postId).catch(() => {});
     await Promise.all([hooks.loadDetail(), hooks.refresh()]);
   } catch (e) {

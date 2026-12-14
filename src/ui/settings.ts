@@ -190,7 +190,7 @@ function autoView(health: Health, f: StudioForm) {
       </form>
     </section>
     <section class="card set-list">
-      ${job('Passage du matin', `Rend les vidéos, programme ${f.scheduleAheadDays} jours à l’avance, fait écrire des posts quand la réserve baisse`, `tous les jours ${esc(f.dailyRunTime)}`, on ? lastState : 'désactivé', !on ? 'warn' : last?.errors.length ? 'warn' : 'ok')}
+      ${job('Passage du matin', `Rend les vidéos, programme ${f.scheduleAheadDays} jours à l’avance, fait écrire des posts quand la réserve baisse (pas dans les projets où tu valides chaque post)`, `tous les jours ${esc(f.dailyRunTime)}`, on ? lastState : 'désactivé', !on ? 'warn' : last?.errors.length ? 'warn' : 'ok')}
       ${job('Publication et suivi', 'Publie à l’heure là où l’app publie seule, suit les brouillons, relève les chiffres et les commentaires', 'toutes les 15 min', on ? 'actif' : 'désactivé', on ? 'ok' : 'warn')}
       <div class="set-line">
         <span class="set-text"><strong>${on ? 'Actif, même app fermée' : 'Désactivé'}</strong><span>${on ? 'Le Mac doit être allumé ou en veille.' : 'Rien ne se prépare ni ne part tant que l’app est fermée.'}</span></span>

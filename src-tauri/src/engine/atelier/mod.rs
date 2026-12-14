@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use super::config::{self, Post};
 use super::state::{self, Status};
 use super::workspace::Workspace;
-use super::{pipeline, validate};
+use super::{approval, pipeline, validate};
 
 mod notes;
 mod view;
@@ -281,6 +281,53 @@ fn open_copy(ws: &Workspace, project: &str, post_id: &str) -> Option<String> {
     Some(keep)
 }
 
+/// Une autre conversation sur la même vidéo du calendrier : celle de la vidéo d'origine (déjà
+/// partie, elle ne se rouvre plus d'un clic) ou d'une de ses copies.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Talk {
+    /// Vidéo de l'atelier qui la porte.
+    pub id: String,
+    pub origin: bool,
+    pub messages: usize,
+    pub updated: Option<DateTime<Utc>>,
+}
+
+/// Le post du calendrier dont parle une vidéo de l'atelier : celui qu'elle copie, sinon le sien.
+/// Les copies d'avant `copy_of` (`<post>-bis`, `<post>-bis-2`…) se reconnaissent à leur nom.
+fn family(id: &str, meta: &Meta) -> Option<String> {
+    let legacy = || {
+        let (base, rest) = id.rsplit_once("-bis").filter(|(b, _)| !b.is_empty())?;
+        (rest.is_empty() || rest.strip_prefix('-').is_some_and(|n| n.parse::<u32>().is_ok())).then(|| base.to_string())
+    };
+    meta.copy_of.clone().or_else(|| if meta.post_id.is_none() { legacy() } else { None }).or_else(|| meta.post_id.clone())
+}
+
+/// Les conversations commencées sur la même vidéo du calendrier, ailleurs que dans `id` : une copie
+/// s'ouvre avec une conversation vide, celle d'avant reste là, à un clic.
+pub(crate) fn talks(ws: &Workspace, project: &str, id: &str) -> Vec<Talk> {
+    let Some(of) = load_meta(ws, project, id).ok().and_then(|m| family(id, &m)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in fs::read_dir(meta_dir(ws, project)).into_iter().flatten().flatten() {
+        let Some(other) = entry.path().file_stem().and_then(|s| s.to_str()).map(String::from).filter(|o| valid_id(o) && o != id) else {
+            continue;
+        };
+        let Ok(meta) = load_meta(ws, project, &other) else { continue };
+        if family(&other, &meta).as_deref() != Some(of.as_str()) || !super::chat::store_file(ws, &context(project, &other)).exists() {
+            continue;
+        }
+        let store = super::chat::load_store(ws, &context(project, &other));
+        let messages = store.items.iter().filter(|i| matches!(i, super::chat::Item::Text { .. })).count();
+        if messages > 0 {
+            out.push(Talk { origin: meta.copy_of.is_none() && meta.post_id.as_deref() == Some(of.as_str()), id: other, messages, updated: meta.updated_at });
+        }
+    }
+    out.sort_by(|a, b| b.updated.cmp(&a.updated));
+    out
+}
+
 // ---------------------------------------------------------------- modifications
 
 /// Modification faite dans l'interface (textes, visuels, ordre des scènes).
@@ -387,6 +434,10 @@ pub fn to_calendar(ws: &Workspace, project: &str, id: &str, next: bool) -> Resul
             bail!("La configuration ne se chargeait plus, rien n'a changé ({e:#})");
         }
     }
+    // Valider dans l'éditeur, c'est l'accord de l'utilisateur sur la vidéo telle qu'elle est.
+    if approval::needed(&game) {
+        approval::approve(ws, project, &post)?;
+    }
     meta.post_id = Some(post.id.clone());
     meta.validated_at = Some(Utc::now());
     save_meta(ws, project, id, &meta)?;
@@ -470,6 +521,52 @@ mod tests {
         meta.post_id = Some(kept.clone());
         save_meta(&ws, &project, &kept, &meta).unwrap();
         assert_ne!(open_post(&ws, &project, "duel", true).unwrap(), kept);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn copies_belong_to_the_video_they_copy() {
+        let meta =
+            |post_id: Option<&str>, copy_of: Option<&str>| Meta { post_id: post_id.map(String::from), copy_of: copy_of.map(String::from), ..Meta::default() };
+        assert_eq!(family("duel", &meta(Some("duel"), None)).as_deref(), Some("duel"), "la vidéo d'origine");
+        assert_eq!(family("duel-bis", &meta(None, Some("duel"))).as_deref(), Some("duel"));
+        assert_eq!(family("duel-bis-3", &meta(None, None)).as_deref(), Some("duel"), "copie faite par la 0.5.0");
+        assert_eq!(family("duel-bis", &meta(Some("duel-bis"), Some("duel"))).as_deref(), Some("duel"), "copie ajoutée au calendrier");
+        assert_eq!(family("nouvelle-video", &meta(None, None)), None);
+        assert_eq!(family("bisou", &meta(None, None)), None);
+    }
+
+    /// La copie d'une vidéo partie s'ouvre avec une conversation vide : celle de la vidéo d'origine reste à un clic.
+    #[test]
+    fn a_copy_shows_the_conversation_of_the_original() {
+        use crate::engine::chat::{save_store, Author, ChatStore, Item};
+        use crate::engine::editor;
+        let real = Workspace::locate().unwrap();
+        let tmp = std::env::temp_dir().join(format!("tm-atelier-talks-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("config/games")).unwrap();
+        fs::copy(real.config().join("studio.json"), tmp.join("config/studio.json")).unwrap();
+        let ws = Workspace::at(&tmp).unwrap();
+        let mut form = editor::blank_form();
+        form.name = "Essai".into();
+        form.kind = "perso".into();
+        form.formats = vec!["video".into()];
+        form.platforms = vec!["instagram".into()];
+        let project = editor::save(&ws, &form).unwrap();
+        let post = serde_json::json!([{ "id": "duel", "pillar": "jeu", "hook": "Un *duel*", "scenes": [{ "image": "a" }, { "image": "b", "text": "Qui gagne ?" }],
+            "caption": "c", "hashtags": [], "youtubeTitle": "t" }]);
+        fs::write(ws.game_dir(&project).join("posts.json"), post.to_string()).unwrap();
+        let original = open_post(&ws, &project, "duel", false).unwrap();
+        let said = |text: &str| Item::Text { author: Author::Human, text: text.into(), at: Utc::now(), skill: None, files: vec![] };
+        let mut store = ChatStore::default();
+        store.items = vec![said("Souligne le mot élèves")];
+        save_store(&ws, &context(&project, &original), &store).unwrap();
+        state::update_post(&ws, &state::key(&project, "duel"), |e| e.status = Some(Status::Scheduled)).unwrap();
+
+        let copy = open_post(&ws, &project, "duel", true).unwrap();
+        let found = talks(&ws, &project, &copy);
+        assert_eq!(found.iter().map(|t| (t.id.as_str(), t.origin, t.messages)).collect::<Vec<_>>(), vec![(original.as_str(), true, 1)]);
+        assert!(talks(&ws, &project, &original).is_empty(), "la copie n'a encore rien dit");
         let _ = fs::remove_dir_all(&tmp);
     }
 

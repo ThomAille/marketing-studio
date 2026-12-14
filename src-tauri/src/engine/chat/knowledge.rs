@@ -35,7 +35,7 @@ quotidien), Installation (la version de l'app, Node, Claude, Codex et les modèl
 nouvelle version de l'app est publiée sur GitHub, une pastille « Nouvelle version » l'annonce en haut ; l'app installée la télécharge seule et \
 l'installe quand on la quitte (ou tout de suite avec « Redémarrer et mettre à jour »).
 - Ce qu'elle fait seule : chaque jour à {time}, elle relève les chiffres des posts publiés, fait écrire de nouvelles vidéos quand \
-la réserve d'un projet ne couvre plus {bank} jours, traduit, monte les vidéos (modèles de montage : {templates} ; musique et voix off \
+la réserve d'un projet ne couvre plus {bank} jours (pas dans un projet où l'utilisateur valide chaque post : rien ne s'y écrit sans sa demande), traduit, monte les vidéos (modèles de montage : {templates} ; musique et voix off \
 du projet) et les programme {ahead} jours à l'avance. Toutes les 15 minutes, elle publie ce qui est dû et lit les commentaires : \
 elle répond seule aux cas simples quand le projet l'autorise, le reste attend dans Aujourd'hui.
 - Comment ça part : YouTube programmé chez YouTube ; TikTok envoyé en brouillon le jour J (l'utilisateur le finit dans l'app \
@@ -392,7 +392,11 @@ fn calendar_line(ws: &Workspace, game: &Game, v: &ProjectView, posts: &Posts) ->
         .collect();
     let mut parts = Vec::new();
     if game.makes_videos() {
-        parts.push(format!("vidéos {}", if v.rhythm.is_empty() { "sans créneau".to_string() } else { v.rhythm.clone() }));
+        parts.push(if v.rhythm.is_empty() {
+            "vidéos sans créneau".to_string()
+        } else {
+            format!("vidéos {} (horaires choisis par l'utilisateur : ne les change pas sans son accord)", v.rhythm)
+        });
         if let Some(n) = &v.next {
             parts.push(format!("prochaine : {} « {} »", n.slot.get(..16).unwrap_or(&n.slot).replace('T', " à "), cut(&n.hook, 70)));
         }
