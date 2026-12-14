@@ -12,6 +12,7 @@ import { updatePill } from './update';
 import { ALL, NONE, folderName, openFolder } from './library';
 import { librarySubnav } from './libraryView';
 import { toConnect } from './networksPage';
+import { syncIris } from './iris';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -39,7 +40,9 @@ function rail() {
     <button class="rail-logo" data-go="drafts" title="Marketing Studio" aria-label="Marketing Studio">${icon('play', 15)}</button>
     ${railBtn('drafts', 'inbox', 'Aujourd’hui', pending ? `<span class="rail-count">${pending}</span>` : '')}
     ${railBtn('planning', 'calendar', 'Planning de tous les projets')}
-    ${railBtn('assistant', 'sparkles', 'Claude')}
+    <button class="rail-btn ${route.view === 'assistant' ? 'active' : ''}" data-go="assistant" title="Iris · Claude" aria-label="Iris avec Claude">
+      <nakiros-iris bare still aria-hidden="true"></nakiros-iris>
+    </button>
     <div class="rail-sep"></div>
     <div class="rail-projects">${pastilles}</div>
     <button class="rail-btn rail-add" data-new-project title="Nouveau projet" aria-label="Nouveau projet">${icon('plus', 18)}</button>
@@ -210,7 +213,7 @@ function topbar() {
     : r.view === 'project' && p ? [p.name, label(r.page)]
     : r.view === 'planning' ? ['', `Planning · aujourd’hui, ${LONG_DATE.format(app.overview ? new Date(app.overview.now) : new Date())}`]
     : r.view === 'drafts' ? ['', 'Aujourd’hui']
-    : r.view === 'assistant' ? ['', 'Claude']
+    : r.view === 'assistant' ? ['', 'Iris']
     : r.view === 'settings' ? ['Réglages', SETTINGS_MENU.find((m) => m.id === (r.section ?? 'networks'))?.label ?? '']
     : ['', ''];
   return `<div class="crumb">${crumb[0] ? `<span class="crumb-parent">${esc(crumb[0])}</span><span class="crumb-sep" aria-hidden="true">/</span>` : ''}<span>${esc(crumb[1])}</span></div><span id="upd-slot">${updatePill()}</span><span id="inst-slot">${installPill()}</span>${autoPill()}`;
@@ -238,4 +241,5 @@ export function renderShell() {
     : r.view === 'drafts' ? draftsSidebar()
     : r.view === 'assistant' ? chatSidebar()
     : settingsSidebar(r.view === 'settings' ? r.section ?? 'networks' : 'networks');
+  syncIris();
 }

@@ -48,7 +48,7 @@ export function chatSidebar() {
     `<button class="side-item conv-item ${projectOf(chat.context) === id ? 'active' : ''}" data-chat-project="${esc(id)}" style="--project:${esc(color)}" ${chat.busy ? 'disabled' : ''}><span class="project-dot"></span><span class="label">${esc(name)}</span>${badge(id)}</button>
     ${projectOf(chat.context) === id && !chat.context.includes('/') ? `<div class="conv-threads">${threads.map(threadRow).join('')}</div>` : ''}`;
   return `
-    <div class="side-head"><h2>${icon('sparkles', 16)} Claude</h2><p>Avec les méthodes marketing OpenClaudia. Autant de conversations que tu veux par projet.</p></div>
+    <div class="side-head"><h2>Iris</h2><p>Avec Claude et les méthodes marketing OpenClaudia. Autant de conversations que tu veux par projet.</p></div>
     <div class="side-group"><div class="side-label">Conversations</div>
       ${conv('studio', 'Tout le studio', 'var(--accent)')}
       ${projects.map((p) => conv(p.id, p.name, p.color)).join('')}

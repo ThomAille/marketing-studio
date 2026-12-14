@@ -50,6 +50,9 @@ struct Meta {
     /// Post de posts.json lié à cette vidéo (ouvert depuis le calendrier, ou déjà ajouté).
     #[serde(default)]
     post_id: Option<String>,
+    /// Post de posts.json déjà parti dont cette vidéo est la copie à retoucher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy_of: Option<String>,
     #[serde(default)]
     validated_at: Option<DateTime<Utc>>,
     #[serde(default)]
@@ -214,6 +217,10 @@ pub fn open_post(ws: &Workspace, project: &str, post_id: &str, duplicate: bool) 
     let mut value = serde_json::to_value(post)?;
     let mut meta = Meta { created_at: Some(now), updated_at: Some(now), ..Meta::default() };
     let id = if duplicate {
+        // Une copie de cette vidéo est déjà ouverte : on la rouvre plutôt que d'en faire une de plus.
+        if let Some(id) = open_copy(ws, project, post_id) {
+            return Ok(id);
+        }
         let used = all_ids(ws, project);
         let id = unique_id(&used, &format!("{post_id}-bis"));
         value["id"] = Value::String(id.clone());
@@ -221,6 +228,7 @@ pub fn open_post(ws: &Workspace, project: &str, post_id: &str, duplicate: bool) 
             obj.remove("translations");
         }
         push_version(&mut meta, "calendrier", Some(format!("Copie de « {} »", post.hook)), value.clone());
+        meta.copy_of = Some(post_id.to_string());
         id
     } else {
         if let Some(open) = listing.drafts.iter().find(|d| d.post_id.as_deref() == Some(post_id)) {
@@ -238,6 +246,39 @@ pub fn open_post(ws: &Workspace, project: &str, post_id: &str, duplicate: bool) 
     write_work(ws, project, &id, &value)?;
     save_meta(ws, project, &id, &meta)?;
     Ok(id)
+}
+
+/// La copie à retoucher d'une vidéo déjà partie (la plus récemment modifiée), tant qu'elle n'a pas
+/// été ajoutée au calendrier. Les copies faites avant que l'app note leur original (`<id>-bis`,
+/// `<id>-bis-2`…) comptent aussi ; celles qui n'ont jamais été touchées, en double, partent à la corbeille.
+fn open_copy(ws: &Workspace, project: &str, post_id: &str) -> Option<String> {
+    let base = format!("{post_id}-bis");
+    let legacy = |id: &str| id == base || id.strip_prefix(&base).and_then(|r| r.strip_prefix('-')).is_some_and(|n| n.parse::<u32>().is_ok());
+    let mut copies: Vec<(Option<DateTime<Utc>>, String, bool)> = Vec::new();
+    for entry in fs::read_dir(meta_dir(ws, project)).into_iter().flatten().flatten() {
+        let Some(id) = entry.path().file_stem().and_then(|s| s.to_str()).map(String::from).filter(|id| valid_id(id)) else {
+            continue;
+        };
+        let Ok(meta) = load_meta(ws, project, &id) else {
+            continue;
+        };
+        let mine = match &meta.copy_of {
+            Some(of) => of == post_id,
+            None => legacy(&id),
+        };
+        if mine && meta.post_id.is_none() {
+            let untouched = meta.versions.len() <= 1 && meta.notes.is_empty() && !super::chat::store_file(ws, &context(project, &id)).exists();
+            copies.push((meta.updated_at, id, untouched));
+        }
+    }
+    copies.sort();
+    let (_, keep, _) = copies.pop()?;
+    for (_, id, untouched) in copies {
+        if untouched {
+            let _ = remove(ws, project, &id);
+        }
+    }
+    Some(keep)
 }
 
 // ---------------------------------------------------------------- modifications
@@ -384,6 +425,52 @@ mod tests {
         assert_eq!(unique_id(&used, "nouvelle-video"), "nouvelle-video-2");
         assert_eq!(unique_id(&used, "duel-bis"), "duel-bis-2");
         assert_eq!(unique_id(&used, "autre"), "autre");
+    }
+
+    /// Une vidéo déjà partie s'ouvre toujours dans la même copie ; les anciennes copies jamais touchées
+    /// (`-bis`, `-bis-2`… d'avant `copy_of`) se réduisent à une seule.
+    #[test]
+    fn a_sent_video_reopens_its_copy() {
+        use crate::engine::editor;
+        let real = Workspace::locate().unwrap();
+        let tmp = std::env::temp_dir().join(format!("tm-atelier-copy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("config/games")).unwrap();
+        fs::copy(real.config().join("studio.json"), tmp.join("config/studio.json")).unwrap();
+        let ws = Workspace::at(&tmp).unwrap();
+        let mut form = editor::blank_form();
+        form.name = "Essai".into();
+        form.kind = "perso".into();
+        form.formats = vec!["video".into()];
+        form.platforms = vec!["instagram".into()];
+        let project = editor::save(&ws, &form).unwrap();
+        let post = serde_json::json!([{ "id": "duel", "pillar": "jeu", "hook": "Un *duel*", "scenes": [{ "image": "a" }, { "image": "b", "text": "Qui gagne ?" }],
+            "caption": "c", "hashtags": [], "youtubeTitle": "t" }]);
+        fs::write(ws.game_dir(&project).join("posts.json"), post.to_string()).unwrap();
+        state::update_post(&ws, &state::key(&project, "duel"), |e| e.status = Some(Status::Scheduled)).unwrap();
+
+        assert!(open_post(&ws, &project, "duel", false).is_err(), "une vidéo partie ne s'ouvre qu'en copie");
+        let first = open_post(&ws, &project, "duel", true).unwrap();
+        assert_eq!(first, "duel-bis");
+        assert_eq!(open_post(&ws, &project, "duel", true).unwrap(), first);
+
+        // Copies faites par la 0.5.0 : sans `copy_of`, une par clic.
+        let mut meta = load_meta(&ws, &project, &first).unwrap();
+        meta.copy_of = None;
+        for id in ["duel-bis", "duel-bis-2", "duel-bis-3"] {
+            save_meta(&ws, &project, id, &meta).unwrap();
+            write_work(&ws, &project, id, &meta.versions[0].post).unwrap();
+        }
+        let kept = open_post(&ws, &project, "duel", true).unwrap();
+        let left: Vec<String> = fs::read_dir(meta_dir(&ws, &project)).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, vec![format!("{kept}.json")], "les doublons jamais touchés partent à la corbeille");
+
+        // Ajoutée au calendrier, la copie devient une vidéo à part : la suivante est une nouvelle copie.
+        let mut meta = load_meta(&ws, &project, &kept).unwrap();
+        meta.post_id = Some(kept.clone());
+        save_meta(&ws, &project, &kept, &meta).unwrap();
+        assert_ne!(open_post(&ws, &project, "duel", true).unwrap(), kept);
+        let _ = fs::remove_dir_all(&tmp);
     }
 
     #[test]

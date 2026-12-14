@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use super::assets::{self, AssetEntry, Manifest};
-use super::atelier::{Preview, FPS};
+use super::atelier::Preview;
 use super::config::{self, Game, ImageDef, Post, Zone};
 use super::render;
 use super::workspace::Workspace;
@@ -294,17 +294,7 @@ fn preview(ws: &Workspace, game: &Game) -> Result<Preview> {
         "hashtags": [],
         "youtubeTitle": "",
     }))?;
-    let job = render::build_job(ws, &game, &post, &manifest)?;
-    let scenes: Vec<u32> = job.props["scenes"].as_array().into_iter().flatten().map(|s| s["frames"].as_u64().unwrap_or(0) as u32).collect();
-    let end_frames = job.props["endCard"]["frames"].as_u64().unwrap_or(0) as u32;
-    Ok(Preview {
-        frames: scenes.iter().sum::<u32>() + end_frames,
-        props: job.props,
-        fps: FPS,
-        scenes,
-        end_frames,
-        assets_dir: ws.assets().to_string_lossy().into_owned(),
-    })
+    Preview::of(ws, render::build_job(ws, &game, &post, &manifest)?)
 }
 
 #[cfg(test)]

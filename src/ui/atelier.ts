@@ -5,7 +5,7 @@ import { onClipClick } from './atelierClip';
 import { autoVoice, onVoiceClick, stopVoice } from './atelierVoice';
 import { addNote, pick, save, sendNotes, setPostField, setSceneField, toCalendar } from './atelierEdit';
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
-import { mountPlayer, playerProps } from './atelierPlayer';
+import { montageOf, mountPlayer, playerProps } from './atelierPlayer';
 import {
   barView, clock, emptyChat, notesView, pinsView, sceneStart, showOffset, sideView, transportView, videoMusic, workView, type SideTab,
 } from './atelierView';
@@ -14,7 +14,7 @@ import { draftList } from './drafts';
 import { analyse } from './media';
 import { prefillChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
-import { PILLAR_LABEL } from './format';
+import { PILLAR_LABEL, esc } from './format';
 import { app, currentProject } from './state';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 
@@ -143,18 +143,25 @@ const resizer = new ResizeObserver(fitFrame);
 function renderStage(d: Detail) {
   const pv = d.preview;
   const message = $('#atelier-message');
-  if (!pv) {
+  // Le montage du projet (montages/) est compilé à part : son erreur prend la place de l'aperçu.
+  let montage, error = d.previewError;
+  try {
+    montage = pv ? montageOf(pv) : null;
+  } catch (e) {
+    error = String(e);
+  }
+  if (!pv || !montage) {
     A.player?.destroy();
     A.player = null;
     A.playerKey = '';
-    paint(message, `<p>${d.post ? `Aperçu impossible : ${d.previewError ?? 'vidéo incomplète'}` : 'L’aperçu apparaîtra ici dès que Claude aura écrit la vidéo.'}</p>`);
+    paint(message, `<p>${d.post ? `Aperçu impossible : ${esc(error ?? 'vidéo incomplète')}` : 'L’aperçu apparaîtra ici dès que Claude aura écrit la vidéo.'}</p>`);
     paint($('#atelier-transport'), '');
     paint($('#atelier-pins'), '');
     return;
   }
   paint(message, '');
   const props = playerProps(pv);
-  const key = JSON.stringify(props) + pv.frames;
+  const key = JSON.stringify(props) + pv.frames + (pv.montage?.signature ?? '');
   const el = $('#atelier-player');
   if (!A.player && el) {
     A.player = mountPlayer(el, props, pv.frames, pv.fps, {
@@ -164,9 +171,9 @@ function renderStage(d: Detail) {
         renderTransport();
       },
       error: (msg) => paint($('#atelier-message'), `<p>Aperçu impossible : ${msg}</p>`),
-    });
+    }, montage);
   } else if (A.player && key !== A.playerKey) {
-    A.player.update(props, pv.frames);
+    A.player.update(props, pv.frames, montage);
   }
   A.playerKey = key;
   renderTransport();

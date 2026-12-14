@@ -24,6 +24,7 @@ pub mod locale;
 pub mod manual;
 pub mod media;
 pub mod models;
+pub mod montage;
 pub mod music;
 pub mod notify;
 pub mod phone;

@@ -170,6 +170,7 @@ pub(crate) mod tests {
             objective: None,
             related: vec![],
             publish_modes: BTreeMap::new(),
+            montage: None,
             pillar_ids: vec![],
             locales: BTreeMap::new(),
             locale: None,
