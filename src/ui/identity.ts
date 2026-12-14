@@ -2,7 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as chooseFile } from '@tauri-apps/plugin-dialog';
 import type { VideoProps } from '../video/types';
 import type { Preview } from './atelierApi';
-import { mountPlayer, playerProps, type PlayerHandle } from './atelierPlayer';
+import { montageOf, mountPlayer, playerProps, type PlayerHandle } from './atelierPlayer';
 import { paint, painted } from './atelierState';
 import { ensureCss } from './carouselCanvas';
 import { esc } from './format';
@@ -215,9 +215,17 @@ function renderStage() {
     paint(message, `<p>${I.data?.previewError ? `Aperçu impossible : ${esc(I.data.previewError)}` : 'Chargement…'}</p>`);
     return;
   }
+  let montage;
+  try {
+    montage = montageOf(pv);
+  } catch (e) {
+    destroyPlayer();
+    paint(message, `<p>Aperçu impossible : ${esc(String(e))}</p>`);
+    return;
+  }
   paint(message, '');
   const props = previewProps(pv);
-  const key = JSON.stringify(props) + pv.frames;
+  const key = JSON.stringify(props) + pv.frames + (pv.montage?.signature ?? '');
   if (!I.player) {
     I.player = mountPlayer(el, props, pv.frames, pv.fps, {
       frame: (f) => {
@@ -232,9 +240,9 @@ function renderStage() {
         renderMoments();
       },
       error: (msg) => paint($('#identity-message'), `<p>Aperçu impossible : ${esc(msg)}</p>`),
-    });
+    }, montage);
   } else if (key !== I.playerKey) {
-    I.player.update(props, pv.frames);
+    I.player.update(props, pv.frames, montage);
   }
   I.playerKey = key;
 }

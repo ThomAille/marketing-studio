@@ -1,7 +1,7 @@
 //! Ce que l'interface montre de l'atelier : la liste des vidéos (et celles du calendrier), puis
 //! le détail d'une vidéo avec son aperçu jouable.
 
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
@@ -138,6 +138,41 @@ pub struct Preview {
     pub scenes: Vec<u32>,
     pub end_frames: u32,
     pub assets_dir: String,
+    /// Le montage propre au projet, compilé pour le lecteur (absent : celui de l'app).
+    pub montage: Option<PreviewMontage>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewMontage {
+    pub name: String,
+    pub signature: String,
+    /// Script qui définit `__montage` (scripts/build-montage.mjs).
+    pub code: String,
+}
+
+impl Preview {
+    /// Ce que le lecteur joue pour un rendu : ses props, et le montage du projet s'il en a un.
+    pub fn of(ws: &Workspace, job: render::RenderJob) -> Result<Self> {
+        let scenes: Vec<u32> = job.props["scenes"].as_array().into_iter().flatten().map(|s| s["frames"].as_u64().unwrap_or(0) as u32).collect();
+        let end_frames = job.props["endCard"]["frames"].as_u64().unwrap_or(0) as u32;
+        let montage = match job.montage {
+            Some(m) => {
+                let code = crate::engine::montage::preview_code(ws, &m.file, &m.signature).map_err(|e| anyhow!("Montage « {} » : {e:#}", m.name))?;
+                Some(PreviewMontage { name: m.name, signature: m.signature, code })
+            }
+            None => None,
+        };
+        Ok(Preview {
+            frames: scenes.iter().sum::<u32>() + end_frames,
+            props: job.props,
+            fps: FPS,
+            scenes,
+            end_frames,
+            assets_dir: ws.assets().to_string_lossy().into_owned(),
+            montage,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -188,17 +223,7 @@ fn voice_state(ws: &Workspace, game: &Game, post: &Post) -> VoiceState {
 
 fn preview_of(ws: &Workspace, game: &Game, post: &Post) -> Result<Preview> {
     let manifest = assets::sync_game(ws, game).unwrap_or_else(|_| assets::read_manifest(ws, &game.unit()));
-    let job = render::build_job(ws, game, post, &manifest)?;
-    let scenes: Vec<u32> = job.props["scenes"].as_array().into_iter().flatten().map(|s| s["frames"].as_u64().unwrap_or(0) as u32).collect();
-    let end_frames = job.props["endCard"]["frames"].as_u64().unwrap_or(0) as u32;
-    Ok(Preview {
-        frames: scenes.iter().sum::<u32>() + end_frames,
-        props: job.props,
-        fps: FPS,
-        scenes,
-        end_frames,
-        assets_dir: ws.assets().to_string_lossy().into_owned(),
-    })
+    Preview::of(ws, render::build_job(ws, game, post, &manifest)?)
 }
 
 pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {

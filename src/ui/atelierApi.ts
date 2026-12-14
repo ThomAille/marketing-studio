@@ -64,7 +64,16 @@ export type Listing = { drafts: DraftSummary[]; calendar: CalendarPost[] };
 
 export type Note = { id: string; at: string; version: number; frame: number; x?: number; y?: number; text: string; sent: boolean };
 
-export type Preview = { props: VideoProps; fps: number; frames: number; scenes: number[]; endFrames: number; assetsDir: string };
+/** `montage` : celui du projet (config/games/<projet>/montages/), compilé pour le lecteur ; absent : celui de l'app. */
+export type Preview = {
+  props: VideoProps;
+  fps: number;
+  frames: number;
+  scenes: number[];
+  endFrames: number;
+  assetsDir: string;
+  montage: { name: string; signature: string; code: string } | null;
+};
 
 export type Detail = {
   id: string;

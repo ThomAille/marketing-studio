@@ -178,7 +178,7 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
                 "- `{id}` : « {name} » ({status}, en {lang}, {account}) — config/games/{id}/ : product.md (fiche produit, \
                  à lire avant de répondre sur ce projet), game.json (règles, captures et zones, identité), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
                  dossier, étiquettes et description corrigée qui prime sur celle de Claude), \
-                 posts.json (réserve de vidéos), atelier/ (vidéos en cours), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
+                 posts.json (réserve de vidéos), atelier/ (vidéos en cours), montages/ (montage propre au projet, choisi par game.json › montage), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
                  strategy/ (la Stratégie)",
                 id = g.id,
                 name = g.name,
@@ -235,6 +235,17 @@ Avant de modifier un fichier, dis en une phrase ce que tu vas changer. Tes modif
 config/studio.json passent selon le mode choisi par l'utilisateur ; toute autre modification lui est demandée. Pour une \
 fiche App Store ou Google Play, le site ou le code du jeu, donne plutôt le texte prêt à copier et dis où le coller. \
 Ne lis jamais le fichier .env (secrets).
+
+Montage des vidéos : les fichiers de l'app (src/, scripts/, config/prompts, config/methods, config/defaults) sont remplacés à \
+chaque lancement, ne les modifie jamais. Pour un montage propre à un projet (son style à lui), écris \
+config/games/<jeu>/montages/<nom>.tsx (nom en minuscules et tirets) : un composant React exporté par défaut, qui reçoit les props \
+de la vidéo (`VideoProps`, src/video/types.ts) et rend toute la vidéo en 1080×1920 à 30 images/s (les scènes, puis l'écran de \
+fin ; l'app fixe la durée). Pars du montage de l'app (src/video/ShortVideo.tsx) ; importe `react`, `remotion` et les briques de \
+l'app depuis '@studio/video' (src/video/kit.ts : ShortVideo, Hook, TextCard, Screenshot, EndCard, asset, useBrandFonts…), et si \
+besoin d'autres fichiers du dossier montages/. Puis mets `\"montage\": \"<nom>\"` dans game.json : l'aperçu de l'Atelier et les \
+vidéos montées utilisent alors ce même fichier (celles pas encore parties sont refaites) ; retire-le pour revenir au montage de \
+l'app. Un montage qui ne compile pas s'affiche en erreur à la place de l'aperçu. Du code de montage modifié à la main dans src/video \
+a pu être mis de côté dans data/sauvegardes/ au lancement : reprends-le de là si l'utilisateur en parle.
 
 Sections de la Stratégie (onglets Positionnement, Contenu, Calendrier pour la réserve d'idées, Lancement, Croissance, et le \
 Bilan) : chacune est un fichier config/games/<jeu>/strategy/<section>.json construit avec une méthode OpenClaudia. Avant d'en écrire une, \

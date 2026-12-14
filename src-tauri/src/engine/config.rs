@@ -275,6 +275,9 @@ pub struct Game {
     /// Mode choisi pour ce projet, par réseau (« auto » ou « draft ») ; absent : celui des Réglages.
     #[serde(default)]
     pub publish_modes: BTreeMap<String, String>,
+    /// Montage propre au projet (montage.rs) : config/games/<projet>/montages/<montage>.tsx ; absent : celui de l'app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub montage: Option<String>,
     /// Piliers définis par la stratégie de contenu (strategy/content.json).
     #[serde(skip)]
     pub pillar_ids: Vec<String>,

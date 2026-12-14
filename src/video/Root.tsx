@@ -33,15 +33,21 @@ const calculateMetadata: CalculateMetadataFunction<VideoProps> = ({ props }) => 
   durationInFrames: totalFrames(props),
 });
 
-export const Root: React.FC = () => (
-  <Composition
-    id="ShortVideo"
-    component={ShortVideo}
-    width={1080}
-    height={1920}
-    fps={30}
-    durationInFrames={totalFrames(sample)}
-    defaultProps={sample}
-    calculateMetadata={calculateMetadata}
-  />
-);
+/** La composition des vidéos, avec le montage de l'app ou celui d'un projet (montage-entry.tsx). */
+export const makeRoot = (component: React.FC<VideoProps>): React.FC => {
+  const Root: React.FC = () => (
+    <Composition
+      id="ShortVideo"
+      component={component}
+      width={1080}
+      height={1920}
+      fps={30}
+      durationInFrames={totalFrames(sample)}
+      defaultProps={sample}
+      calculateMetadata={calculateMetadata}
+    />
+  );
+  return Root;
+};
+
+export const Root = makeRoot(ShortVideo);

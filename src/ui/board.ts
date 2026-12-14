@@ -82,7 +82,7 @@ function videoCard(p: Project, c: CalendarPost): Card | null {
   const when = c.slot ? dateShort(c.slot) : '';
   return {
     col, format: 'video', title: plainHook(c.hook), sort: c.slot ?? '',
-    html: `<button class="kc" ${videoOpen(c)} title="${c.draft ? 'Ouvrir dans l’éditeur' : c.status === 'published' ? 'Déjà partie : en faire une copie à retoucher' : 'Ouvrir dans l’éditeur'}">
+    html: `<button class="kc" ${videoOpen(c)} title="${c.draft ? 'Ouvrir dans l’éditeur' : c.status === 'published' ? 'Déjà partie : ouvrir sa copie à retoucher' : c.status === 'scheduled' ? 'Déjà programmée : ouvrir sa copie à retoucher' : 'Ouvrir dans l’éditeur'}">
       <span class="kc-r"><span class="kc-thumb video">${thumbOf(p, c.image)}</span><span class="kc-tt">${hookHtml(c.hook)}</span></span>
       <span class="kc-m">${fmt('video')}</span>
       <span class="kc-m">${c.status === 'failed' ? stepChip('echec') : ''}<span class="mono">${esc(when)}</span>${c.status === 'published' ? '' : howChip(true)}</span></button>`,

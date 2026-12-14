@@ -10,6 +10,10 @@ use super::{Question, QuestionOption};
 const TOOLS: &str = "Skill,WebSearch,WebFetch,Read,Glob,Grep,Edit,Write,Bash,AskUserQuestion,ExitPlanMode,TodoWrite";
 const SECRETS: &str = "Read(./.env),Edit(./.env),Write(./.env)";
 const WRITING: &str = "Edit,Write,NotebookEdit";
+/// Les fichiers de l'app, remplacés à chaque lancement (install.rs) : un montage propre à un projet va dans
+/// config/games/<projet>/montages/.
+const APP_CODE: &str = "Edit(./src/**),Write(./src/**),Edit(./scripts/**),Write(./scripts/**),Edit(./config/prompts/**),Write(./config/prompts/**),\
+Edit(./config/methods/**),Write(./config/methods/**),Edit(./config/defaults/**),Write(./config/defaults/**)";
 /// Toute commande et toute écriture passent par l'app (`rights::decide`) : sans cette règle, une méthode dont l'en-tête
 /// contient `allowed-tools: Bash` lancerait des commandes sans l'accord de l'utilisateur.
 const ASK: &str = r#"{"permissions":{"ask":["Bash","Edit","Write","NotebookEdit"]}}"#;
@@ -37,7 +41,7 @@ pub fn claude_args(s: &Setup) -> Vec<String> {
     if matches!(s.mode, Mode::EditAuto | Mode::Auto) {
         allowed.extend(["Edit(./config/games/**)", "Write(./config/games/**)", "Edit(./config/studio.json)"].map(String::from));
     }
-    let disallowed = if s.mode.writes() { SECRETS.to_string() } else { format!("{WRITING},{SECRETS}") };
+    let disallowed = if s.mode.writes() { format!("{SECRETS},{APP_CODE}") } else { format!("{WRITING},{SECRETS}") };
     let mut args: Vec<String> = [
         "-p",
         "--input-format",
@@ -169,6 +173,11 @@ mod tests {
         assert!(edit_auto.ends_with("--model opus --append-system-prompt R --resume s"));
         let manual = args(Mode::Manual);
         assert!(!manual.contains("Edit(./config/games/**)"));
+        // Le code de l'app est remplacé à chaque lancement : Claude n'y écrit jamais, même avec l'accord.
+        for mode in [Mode::Manual, Mode::EditAuto, Mode::Auto] {
+            let disallowed = args(mode).split("--disallowedTools ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+            assert!(disallowed.contains("Edit(./src/**)") && disallowed.contains("Write(./scripts/**)"), "{disallowed}");
+        }
         assert!(args(Mode::Read).contains("--disallowedTools Edit,Write,NotebookEdit,Read(./.env)"));
         assert!(args(Mode::Plan).contains("--permission-mode plan"));
         // Quel que soit le mode, une méthode ne s'autorise rien elle-même.

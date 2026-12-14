@@ -1,7 +1,11 @@
 import { Player, type PlayerRef } from '@remotion/player';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import React, { createRef } from 'react';
+import * as ReactAll from 'react';
+import * as jsxRuntime from 'react/jsx-runtime';
 import { createRoot } from 'react-dom/client';
+import * as remotion from 'remotion';
+import * as kit from '../video/kit';
 import { ShortVideo } from '../video/ShortVideo';
 import type { VideoProps } from '../video/types';
 import type { Preview } from './atelierApi';
@@ -10,6 +14,28 @@ import type { Preview } from './atelierApi';
  * Le lecteur de l'Atelier : la composition Remotion jouée directement dans l'app, sans rendu mp4.
  * Le reste de l'interface est en TypeScript sans React : ce module monte React pour le seul lecteur.
  */
+
+type Montage = React.FC<VideoProps>;
+
+// Ce qu'un montage de projet importe, compilé par scripts/build-montage.mjs : les modules de l'app.
+(globalThis as Record<string, unknown>).__studioModules = { react: ReactAll, 'react/jsx-runtime': jsxRuntime, remotion, '@studio/video': kit };
+
+const compiled = new Map<string, Montage>();
+
+/** Le composant de la vidéo : le montage du projet (config/games/<projet>/montages/), sinon celui de l'app. */
+export function montageOf(pv: Preview): Montage {
+  const m = pv.montage;
+  if (!m) return ShortVideo;
+  const key = `${m.name}:${m.signature}`;
+  let c = compiled.get(key);
+  if (!c) {
+    const mod = new Function(`${m.code}\nreturn __montage;`)() as { default?: unknown } | undefined;
+    if (typeof mod?.default !== 'function') throw new Error(`le montage « ${m.name} » n’exporte pas de composant par défaut`);
+    c = mod.default as Montage;
+    compiled.set(key, c);
+  }
+  return c;
+}
 
 const assetUrl = (pv: Preview, rel: string | null) => (rel ? convertFileSrc(`${pv.assetsDir}/${rel}`) : null);
 
@@ -29,7 +55,7 @@ export function playerProps(pv: Preview): VideoProps {
 }
 
 export type PlayerHandle = {
-  update(props: VideoProps, frames: number): void;
+  update(props: VideoProps, frames: number, montage?: Montage): void;
   seek(frame: number): void;
   toggle(): void;
   pause(): void;
@@ -46,10 +72,10 @@ const Failed: React.FC<{ error: Error }> = ({ error }) => (
   </div>
 );
 
-export function mountPlayer(el: HTMLElement, props: VideoProps, frames: number, fps: number, on: Listeners): PlayerHandle {
+export function mountPlayer(el: HTMLElement, props: VideoProps, frames: number, fps: number, on: Listeners, montage: Montage = ShortVideo): PlayerHandle {
   const root = createRoot(el);
   const ref = createRef<PlayerRef>();
-  let current = { props, frames: Math.max(1, frames) };
+  let current = { props, frames: Math.max(1, frames), montage };
   let attached: PlayerRef | null = null;
   let lastFrame = 0;
 
@@ -75,7 +101,7 @@ export function mountPlayer(el: HTMLElement, props: VideoProps, frames: number, 
     root.render(
       <Player
         ref={ref}
-        component={ShortVideo}
+        component={current.montage}
         inputProps={current.props}
         durationInFrames={current.frames}
         fps={fps}
@@ -96,9 +122,9 @@ export function mountPlayer(el: HTMLElement, props: VideoProps, frames: number, 
   draw();
 
   return {
-    update(props, frames) {
+    update(props, frames, montage = current.montage) {
       const keep = Math.min(lastFrame, Math.max(0, frames - 1));
-      current = { props, frames: Math.max(1, frames) };
+      current = { props, frames: Math.max(1, frames), montage };
       draw();
       requestAnimationFrame(() => requestAnimationFrame(() => ref.current?.seekTo(keep)));
     },

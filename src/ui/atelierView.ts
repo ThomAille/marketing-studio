@@ -237,7 +237,7 @@ const sceneCard = (p: Project, d: Detail, i: number, selected: boolean) => {
 };
 
 /** Le modèle de montage ; ceux que la stratégie de contenu donne au pilier sont marqués. */
-const templatePicker = (post: Post, advised: string[]) => {
+const templatePicker = (post: Post, advised: string[], montage: string | null) => {
   if (!templates.length) return '';
   const current = typeof post.template === 'string' ? post.template : 'classique';
   const chosen = templates.find((t) => t.id === current);
@@ -246,13 +246,14 @@ const templatePicker = (post: Post, advised: string[]) => {
       .map((t) => `<button class="template-chip ${t.id === current ? 'on' : ''}" data-template="${esc(t.id)}" title="${esc(t.summary)}">${esc(t.name)}${advised.includes(t.id) ? `<i title="Conseillé pour ce pilier par la stratégie de contenu">${icon('sparkles', 11)}</i>` : ''}</button>`)
       .join('')}</div>
     ${chosen ? `<p class="muted small-text">${esc(chosen.summary)}<br /><span class="template-source">Format OpenClaudia : ${esc(chosen.source)}</span></p>` : ''}
+    ${montage ? `<p class="muted small-text">Montage du projet : « ${esc(montage)} » (dossier montages/ du projet). L’aperçu et la vidéo montée l’utilisent tous deux.</p>` : ''}
   </div>`;
 };
 
 const scenesTab = (p: Project, d: Detail, selected: number | null, advised: string[]) => {
   const post = d.post!;
   return `
-    ${templatePicker(post, advised)}
+    ${templatePicker(post, advised, d.preview?.montage?.name ?? null)}
     ${voiceBlock(d)}
     <label class="hook-field">Accroche ${counter(post.hook, 70)}<textarea rows="2" data-post-field="hook">${esc(post.hook)}</textarea>
       <span class="muted small-text">*mot* pour le mettre en couleur</span></label>

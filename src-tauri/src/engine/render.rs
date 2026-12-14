@@ -35,6 +35,14 @@ pub struct RenderJob {
     pub video_rel: String,
     pub poster_rel: String,
     pub hash: String,
+    /// Montage propre au projet (montage.rs) : son nom, son fichier et son empreinte.
+    pub montage: Option<Montage>,
+}
+
+pub struct Montage {
+    pub name: String,
+    pub file: PathBuf,
+    pub signature: String,
 }
 
 fn stable_hash(s: &str) -> u64 {
@@ -164,17 +172,22 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
     if let Some(t) = post.template.as_deref().filter(|t| *t != super::templates::DEFAULT) {
         props["template"] = json!(t);
     }
-    let hash = format!("{:016x}", stable_hash(&format!("{TEMPLATE_VERSION}\n{props}")));
+    let montage = super::montage::of(ws, game)?.map(|(name, file)| Montage { signature: super::montage::signature(&file), name, file });
+    // Le montage du projet compte dans l'empreinte : le changer refait les vidéos pas encore parties.
+    let hash = match &montage {
+        Some(m) => format!("{:016x}", stable_hash(&format!("{TEMPLATE_VERSION}\n{props}\nmontage {} {}", m.name, m.signature))),
+        None => format!("{:016x}", stable_hash(&format!("{TEMPLATE_VERSION}\n{props}"))),
+    };
     let video_rel = format!("renders/{unit}/{}.mp4", post.id);
     let poster_rel = format!("renders/{unit}/{}.jpg", post.id);
-    Ok(RenderJob { key: post_key, out: ws.data().join(&video_rel), poster: ws.data().join(&poster_rel), props, video_rel, poster_rel, hash })
+    Ok(RenderJob { key: post_key, out: ws.data().join(&video_rel), poster: ws.data().join(&poster_rel), props, video_rel, poster_rel, hash, montage })
 }
 
 pub fn is_fresh(ws: &Workspace, entry: Option<&PostState>, job: &RenderJob) -> bool {
     entry.and_then(|e| e.render.as_ref()).is_some_and(|r| r.hash == job.hash && ws.data().join(&r.video).is_file())
 }
 
-/// Rend les vidéos avec Remotion (un seul bundle pour toute la liste) et note le résultat dans l'état.
+/// Rend les vidéos avec Remotion (un bundle par montage) et note le résultat dans l'état.
 /// Renvoie les clés rendues avec succès.
 pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger) -> Result<Vec<String>> {
     if jobs.is_empty() {
@@ -187,7 +200,7 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
     let payload = json!({
         "publicDir": ws.assets(),
         "jobs": jobs.iter().map(|j| json!({
-            "id": j.key, "props": j.props, "out": j.out, "poster": j.poster,
+            "id": j.key, "props": j.props, "out": j.out, "poster": j.poster, "montage": j.montage.as_ref().map(|m| &m.file),
         })).collect::<Vec<_>>(),
     });
     fs::write(&jobs_file, serde_json::to_vec(&payload)?)?;

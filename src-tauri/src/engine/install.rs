@@ -3,7 +3,9 @@
 //! préparé à chaque lancement à partir des fichiers livrés dans l'app (Contents/Resources/seed) :
 //!
 //! - les fichiers de l'app (prompts, méthodes marketing, police par défaut, gabarits vidéo, script de rendu, liste des
-//!   dépendances du moteur vidéo) sont remplacés à chaque lancement, pour suivre les mises à jour ;
+//!   dépendances du moteur vidéo) sont remplacés à chaque lancement, pour suivre les mises à jour ; le code du
+//!   montage modifié à la main est d'abord mis de côté dans data/sauvegardes/ (un montage propre à un projet
+//!   va dans config/games/<projet>/montages/, voir montage.rs) ;
 //! - ceux de l'utilisateur sont créés vides une seule fois, puis jamais touchés : config/games/
 //!   (aucun projet), data/ (aucun historique), .env (secrets vides, droits 600) et
 //!   config/studio.json (réglages neutres, copiés par `Workspace::at`).
@@ -13,6 +15,7 @@
 //! processeur.
 
 use anyhow::{anyhow, bail, Context, Result};
+use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -22,13 +25,30 @@ use std::sync::Mutex;
 
 use super::bins;
 use super::journal::Logger;
+use super::montage::tree_hash;
 use super::workspace::Workspace;
 
 /// App construite pour être installée seule (le .dmg de la CI).
 pub const STANDALONE: bool = cfg!(feature = "standalone");
 
 /// Fichiers livrés par l'app et remplacés à chaque lancement, relatifs au dossier de travail.
-pub const APP_FILES: &[&str] = &["config/prompts", "config/methods", "config/defaults", "config/studio.example.json", "scripts/render-video.mjs", "scripts/models", "src/video", "package.json"];
+pub const APP_FILES: &[&str] = &[
+    "config/prompts",
+    "config/methods",
+    "config/defaults",
+    "config/studio.example.json",
+    "scripts/render-video.mjs",
+    "scripts/build-montage.mjs",
+    "scripts/models",
+    "src/video",
+    "package.json",
+];
+/// Le code du montage : mis de côté avant d'être remplacé s'il a été modifié à la main.
+const KEPT_IF_CHANGED: &[&str] = &["src/video", "scripts/render-video.mjs", "scripts/build-montage.mjs"];
+/// Empreintes de ce code tel que l'app l'a installé, pour reconnaître une modification à la main.
+const INSTALLED: &str = ".app-files.json";
+/// Où va le code de l'app modifié à la main, avant d'être remplacé.
+pub const BACKUPS: &str = "data/sauvegardes";
 /// Modèle du .env, livré sans point pour ne pas être un fichier caché dans l'app.
 pub const ENV_EXAMPLE: &str = "env.example";
 
@@ -56,13 +76,60 @@ pub fn prepare(root: &Path, seed: &Path) -> Result<()> {
     for dir in ["config/games", "data"] {
         fs::create_dir_all(root.join(dir)).with_context(|| format!("Création de {}", root.join(dir).display()))?;
     }
+    let marks_file = root.join(INSTALLED);
+    let mut marks: BTreeMap<String, String> = fs::read_to_string(&marks_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let stamp = chrono::Local::now().format("%Y-%m-%d %Hh%M %S").to_string();
     for rel in APP_FILES {
-        replace(&seed.join(rel), &root.join(rel)).with_context(|| format!("Installation de {rel}"))?;
+        let (src, dst) = (seed.join(rel), root.join(rel));
+        let watched = KEPT_IF_CHANGED.contains(rel);
+        if watched && changed_by_hand(&src, &dst, marks.get(*rel)) {
+            save_aside(root, rel, &stamp).with_context(|| format!("Sauvegarde de {rel}"))?;
+        }
+        replace(&src, &dst).with_context(|| format!("Installation de {rel}"))?;
+        if let Some(h) = watched.then(|| tree_hash(&dst)).flatten() {
+            marks.insert(rel.to_string(), h);
+        }
     }
+    fs::write(&marks_file, serde_json::to_string_pretty(&marks)? + "\n").context("Empreintes des fichiers de l'app")?;
     let env = root.join(".env");
     if !env.exists() {
         fs::copy(seed.join(ENV_EXAMPLE), &env).context("Création du .env")?;
         fs::set_permissions(&env, fs::Permissions::from_mode(0o600)).context("Droits du .env")?;
+    }
+    Ok(())
+}
+
+/// Le fichier (ou dossier) installé diffère de ce que l'app y avait mis. Sans empreinte (première
+/// version qui les note), on le compare à celui de l'app : une ancienne version est alors aussi mise de côté.
+fn changed_by_hand(src: &Path, dst: &Path, installed: Option<&String>) -> bool {
+    let Some(now) = tree_hash(dst) else {
+        return false;
+    };
+    match installed {
+        Some(h) => *h != now,
+        None => tree_hash(src).as_ref() != Some(&now),
+    }
+}
+
+/// Copie `rel` dans data/sauvegardes/<date>/, avec un mot d'explication.
+fn save_aside(root: &Path, rel: &str, stamp: &str) -> Result<()> {
+    let dir = root.join(BACKUPS).join(stamp);
+    let (src, dst) = (root.join(rel), dir.join(rel));
+    if src.is_dir() {
+        copy_dir(&src, &dst)?;
+    } else {
+        fs::create_dir_all(dst.parent().unwrap_or(&dir))?;
+        fs::copy(&src, &dst)?;
+    }
+    let note = dir.join("LISEZMOI.txt");
+    if !note.exists() {
+        fs::write(
+            &note,
+            "Ces fichiers de l'app Marketing Studio avaient été modifiés à la main (ou venaient d'une ancienne version).\n\
+             L'app remplace ses propres fichiers à chaque lancement : ils ont été mis de côté ici avant d'être remplacés.\n\n\
+             Pour garder un montage vidéo propre à un projet, demande à l'assistant de le reprendre dans\n\
+             config/games/<projet>/montages/ : ce dossier-là n'est jamais remplacé.\n",
+        )?;
     }
     Ok(())
 }
@@ -308,6 +375,36 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Le code du montage modifié à la main est mis de côté avant d'être remplacé ; celui de l'app, non.
+    #[test]
+    fn hand_edits_of_the_montage_code_are_saved_aside() {
+        let dir = scratch("aside");
+        let (seed, root) = (dir.join("seed"), dir.join("Marketing Studio"));
+        seed_at(&seed);
+        let saved = || root.join(BACKUPS);
+        prepare(&root, &seed).unwrap();
+        prepare(&root, &seed).unwrap();
+        assert!(!saved().exists(), "rien n'a été modifié");
+
+        fs::write(root.join("src/video/ShortVideo.tsx"), "// carnet").unwrap();
+        fs::write(root.join("src/video/Carnet.tsx"), "// nouveau").unwrap();
+        prepare(&root, &seed).unwrap();
+        let stamp = fs::read_dir(saved()).unwrap().flatten().next().unwrap().path();
+        assert_eq!(fs::read_to_string(stamp.join("src/video/ShortVideo.tsx")).unwrap(), "// carnet");
+        assert!(stamp.join("src/video/Carnet.tsx").is_file());
+        assert!(stamp.join("LISEZMOI.txt").is_file());
+        assert!(!stamp.join("scripts").exists(), "seul ce qui a changé est mis de côté");
+        assert!(!root.join("src/video/Carnet.tsx").exists());
+        assert_eq!(fs::read_to_string(root.join("src/video/ShortVideo.tsx")).unwrap(), fs::read_to_string(repo().join("src/video/ShortVideo.tsx")).unwrap());
+
+        // Un dossier d'une version qui ne notait pas les empreintes : comparé à celui de l'app.
+        fs::remove_dir_all(saved()).unwrap();
+        fs::remove_file(root.join(INSTALLED)).unwrap();
+        prepare(&root, &seed).unwrap();
+        assert!(!saved().exists(), "identique à celui de l'app");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// Essai réel, avec npm et le réseau, dans un dossier vierge :
     /// `cargo test --lib --features standalone live_video_engine -- --ignored --nocapture`.
     #[tokio::test]
@@ -351,7 +448,8 @@ mod tests {
                 let Some(spec) = line.split(" from '").nth(1).and_then(|s| s.split('\'').next()) else {
                     continue;
                 };
-                if spec.starts_with('.') || spec.starts_with("node:") {
+                // `@studio/…` : les alias que render-video.mjs donne au montage d'un projet.
+                if spec.starts_with('.') || spec.starts_with("node:") || spec.starts_with("@studio/") {
                     continue;
                 }
                 let package =
