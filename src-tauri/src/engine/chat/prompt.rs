@@ -47,11 +47,11 @@ fn focus(ws: &Workspace, studio: &Studio, context: &str) -> String {
     let related: Vec<String> = game
         .related
         .iter()
-        .filter_map(|r| config::load_game(ws, r).ok().map(|g| format!("{} (config/games/{r}/ : product.md, strategy/review.json)", g.name)))
+        .filter_map(|r| config::load_game(ws, r).ok().map(|g| format!("{} (config/games/{r}/ : {}, strategy/review.json)", g.name, config::about(ws, r))))
         .collect();
     format!(
         "Contexte choisi par l'utilisateur : le projet « {name} » (`{id}`). Ne parle que de ce projet, sauf demande explicite. \
-Commence par lire config/games/{id}/product.md si tu ne l'as pas encore fait dans cette conversation.
+Commence par lire {about} si tu ne l'as pas encore fait dans cette conversation.
 Ce qu'est le projet : {kind}. Formats qu'il publie : {formats}. {validation}{objective}{related}{drafts}
 Réseaux actifs du projet : {networks}.
 Comptes du projet sur les réseaux :
@@ -60,6 +60,7 @@ Sites du projet (tu peux les lire avec WebFetch pour vérifier une info) :
 {sites}
 Communautés Reddit visées : {subs}.{fiche}",
         fiche = super::knowledge::project(ws, &game),
+        about = config::about(ws, &game.id),
         name = game.name,
         id = game.id,
         kind = kind_text(game.kind()),
@@ -179,8 +180,8 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
         .map(|g| {
             let account = g.upload_post_profile.clone().map(|p| format!("compte propre « {p} »")).unwrap_or_else(|| "compte studio".into());
             format!(
-                "- `{id}` : « {name} » ({status}, en {lang}, {account}) — config/games/{id}/ : product.md (fiche produit, \
-                 à lire avant de répondre sur ce projet), game.json (règles, captures et zones, identité), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
+                "- `{id}` : « {name} » ({status}, en {lang}, {account}) — config/games/{id}/ : product.md (la fiche du projet, quand il en a une : \
+                 à lire avant de répondre sur ce projet ; un projet sans fiche n'a rien d'anormal), game.json (règles, captures et zones, identité), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
                  dossier, étiquettes et description corrigée qui prime sur celle de Claude), \
                  posts.json (réserve de vidéos), atelier/ (vidéos en cours), montages/ (montage propre au projet, choisi par game.json › montage), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
                  strategy/ (la Stratégie)",
@@ -337,7 +338,7 @@ fn atelier_rules(ws: &Workspace, context: &str) -> String {
     let strategy = if content.exists() {
         format!("config/games/{project}/strategy/content.json (piliers, formats, ton)")
     } else {
-        "pas encore de stratégie de contenu : appuie-toi sur product.md et le skill social-content".into()
+        format!("pas encore de stratégie de contenu : appuie-toi sur {} et le skill social-content", config::about(ws, project))
     };
     format!(
         "
@@ -365,6 +366,7 @@ Les retours « [0:04 · scène 2] » se lisent dans la vidéo montée, pas dans 
 - Rythme : 2 à 6 scènes de 1,2 à 5 s (`seconds` ; jusqu'à 10 s pour un clip), la première sans texte (l'accroche s'y \
 affiche) ; l'app ajoute l'écran de fin du projet (2,7 s).
 - {templates}
+{styles}
 - Voix off : {voice}
 - Ce qu'il faut dire et le format : {strategy}.{charter}
 - Les retours de l'utilisateur arrivent ainsi : « [0:04 · scène 2 · en haut à gauche] le texte est trop long ». Le moment, \
@@ -378,6 +380,7 @@ l'utilisateur corrigera en la regardant.",
             "Le fichier n'existe pas encore : c'est à toi de l'écrire."
         },
         templates = crate::engine::templates::guide(),
+        styles = crate::engine::video_style::guide(ws, project),
         voice = voice_rule(ws, project),
         id_rule = match atelier::linked_post(ws, project, id) {
             Some(pid) => format!("garde « {pid} » (la vidéo est déjà liée à ce post du calendrier)."),

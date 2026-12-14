@@ -6,6 +6,7 @@ use super::super::{carousel, config, drafts, publish, strategy};
 
 /// Les consignes de la conversation de création du projet.
 pub fn rules(ws: &Workspace, project: &str) -> String {
+    let about = config::about(ws, project);
     let dir = strategy::dir(&ws.game_dir(project));
     let content = dir.join("content.json");
     let mix = strategy::content_of(&ws.game_dir(project)).is_some_and(|c| !c.format_mix.is_empty());
@@ -16,7 +17,7 @@ pub fn rules(ws: &Workspace, project: &str) -> String {
 sur quel réseau (`formatMix`) : propose à l'utilisateur de la compléter (config/prompts/sections.md) quand le choix du format hésite"
         ),
         _ => format!(
-            "pas encore de stratégie de contenu (config/games/{project}/strategy/content.json) : appuie-toi sur product.md et les skills \
+            "pas encore de stratégie de contenu (config/games/{project}/strategy/content.json) : appuie-toi sur {about} et les skills \
 content-calendar et social-content, et propose à l'utilisateur de la construire (section « Stratégie de contenu »)"
         ),
     };
@@ -49,7 +50,7 @@ produits, avec plus de place à celui qui sort ou se vend en ce moment ; demande
 
 CRÉER UN CONTENU — l'utilisateur veut publier quelque chose et te demande quoi, et sous quelle forme. Tu es son stratège de contenu : \
 skills OpenClaudia content-calendar (le mélange, le rythme, la réserve d'idées) et social-content (le bon format pour chaque sujet et chaque réseau).
-- Lis d'abord : config/games/{project}/product.md ; {strategy} ; {ideas} ; et ce qui existe déjà, pour ne pas te répéter : les brouillons \
+- Lis d'abord : {about} ; {strategy} ; {ideas} ; et ce qui existe déjà, pour ne pas te répéter : les brouillons \
 config/games/{project}/drafts/ (posts texte, carrousels, images, stories ; l'en-tête dit le réseau, le format et l'état), les vidéos en cours \
 config/games/{project}/atelier/ et la réserve de vidéos posts.json.
 - Les formats que l'app sait faire :
@@ -102,9 +103,9 @@ pub fn text(ws: &Workspace, project: &str, id: &str) -> String {
     let charter = strategy::focus(ws, project) + &crate::engine::identity::charter::brief(ws, project);
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
-        format!("config/games/{project}/strategy/content.json (piliers, ton) et config/games/{project}/product.md")
+        format!("config/games/{project}/strategy/content.json (piliers, ton) et {}", super::super::config::about(ws, project))
     } else {
-        format!("config/games/{project}/product.md")
+        super::super::config::about(ws, project)
     };
     format!(
         "

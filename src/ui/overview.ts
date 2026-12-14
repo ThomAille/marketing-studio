@@ -91,7 +91,7 @@ function sources(p: Project): Source[] {
   const related = p.related.map((id) => app.projects.find((x) => x.id === id)?.name).filter(Boolean);
   if (related.length) out.push({ icon: 'overview', label: 'Tes autres projets', detail: `${related.join(', ')} : leurs bilans, nouveautés et chiffres`, state: 'Toujours à jour', todo: false });
   else if (p.kind === 'perso') out.push({ icon: 'overview', label: 'Tes autres projets', detail: 'ce que tu construis ailleurs, raconté ici', state: 'À choisir', todo: true });
-  out.push(p.product ? { icon: 'target', label: 'Fiche produit', detail: 'product.md : ce qu’on dit, ce qu’on ne dit jamais', state: 'Rédigée', todo: false } : { icon: 'target', label: 'Fiche produit', detail: 'product.md, rédigée avec Claude', state: 'À rédiger', todo: true });
+  out.push(p.product ? { icon: 'target', label: 'Fiche du projet', detail: 'product.md : ce qu’on dit, ce qu’on ne dit jamais', state: 'Rédigée', todo: false } : { icon: 'target', label: 'Fiche du projet', detail: 'product.md, rédigée avec Claude (facultative)', state: 'À rédiger', todo: true });
   return out;
 }
 
@@ -116,7 +116,7 @@ function todos(p: Project): Todo[] {
   const proposed = app.health?.runway?.find((r) => r.gameId === p.id)?.toValidate ?? 0;
   if (proposed) out.push({ icon: 'check', text: `${proposed} vidéo${proposed > 1 ? 's' : ''} proposée${proposed > 1 ? 's' : ''} par Claude, à valider avant de partir`, action: '<button class="small" data-page="atelier">Contenus</button>' });
   const runway = app.health?.runway?.find((r) => r.gameId === p.id && r.emptySoon > 0);
-  if (runway) out.push({ icon: 'alert', text: runway.writes ? 'La réserve de vidéos se vide bientôt' : 'Des créneaux vidéo à venir n’ont pas de vidéo validée : Claude n’en écrit que si tu le demandes', action: '<button class="small" data-page="atelier">Contenus</button>' });
+  if (runway) out.push({ icon: 'alert', text: 'Des créneaux vidéo à venir n’ont pas de vidéo : Claude n’en écrit que si tu le demandes', action: '<button class="small" data-page="atelier">Contenus</button>' });
   return out;
 }
 

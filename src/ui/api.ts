@@ -115,7 +115,7 @@ export type Health = {
   /** CLI Codex : elle dessine les images des diapositives. */
   codex: string | null;
   platforms: string[];
-  runway: { gameId: string; gameName: string; profile: string; queued: number; until: string | null; emptySoon: number; toValidate: number; writes: boolean }[];
+  runway: { gameId: string; gameName: string; profile: string; queued: number; until: string | null; emptySoon: number; toValidate: number }[];
   lastRun: RunSummary | null;
   configErrors: string[];
   direct: DirectStatus;
@@ -266,6 +266,7 @@ export type ProjectForm = {
   discordWebhookSet: boolean;
   sitePasswordsSet: string[];
   autoReplies: boolean;
+  commentTriage: boolean;
   kind: ProjectKind;
   formats: string[];
   validation: 'auto' | 'me' | 'hand';
@@ -348,7 +349,7 @@ export type CommentStats = {
 };
 
 export type CommentSettings = {
-  projects: { id: string; name: string; color: string; autoReplies: boolean }[];
+  projects: { id: string; name: string; color: string; autoReplies: boolean; commentTriage: boolean }[];
   reconnect: { network: string; account: string; name: string }[];
   chrome: boolean;
   dailyMax: number;
@@ -500,6 +501,7 @@ export const api = {
   draftCommentSend: (gameId: string, id: string, text: string) => invoke<void>('draft_comment_send', { gameId, id, text }),
   commentSettings: () => invoke<CommentSettings>('comment_settings'),
   setAutoReplies: (gameId: string, on: boolean) => invoke<void>('set_auto_replies', { gameId, on }),
+  setCommentTriage: (gameId: string, on: boolean) => invoke<void>('set_comment_triage', { gameId, on }),
   draftDiscord: (gameId: string, id: string) => invoke<void>('draft_discord', { gameId, id }),
   draftPublish: (gameId: string, id: string, site: string, publish: boolean) =>
     invoke<string>('draft_publish', { gameId, id, site, publish }),

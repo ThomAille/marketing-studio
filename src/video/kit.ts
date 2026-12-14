@@ -6,4 +6,5 @@ export * from './shared';
 export * from './parts';
 export * from './Shot';
 export * from './templates';
-export { ShortVideo } from './ShortVideo';
+export * from './free';
+export { CoverStill, ShortVideo } from './ShortVideo';

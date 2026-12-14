@@ -18,13 +18,6 @@ pub fn needed(game: &Game) -> bool {
     game.validated_by_hand()
 }
 
-/// Le passage du matin fait écrire des vidéos à Claude quand la réserve baisse. Pas dans un projet
-/// où l'utilisateur valide chaque post : il trierait des vidéos qu'il n'a pas demandées, et chacune
-/// coûte des tokens. Là, une vidéo s'écrit quand il la demande (Créer un contenu, une idée, le chat).
-pub fn writes_alone(game: &Game) -> bool {
-    !needed(game)
-}
-
 /// Empreinte du contenu validé (sans les traductions).
 pub fn mark(post: &Post) -> String {
     let mut value = serde_json::to_value(post).unwrap_or_default();
@@ -94,10 +87,8 @@ mod tests {
         let p = post("a");
         let mut st = State::default();
         assert!(!awaits(&g, &st, &p), "l'app publie seule");
-        assert!(writes_alone(&g), "et le passage du matin fait écrire des vidéos");
         g.validation = Some("hand".into());
         assert!(awaits(&g, &st, &p));
-        assert!(!writes_alone(&g), "rien ne s'écrit sans que l'utilisateur le demande");
         st.posts.insert(key(&g.id, "a"), PostState { status: Some(Status::Scheduled), ..Default::default() });
         assert!(!awaits(&g, &st, &p), "déjà partie : rien à valider");
     }

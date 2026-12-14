@@ -49,6 +49,66 @@ export type EndCardInput = {
 /** Modèle de montage (src-tauri/src/engine/templates.rs) ; absent : le classique. */
 export type Template = 'classique' | 'liste' | 'tuto' | 'defi' | 'recit' | 'avant-apres';
 
+/**
+ * Un élément d'un style vidéo, comme une diapositive libre de carrousel (src-tauri/src/engine/carousel/element.rs) :
+ * position et taille en % de l'écran, rôle (le texte de la vidéo qu'il montre), couleurs de la charte par leur nom.
+ */
+export type StyleElement = {
+  id: string;
+  type: 'text' | 'image' | 'shape' | 'decor';
+  role?: string;
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+  rot?: number;
+  opacity?: number;
+  shadow?: boolean;
+  locked?: boolean;
+  hidden?: boolean;
+  text?: string;
+  font?: 'titre' | 'texte';
+  size?: number;
+  weight?: number;
+  color?: string;
+  hi?: string;
+  align?: 'left' | 'center' | 'right';
+  lh?: number;
+  ls?: number;
+  upper?: boolean;
+  bg?: { style: string; color?: string };
+  /** Comment les mots entre astérisques ressortent : couleur, surligne, souligne, entoure. */
+  mark?: { style: string; font?: 'titre' };
+  list?: boolean;
+  src?: string;
+  prompt?: string;
+  frame?: string;
+  fit?: 'cover' | 'contain';
+  focus?: [number, number];
+  veil?: number;
+  shape?: string;
+  anim?: { effect: string; by?: string };
+};
+
+/** Un écran : son fond (absent : l'image de la scène), un voile, ses éléments. */
+export type StyleScreen = { background?: string; veil?: 'haut' | 'bas'; elements: StyleElement[] };
+
+/** Le style de la vidéo (src-tauri/src/engine/video_style.rs) : ses trois écrans, et ceux d'une seule scène. */
+export type VideoStyle = { hook: StyleScreen; scene: StyleScreen; end: StyleScreen; only: Record<string, StyleScreen> };
+
+/** Ce que les éléments désignent par leur nom : couleurs de la charte, tailles, compte, images, formes. */
+export type StyleLook = {
+  colors: Record<string, string>;
+  titleScale: number;
+  textScale: number;
+  handle: string;
+  images: Record<string, string>;
+  shapes?: Record<string, { svg: string; stretch: boolean }>;
+};
+
+/** La couverture du Reel : une image de la vidéo, ou une couverture dessinée. */
+export type CoverInput = { kind: 'image'; frame: number } | { kind: 'dessin'; elements: StyleElement[] };
+
 export type VideoProps = {
   template?: Template;
   hook: string;
@@ -56,6 +116,9 @@ export type VideoProps = {
   endCard: EndCardInput;
   brand: Brand;
   music: string | null;
+  style?: VideoStyle;
+  cover?: CoverInput;
+  look?: StyleLook;
 };
 
 export const totalFrames = (props: VideoProps): number =>

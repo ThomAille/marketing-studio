@@ -43,8 +43,8 @@ pub fn prompt(game: &Game, rules: &str, clips: &[Sampled], hints: &str) -> Strin
         .collect::<Vec<_>>()
         .join("\n");
     format!(
-        "Tu prépares la médiathèque marketing du projet « {name} » (jeu, app, produit, service ou personne : la fiche \
-config/games/{id}/product.md le décrit si tu as un doute). Voici des clips vidéo. Tu ne vois pas la vidéo elle-même : pour \
+        "Tu prépares la médiathèque marketing du projet « {name} » (jeu, app, produit, service ou personne : \
+config/games/{id}/game.json le décrit, et sa fiche product.md s'il en a une, si tu as un doute). Voici des clips vidéo. Tu ne vois pas la vidéo elle-même : pour \
 chaque clip, des images prises à intervalles réguliers. Ouvre-les toutes avec l'outil Read (chemin absolu après la flèche), \
 dans l'ordre, pour comprendre ce qui se passe, puis décris le clip.
 

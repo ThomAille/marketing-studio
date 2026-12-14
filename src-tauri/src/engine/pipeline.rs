@@ -6,7 +6,6 @@ use chrono_tz::Tz;
 use std::collections::HashMap;
 use std::fs;
 
-use super::approval;
 use super::assets::{self, Manifest};
 use super::config::{self, Game, Post, Studio};
 use super::due;
@@ -172,7 +171,7 @@ async fn daily(ws: &Workspace, log: &mut Logger) -> Result<()> {
     } else {
         log.info("Ni clé Upload-Post, ni compte YouTube ou TikTok connecté : les vidéos sont préparées, rien n'est programmé.");
     }
-    refill(ws, &mut ctx, log).await;
+    report_gaps(ws, &ctx, log);
     if translate::fill(ws, &ctx, log).await {
         ctx = load_ctx(ws)?;
     }
@@ -227,9 +226,10 @@ pub async fn run_publish_due(ws: &Workspace, mut log: Logger) -> Result<()> {
     due::publish_due(&mut pubs, &ctx, false, &mut log).await
 }
 
-/// Si la réserve ne couvre pas les `minBankDays` prochains jours, Claude écrit de nouveaux posts
-/// (seulement dans les projets qui publient seuls : approval::writes_alone).
-async fn refill(ws: &Workspace, ctx: &mut Ctx, log: &mut Logger) {
+/// Créneaux vidéo des `minBankDays` prochains jours sans vidéo prête : noté au journal. Rien ne
+/// s'écrit tout seul : chaque vidéo coûte des tokens, elle part d'une demande de l'utilisateur
+/// (Créer un contenu, une idée, la conversation). L'app les montre dans Aujourd'hui et le Planning.
+fn report_gaps(ws: &Workspace, ctx: &Ctx, log: &mut Logger) {
     let plan = match state::load(ws).and_then(|s| {
         let now = Utc::now();
         build_plan(ctx.tz, &ctx.games, &s, now, now + Duration::days(ctx.studio.min_bank_days.max(1)))
@@ -237,50 +237,15 @@ async fn refill(ws: &Workspace, ctx: &mut Ctx, log: &mut Logger) {
         Ok(p) => p,
         Err(e) => return log.error(format!("Réserve : {e:#}")),
     };
-    for idx in 0..ctx.games.len() {
-        // On écrit dans la langue principale ; il manque des posts dès qu'une langue en manque.
-        if ctx.games[idx].0.locale.is_some() {
-            continue;
-        }
-        let game_id = ctx.games[idx].0.id.clone();
-        let empty = ctx
-            .games
-            .iter()
-            .filter(|(g, _)| g.id == game_id && g.active)
-            .map(|(g, _)| {
-                let unit = g.unit();
-                plan.empty_slots.iter().filter(|(u, _)| *u == unit).count()
-            })
-            .max()
-            .unwrap_or(0);
-        if empty == 0 {
-            continue;
-        }
-        // Projet où l'utilisateur valide chaque post : rien ne s'écrit (ni ne se paie) sans sa demande.
-        if !approval::writes_alone(&ctx.games[idx].0) {
+    for (game, _) in ctx.games.iter().filter(|(g, _)| g.locale.is_none() && g.active) {
+        let unit = game.unit();
+        let empty = plan.empty_slots.iter().filter(|(u, _)| *u == unit).count();
+        if empty > 0 {
             log.info(format!(
-                "{} : {empty} créneau(x) vidéo sans vidéo validée ; le projet valide chaque post, le passage n'en écrit pas (Créer un contenu, dans Contenus)",
-                ctx.games[idx].0.name
+                "{} : {empty} créneau(x) vidéo sans vidéo dans les {} prochains jours ; rien ne s'écrit sans ta demande (Créer un contenu, dans Contenus)",
+                game.name,
+                ctx.studio.min_bank_days.max(1)
             ));
-            continue;
-        }
-        let count = ctx.studio.generate_batch.max(empty).min(14);
-        let result = {
-            let (game, posts) = &ctx.games[idx];
-            generate_posts(ws, &ctx.studio, game, posts, count, log).await
-        };
-        let saved = result.and_then(|new_posts| {
-            let mut all = config::load_posts(ws, &game_id)?;
-            all.extend(new_posts.iter().cloned());
-            config::save_posts(ws, &game_id, &all)?;
-            Ok(new_posts)
-        });
-        match saved {
-            Ok(new_posts) => {
-                log.info(format!("{game_id} : {} nouveaux posts ajoutés à la réserve", new_posts.len()));
-                ctx.games[idx].1.extend(new_posts);
-            }
-            Err(e) => log.error(format!("{game_id} : réserve bientôt vide et génération impossible — {e:#}")),
         }
     }
 }

@@ -1,4 +1,4 @@
-import type { Detail, Listing } from './atelierApi';
+import type { Detail, Listing, Post, StyleCatalog } from './atelierApi';
 import type { PlayerHandle } from './atelierPlayer';
 import type { SideTab } from './atelierView';
 import { toast } from './state';
@@ -31,11 +31,20 @@ export const A = {
   showAll: false,
   /** Images générées par Codex pendant la réponse en cours, analysées à la fin. */
   generated: [] as string[],
+  /** Mise en page : l'écran retouché, une seule scène plutôt que toutes, l'élément choisi, les styles du projet. */
+  screen: 'hook' as 'hook' | 'scene' | 'end' | 'cover',
+  only: false,
+  el: null as string | null,
+  styles: null as StyleCatalog | null,
+  /** Les versions d'avant les retouches de mise en page, pour ⌘Z. */
+  undo: [] as Post[],
 };
 
 /** Branché par atelier.ts au démarrage. */
 export const hooks = {
   render: () => {},
+  /** Redessine seulement l'aperçu (le lecteur suit un geste de mise en page). */
+  stage: () => {},
   loadDetail: async () => {},
   refresh: async () => {},
 };

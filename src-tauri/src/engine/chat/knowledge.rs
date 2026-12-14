@@ -34,10 +34,12 @@ nouveaux visuels » les fait décrire et cadrer, après quoi ils servent aux con
 quotidien), Installation (la version de l'app, Node, Claude, Codex et les modèles d'IA locaux : musique, voix, vidéo). Quand une \
 nouvelle version de l'app est publiée sur GitHub, une pastille « Nouvelle version » l'annonce en haut ; l'app installée la télécharge seule et \
 l'installe quand on la quitte (ou tout de suite avec « Redémarrer et mettre à jour »).
-- Ce qu'elle fait seule : chaque jour à {time}, elle relève les chiffres des posts publiés, fait écrire de nouvelles vidéos quand \
-la réserve d'un projet ne couvre plus {bank} jours (pas dans un projet où l'utilisateur valide chaque post : rien ne s'y écrit sans sa demande), traduit, monte les vidéos (modèles de montage : {templates} ; musique et voix off \
-du projet) et les programme {ahead} jours à l'avance. Toutes les 15 minutes, elle publie ce qui est dû et lit les commentaires : \
-elle répond seule aux cas simples quand le projet l'autorise, le reste attend dans Aujourd'hui.
+- Ce qu'elle fait seule : chaque jour à {time}, elle relève les chiffres des posts publiés, signale les créneaux vidéo \
+des {bank} prochains jours qui n'ont pas de vidéo (elle n'en écrit jamais seule : chaque vidéo, idée ou montage part d'une demande \
+de l'utilisateur, car chaque appel à Claude se paie), traduit les posts prêts, monte les vidéos (modèles de montage : {templates} ; musique et voix off \
+du projet) et les programme {ahead} jours à l'avance. Toutes les 15 minutes, elle publie ce qui est dû et lit les commentaires \
+(YouTube, Instagram) : sans tri, chacun attend l'utilisateur dans Aujourd'hui ; quand le projet a allumé « Iris trie les commentaires », \
+Claude les classe, prépare les réponses, lit TikTok dans Chrome et répond seul aux cas simples si le projet l'autorise.
 - Comment ça part : YouTube programmé chez YouTube ; TikTok envoyé en brouillon le jour J (l'utilisateur le finit dans l'app \
 TikTok) ; Instagram publié par l'app à l'heure, ou en brouillon ; X par Claude dans Chrome ; LinkedIn (texte, image, carrousel en \
 document) par son API ; une story avec sticker, depuis le téléphone de l'utilisateur ; un réseau sans compte relié passe par \

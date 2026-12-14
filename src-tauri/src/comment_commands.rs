@@ -19,6 +19,14 @@ pub fn set_auto_replies(state: State<'_, AppState>, game_id: String, on: bool) -
     Ok(())
 }
 
+#[tauri::command]
+pub fn set_comment_triage(state: State<'_, AppState>, game_id: String, on: bool) -> CmdResult<()> {
+    stats::set_comment_triage(&state.ws, &game_id, on).map_err(err)?;
+    let mut log = crate::engine::journal::Logger::new(&state.ws);
+    log.info(format!("Tri des commentaires par Iris {} pour {game_id}", if on { "activé" } else { "coupé" }));
+    Ok(())
+}
+
 /// Envoie la réponse d'un brouillon « À valider » (texte modifié ou non).
 #[tauri::command]
 pub async fn draft_comment_send(state: State<'_, AppState>, game_id: String, id: String, text: String) -> CmdResult<()> {

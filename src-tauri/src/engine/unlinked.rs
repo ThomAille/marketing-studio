@@ -163,6 +163,10 @@ pub fn download(ws: &Workspace, tz: Tz, unit: &str, post_id: &str, shown_slot: O
     fs::create_dir_all(&dir)?;
     let dest = dir.join(file_name(tz, when, unit, post_id));
     fs::copy(&src, &dest).with_context(|| format!("Copie de la vidéo dans {}", dir.display()))?;
+    // La couverture du Reel (video_style.rs) l'accompagne, pour « Modifier la couverture » sur instagram.com.
+    if let Some(cover) = render.cover.as_ref().map(|c| ws.data().join(c)).filter(|c| c.is_file()) {
+        let _ = fs::copy(cover, dest.with_extension("").with_extension("couverture.jpg"));
+    }
     Ok(dest)
 }
 

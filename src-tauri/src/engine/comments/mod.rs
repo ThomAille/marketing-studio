@@ -79,7 +79,7 @@ fn handle(ws: &Workspace, network: &str, account: &str) -> Option<String> {
 type Found = (String, String, String, Option<String>, Vec<RemoteComment>);
 
 /// Lit les nouveaux commentaires des vidéos à suivre ; renvoie le nombre de nouveaux.
-async fn fetch(pubs: &mut Publishers<'_>, st: &State, cs: &mut CommentsState, now: DateTime<Utc>, log: &mut Logger) -> usize {
+async fn fetch(pubs: &mut Publishers<'_>, ctx: &Ctx, st: &State, cs: &mut CommentsState, now: DateTime<Utc>, log: &mut Logger) -> usize {
     let ws = pubs.ws;
     let mut found: Vec<Found> = Vec::new();
     let mut tiktok: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
@@ -109,7 +109,9 @@ async fn fetch(pubs: &mut Publishers<'_>, st: &State, cs: &mut CommentsState, no
                     }
                 }
                 _ => {
-                    if let Some(url) = &d.url {
+                    // TikTok se lit par Claude dans Chrome : seulement si le projet a demandé le tri.
+                    let sorts = k.split_once('/').and_then(|(u, _)| ctx.unit(u)).is_some_and(|(g, _)| g.comment_triage);
+                    if let (Some(url), true) = (&d.url, sorts) {
                         tiktok.entry(d.account.clone()).or_default().push((k.clone(), url.clone()));
                     }
                     continue;
@@ -253,6 +255,9 @@ fn to_draft(ws: &Workspace, ctx: &Ctx, c: &mut Comment, why: &str, log: &mut Log
     }
 }
 
+/// Note d'un commentaire qu'Iris n'a pas trié (tri coupé dans le projet).
+const UNSORTED: &str = "à lire et à répondre : Iris ne trie pas les commentaires de ce projet (Réglages)";
+
 /// Classe les nouveaux commentaires, post par post, et décide de leur sort.
 async fn triage(ws: &Workspace, ctx: &Ctx, st: &State, cs: &mut CommentsState, log: &mut Logger) {
     let keys: Vec<String> = {
@@ -275,6 +280,13 @@ async fn triage(ws: &Workspace, ctx: &Ctx, st: &State, cs: &mut CommentsState, l
             }
             continue;
         };
+        // Projet sans tri : rien ne part chez Claude, chaque commentaire attend l'utilisateur tel quel.
+        if !game.comment_triage {
+            for c in cs.comments.iter_mut().filter(|c| c.key == k && c.status == CommentStatus::New) {
+                to_draft(ws, ctx, c, UNSORTED, log);
+            }
+            continue;
+        }
         let sol = solution(ctx, st, unit, post_id);
         let revealed = sol.filter(|(_, published)| *published).map(|(s, _)| s);
         let fresh: Vec<Comment> = cs.comments.iter().filter(|c| c.key == k && c.status == CommentStatus::New).cloned().collect();
@@ -404,7 +416,7 @@ pub async fn run(pubs: &mut Publishers<'_>, ctx: &Ctx, log: &mut Logger) -> Resu
     let st = state::load(ws)?;
     let now = Utc::now();
     let mut cs = load(ws);
-    let new = fetch(pubs, &st, &mut cs, now, log).await;
+    let new = fetch(pubs, ctx, &st, &mut cs, now, log).await;
     if new > 0 {
         log.info(format!("{new} nouveau(x) commentaire(s)"));
     }
@@ -465,6 +477,87 @@ mod tests {
         assert!(due(slot, Some(at(50)), at(74)));
         assert!(!due(slot, None, at(15 * 24)));
         assert!(!due(slot, None, slot - Duration::minutes(5)));
+    }
+
+    fn workspace(tag: &str, triage: bool) -> Workspace {
+        let root = std::env::temp_dir().join(format!("comments-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("config/games/g/drafts")).unwrap();
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        std::fs::write(
+            root.join("config/studio.json"),
+            r#"{ "studio": "S", "timezone": "Europe/Paris", "platforms": ["youtube"], "scheduleAheadDays": 7, "minBankDays": 3,
+                "generateBatch": 1, "dailyRunTime": "09:00", "games": ["g"] }"#,
+        )
+        .unwrap();
+        let game = serde_json::json!({
+            "id": "g", "name": "G", "language": "fr", "active": true, "slots": [], "pitch": "", "audience": "", "tone": "",
+            "ctaLines": { "instagram": "", "links": "" }, "endCard": { "title": "G", "lines": [] }, "hashtags": { "core": [], "pool": [] },
+            "brand": { "gold": "#3fb6a8", "accent": "#3fb6a8", "ink": "#1d1b24", "parchment": "#f6f3ec", "font": "", "titleFont": "" },
+            "assets": { "source": "", "fonts": {} }, "images": { "a": { "file": "a.png", "description": "A", "zones": { "plein": { "x": 0.5, "y": 0.5, "zoom": 1 } } }, "b": { "file": "b.png", "description": "B", "zones": { "plein": { "x": 0.5, "y": 0.5, "zoom": 1 } } } },
+            "media": [], "rules": [], "platforms": ["youtube"], "commentTriage": triage
+        });
+        std::fs::write(root.join("config/games/g/game.json"), game.to_string()).unwrap();
+        let posts = serde_json::json!([{ "id": "duel", "pillar": "gameplay", "hook": "Un *duel*", "scenes": [{ "image": "a" }, { "image": "b", "text": "Qui gagne ?" }],
+            "caption": "c", "hashtags": [], "youtubeTitle": "t" }]);
+        std::fs::write(root.join("config/games/g/posts.json"), posts.to_string()).unwrap();
+        Workspace { root }
+    }
+
+    /// Tri coupé (le défaut) : aucun appel à Claude, le commentaire attend l'utilisateur tel quel.
+    #[tokio::test]
+    async fn without_triage_a_comment_waits_as_is() {
+        let ws = workspace("raw", false);
+        let ctx = crate::engine::pipeline::load_ctx(&ws).unwrap();
+        assert!(ctx.errors.is_empty(), "{:?}", ctx.errors);
+        assert!(ctx.find("g", "duel").is_some(), "{:?}", ctx.games.iter().map(|(g, p)| (g.unit(), p.len())).collect::<Vec<_>>());
+        assert!(!ctx.unit("g").unwrap().0.comment_triage, "coupé tant que l'utilisateur ne l'allume pas");
+        let now = Utc::now();
+        let mut cs = CommentsState::default();
+        cs.comments.push(Comment {
+            key: "g/duel".into(),
+            network: "youtube".into(),
+            account: "a".into(),
+            id: "c1".into(),
+            author: "Lou".into(),
+            text: "Le mage !".into(),
+            at: None,
+            seen_at: now,
+            video: None,
+            answered: false,
+            status: CommentStatus::New,
+            kind: None,
+            language: None,
+            correct: None,
+            reply: None,
+            reply_id: None,
+            replied_at: None,
+            note: None,
+            attempts: 0,
+            draft: None,
+        });
+        let mut log = Logger::new(&ws);
+        triage(&ws, &ctx, &State::default(), &mut cs, &mut log).await;
+        let c = &cs.comments[0];
+        assert_eq!(c.status, CommentStatus::Draft);
+        assert_eq!(c.note.as_deref(), Some(UNSORTED));
+        assert_eq!(c.reply, None, "aucune réponse préparée");
+        let draft = c.draft.clone().unwrap();
+        assert!(ws.game_dir("g").join("drafts").join(format!("{draft}.md")).exists());
+        let _ = std::fs::remove_dir_all(&ws.root);
+    }
+
+    #[test]
+    fn auto_replies_need_triage() {
+        let ws = workspace("flags", false);
+        let read = || crate::engine::config::load_game(&ws, "g").unwrap();
+        stats::set_auto_replies(&ws, "g", true).unwrap();
+        assert!(read().auto_replies && read().comment_triage, "les réponses automatiques allument le tri");
+        stats::set_comment_triage(&ws, "g", false).unwrap();
+        assert!(!read().auto_replies && !read().comment_triage, "couper le tri coupe les réponses");
+        stats::set_comment_triage(&ws, "g", true).unwrap();
+        assert!(read().comment_triage && !read().auto_replies);
+        let _ = std::fs::remove_dir_all(&ws.root);
     }
 
     #[test]

@@ -25,6 +25,10 @@ pub const IMAGE_ROLES: &[(&str, &str)] = &[("image", "image"), ("logo", "logo"),
 pub const FRAMES: &[(&str, &str)] = &[("polaroid", "Polaroïd"), ("arrondi", "Arrondi"), ("rond", "Rond"), ("arche", "Arche"), ("dechire", "Déchiré")];
 /// Fonds d'un texte : (id, nom).
 pub const TEXT_BGS: &[(&str, &str)] = &[("pastille", "Pastille"), ("bandeau", "Bandeau"), ("surligne", "Surligné")];
+/// Encadrés d'un texte de vidéo, en plus des fonds : un contour autour des lettres, une carte (video_style.rs).
+pub const VIDEO_TEXT_BGS: &[(&str, &str)] = &[("contour", "Contour"), ("carte", "Carte"), ("pastille", "Pastille"), ("bandeau", "Bandeau"), ("surligne", "Surligné")];
+/// Façons de faire ressortir les mots entre astérisques d'un texte de vidéo : (id, nom).
+pub const MARKS: &[(&str, &str)] = &[("couleur", "Couleur"), ("surligne", "Surligné"), ("souligne", "Souligné à la main"), ("entoure", "Entouré")];
 /// Couleurs de la charte qu'un élément prend par leur nom (ou #rrggbb).
 pub const COLORS: &[&str] = &["encre", "papier", "vive", "accent", "sombre", "blanc"];
 pub const MAX_ELEMENTS: usize = 60;
@@ -36,6 +40,27 @@ pub struct TextBg {
     pub style: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+}
+
+/// Comment les mots entre astérisques ressortent dans une vidéo (MARKS), dans la couleur `hi` de l'élément ;
+/// `font` : « titre » les écrit dans la police des titres.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Mark {
+    pub style: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+}
+
+/// Claude écrit `"mark": "souligne"` aussi bien que `{"style": "souligne", "font": "titre"}`.
+fn mark<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Mark>, D::Error> {
+    use serde_json::Value;
+    let word = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
+    Ok(match Value::deserialize(d)? {
+        Value::String(style) => Some(Mark { style, font: None }),
+        Value::Object(o) => Some(Mark { style: word(o.get("style")).unwrap_or_default(), font: word(o.get("font")) }),
+        _ => None,
+    })
 }
 
 fn is_false(b: &bool) -> bool {
@@ -103,6 +128,9 @@ pub struct Element {
     pub upper: bool,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_bg")]
     pub bg: Option<TextBg>,
+    /// Vidéo : comment les mots entre astérisques ressortent (MARKS) ; absent : dans la couleur `hi`.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "mark")]
+    pub mark: Option<Mark>,
     /// Une ligne par point, avec une puce.
     #[serde(skip_serializing_if = "is_false", deserialize_with = "flag")]
     pub list: bool,
@@ -297,13 +325,27 @@ fn tidy(e: &mut Element) {
                 "pastille" | "pill" | "badge" => "pastille",
                 "bandeau" | "band" | "banner" => "bandeau",
                 "surligne" | "surlignage" | "highlight" | "marker" => "surligne",
+                "contour" | "outline" | "stroke" => "contour",
+                "carte" | "card" | "boite" | "boîte" => "carte",
                 _ => return None,
             };
             Some(TextBg { style: style.into(), color: b.color.as_deref().and_then(color) })
         });
+        e.mark = e.mark.take().and_then(|m| {
+            let style = match m.style.trim().to_lowercase().replace(['é', 'è'], "e").as_str() {
+                "couleur" | "color" | "colour" => "couleur",
+                "surligne" | "surlignage" | "highlight" | "marker" => "surligne",
+                "souligne" | "soulignage" | "underline" | "souligne-main" => "souligne",
+                "entoure" | "cercle" | "circle" | "entourage" => "entoure",
+                _ => return None,
+            };
+            let font = m.font.filter(|f| matches!(f.trim().to_lowercase().as_str(), "titre" | "title" | "titres")).map(|_| "titre".to_string());
+            Some(Mark { style: style.into(), font })
+        });
     } else {
         e.text.clear();
         (e.font, e.size, e.weight, e.hi, e.align, e.lh, e.ls, e.bg) = (None, None, None, None, None, None, None, None);
+        e.mark = None;
         (e.upper, e.list) = (false, false);
     }
     e.color = e.color.as_deref().and_then(color);

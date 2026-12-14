@@ -170,6 +170,7 @@ pub(crate) mod tests {
             pillar_guide: None,
             rules: vec![],
             auto_replies: false,
+            comment_triage: false,
             kind: None,
             voice: None,
             formats: vec![],
@@ -204,6 +205,9 @@ pub(crate) mod tests {
             source: None,
             created_at: None,
             translations: BTreeMap::new(),
+            style: None,
+            layout: None,
+            cover: None,
         }
     }
 

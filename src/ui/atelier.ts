@@ -5,7 +5,11 @@ import { onClipClick } from './atelierClip';
 import { autoVoice, onVoiceClick, stopVoice } from './atelierVoice';
 import { addNote, pick, save, sendNotes, setPostField, setSceneField, toCalendar } from './atelierEdit';
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
-import { montageOf, mountPlayer, playerProps } from './atelierPlayer';
+import { coverComponent, montageOf, mountPlayer, playerProps } from './atelierPlayer';
+import { loadStyles } from './atelierStyle';
+import { onStyleChange, onStyleClick, onStyleInput, onStyleKey, onStyleSubmit, ui as styleUi } from './atelierStyleEvents';
+import { editing, renderOverlay, seekScreen, wireOverlay } from './atelierStage';
+import { coverOnStage, onCoverChange, onCoverClick, onCoverInput } from './atelierCover';
 import {
   barView, clock, emptyChat, notesView, pinsView, sceneStart, showOffset, sideView, transportView, videoMusic, workView, type SideTab,
 } from './atelierView';
@@ -71,6 +75,7 @@ function open(id: string) {
   A.sheet = null;
   A.confirmRemove = false;
   A.tab = 'scenes';
+  Object.assign(A, { el: null, undo: [], screen: 'hook', only: false });
   if (A.project) localStorage.setItem(`atelier:${A.project}`, id);
   renderAtelier();
   void loadDetail();
@@ -161,23 +166,29 @@ function renderStage(d: Detail) {
   }
   paint(message, '');
   const props = playerProps(pv);
-  const key = JSON.stringify(props) + pv.frames + (pv.montage?.signature ?? '');
+  // La couverture dessinée du Reel se retouche dans le même lecteur : une seule image.
+  const cover = coverOnStage();
+  const component = cover ? coverComponent : montage;
+  const frames = cover ? 1 : pv.frames;
+  const key = JSON.stringify(props) + frames + (cover ? 'couverture' : pv.montage?.signature ?? '');
   const el = $('#atelier-player');
   if (!A.player && el) {
-    A.player = mountPlayer(el, props, pv.frames, pv.fps, {
+    A.player = mountPlayer(el, props, frames, pv.fps, {
       frame: onFrame,
       state: (playing) => {
         A.playing = playing;
         renderTransport();
+        renderOverlay();
       },
       error: (msg) => paint($('#atelier-message'), `<p>Aperçu impossible : ${msg}</p>`),
-    }, montage);
+    }, component);
   } else if (A.player && key !== A.playerKey) {
-    A.player.update(props, pv.frames, montage);
+    A.player.update(props, frames, component);
   }
   A.playerKey = key;
   renderTransport();
   renderPins();
+  renderOverlay();
 }
 
 function renderTransport() {
@@ -206,6 +217,7 @@ function renderSide(d: Detail, p: NonNullable<ReturnType<typeof currentProject>>
     $('#atelier-side'),
     sideView(p, d, A.tab, {
       selected: A.selected, pickFor: A.pickFor, filter: A.filter, pillars: Object.keys(PILLAR_LABEL), sheet: A.sheet, zone: A.zone, moment: A.moment, all: A.showAll,
+      styles: A.styles, naming: styleUi.naming,
       advised: (app.strategyFor === p.id && app.strategy?.content?.pillars.find((x) => x.id === d.post?.pillar)?.formats) || [],
     }),
   );
@@ -219,7 +231,7 @@ export function renderAtelier() {
   if (!root || !p || !makesVideos(p.formats)) return;
   if (A.project !== p.id) {
     unmountWork();
-    Object.assign(A, { project: p.id, listing: null, open: localStorage.getItem(`atelier:${p.id}`), detail: null, filter: '' });
+    Object.assign(A, { project: p.id, listing: null, open: localStorage.getItem(`atelier:${p.id}`), detail: null, filter: '', styles: null, undo: [], el: null, screen: 'hook', only: false });
     void loadListing();
     if (A.open) void loadDetail();
   }
@@ -238,6 +250,7 @@ export function renderAtelier() {
     painted.delete(root);
     root.innerHTML = workView(p);
     A.mounted = key;
+    wireOverlay();
     attachChat();
     resizer.disconnect();
     resizer.observe($('#atelier-stage-box')!);
@@ -249,6 +262,8 @@ export function renderAtelier() {
     return;
   }
   paint($('#atelier-bar'), barView(p, d, A.confirmRemove, A.listing?.calendar.filter((c) => c.status === 'planned').length ?? 0));
+  // Les styles vidéo du projet : pour la mise en page et la couverture.
+  if (!A.styles && (A.tab === 'style' || A.tab === 'texts')) void loadStyles();
   renderStage(d);
   paint($('#atelier-notes'), d.preview ? notesView(d, A.pin) : '');
   renderSide(d, p);
@@ -273,6 +288,7 @@ const musicTarget = () => {
 
 function onClick(t: HTMLElement) {
   if (onVoiceClick(t)) return;
+  if (onStyleClick(t) || onCoverClick(t)) return;
   if (onMusicClick(t, musicTarget(), () => void loadDetail())) return;
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
   const p = projectId();
@@ -329,7 +345,12 @@ function onClick(t: HTMLElement) {
   if (tab) {
     A.tab = tab as SideTab;
     if (tab !== 'media') A.pickFor = null;
-    return renderAtelier();
+    // La couverture se retouche dans Publication ; la mise en page montre l'écran retouché.
+    if (tab !== 'texts' && A.screen === 'cover') A.screen = 'hook';
+    A.el = null;
+    renderAtelier();
+    if (tab === 'style') seekScreen();
+    return;
   }
   const pickFor = data('data-pick-for');
   if (pickFor) {
@@ -417,6 +438,9 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closes
 export async function initAtelier(refresh: () => Promise<void>) {
   hooks.refresh = refresh;
   hooks.render = renderAtelier;
+  hooks.stage = () => {
+    if (A.detail) renderStage(A.detail);
+  };
   hooks.loadDetail = loadDetail;
   chatHooks.emptyView = (context) => (A.detail && context === A.detail.context ? emptyChat(A.detail.post, A.detail.talks) : null);
   const root = $('#view-atelier')!;
@@ -428,6 +452,7 @@ export async function initAtelier(refresh: () => Promise<void>) {
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;
+    if (onStyleChange(t) || onCoverChange(t)) return;
     if (t.matches('[data-atelier-version]') && A.open) {
       return void atelierApi.restore(projectId(), A.open, Number(t.value)).then((d) => ((A.detail = d), renderAtelier())).catch(fail);
     }
@@ -447,9 +472,11 @@ export async function initAtelier(refresh: () => Promise<void>) {
       return;
     }
     if (t.matches('[data-scene-field], [data-post-field]')) liveCounter(t);
+    else onStyleInput(t) || onCoverInput(t);
   });
   root.addEventListener('submit', (ev) => {
     if (onMusicSubmit(ev.target as HTMLFormElement, musicTarget(), () => void loadDetail())) return ev.preventDefault();
+    if (onStyleSubmit(ev.target as HTMLFormElement)) return ev.preventDefault();
     const form = (ev.target as HTMLElement).closest('[data-pin-form]');
     if (!form) return;
     ev.preventDefault();
@@ -467,7 +494,10 @@ export async function initAtelier(refresh: () => Promise<void>) {
     }
   });
   document.addEventListener('keydown', (ev) => {
-    if (document.body.dataset.view !== 'atelier' || !A.player || typing(ev.target) || ev.metaKey || ev.ctrlKey) return;
+    if (document.body.dataset.view !== 'atelier' || !A.player || typing(ev.target)) return;
+    // Mise en page : ⌘Z, Suppr, Échap et les flèches retouchent l'élément choisi.
+    if (onStyleKey(ev, editing())) return ev.preventDefault();
+    if (ev.metaKey || ev.ctrlKey) return;
     const fps = A.detail?.preview?.fps ?? 30;
     if (ev.key === ' ') A.player.toggle();
     else if (ev.key === 'ArrowLeft') A.player.seek(A.frame - fps / 2);

@@ -9,6 +9,8 @@ import { esc } from './format';
 import { boardHead, boardTiles, stick } from './identityBoard';
 import { styleCard, toneCard } from './identityCharter';
 import { initLayouts, layoutsCard, resetLayouts } from './identityLayouts';
+import { initVideoStyles, loadVideoStyles } from './identityVideoStyles';
+import { makesVideos } from './kinds';
 import { backdropsCard, initSlides, onSlidesClick, onSlidesInput, paintBackdropThumbs, resetSlides, sizesBlock } from './identitySlides';
 import {
   colorOf, leftColumn, momentsView, ROLES, skeleton, videoColumn,
@@ -302,8 +304,10 @@ export function renderIdentity() {
     paint($('#identity-form'), `<div class="id-cols">
       <div class="id-col">${leftColumn(p, I.data, I.look, I.charter, o, slides)}</div>
       <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.charter, I.picker)}</div></div>
-      <div id="identity-layouts">${layoutsCard(I.samples?.layouts, I.samples?.freedom)}</div>`);
+      <div id="identity-layouts">${layoutsCard(I.samples?.layouts, I.samples?.freedom)}</div>
+      <div id="identity-vstyles"></div>`);
   }
+  if (makesVideos(p.formats)) void loadVideoStyles();
   renderStage();
   renderMoments();
 }
@@ -446,6 +450,11 @@ export function initIdentity(refresh: () => Promise<void>) {
   initSlides({ charter: () => I.charter, change: charterChange, live: charterLive, rerender: renderIdentity });
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
   initLayouts(root, { refresh: () => void refreshSamples(), reload: refresh, tiles: () => I.samples?.layouts, freedom: () => I.samples?.freedom });
+  initVideoStyles(root, {
+    preview: () => (I.data?.preview && I.look ? { pv: I.data.preview, props: previewProps(I.data.preview) } : null),
+    // Le style par défaut change la vidéo d'exemple de la page.
+    reload: () => void (I.project ? load(I.project) : undefined),
+  });
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
     if (onSlidesInput(t, false)) return;

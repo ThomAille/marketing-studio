@@ -54,6 +54,9 @@ pub struct ProjectForm {
     /// Réponses automatiques aux commentaires simples.
     #[serde(default)]
     pub auto_replies: bool,
+    /// Iris trie les commentaires (coûte des tokens ; les réponses automatiques le demandent).
+    #[serde(default)]
+    pub comment_triage: bool,
     /// Ce qu'est le projet (`config::KINDS`).
     #[serde(default = "default_kind")]
     pub kind: String,
@@ -168,6 +171,7 @@ pub fn blank_form() -> ProjectForm {
         discord_webhook_set: false,
         site_passwords_set: Vec::new(),
         auto_replies: false,
+        comment_triage: false,
         kind: default_kind(),
         formats: default_formats(),
         validation: default_validation(),
@@ -214,6 +218,7 @@ pub fn load_form(ws: &Workspace, id: &str) -> Result<ProjectForm> {
         discord_webhook_set: config::secret(ws, &config::discord_secret(id)).is_some(),
         site_passwords_set: game.sites.iter().filter(|s| config::secret(ws, &config::site_secret(id, &s.id)).is_some()).map(|s| s.id.clone()).collect(),
         auto_replies: game.auto_replies,
+        comment_triage: game.comment_triage,
         kind: game.kind().to_string(),
         formats: if game.formats.is_empty() { default_formats() } else { game.formats.clone() },
         validation: game.validation.clone().unwrap_or_else(default_validation),
@@ -390,6 +395,8 @@ pub fn save(ws: &Workspace, form: &ProjectForm) -> Result<String> {
         platforms.extend(form.platforms.iter().filter(|p| MANUAL_PLATFORMS.contains(&p.as_str())).map(|p| json!(p)));
         g["platforms"] = json!(platforms);
         g["autoReplies"] = json!(form.auto_replies);
+        // Pas de réponse automatique sans tri : la cocher allume le tri.
+        g["commentTriage"] = json!(form.comment_triage || form.auto_replies);
     }
     g["status"] = json!(form.status);
     g["color"] = json!(form.color);

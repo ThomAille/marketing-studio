@@ -59,6 +59,7 @@ pub mod unlinked;
 pub mod update;
 pub mod uploadpost;
 pub mod validate;
+pub mod video_style;
 pub mod views;
 pub mod voice;
 pub mod workspace;

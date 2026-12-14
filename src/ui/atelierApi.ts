@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { VideoProps } from '../video/types';
+import type { StyleElement, StyleLook, StyleScreen, VideoProps } from '../video/types';
 import type { MusicPick } from './api';
 
 /** Types et commandes de l'Atelier (src-tauri/src/engine/atelier.rs). */
@@ -33,7 +33,43 @@ export type Post = {
   question?: string;
   hashtags: string[];
   youtubeTitle: string;
+  /** Style vidéo (engine/video_style.rs) ; absent : celui du projet, sinon le modèle. */
+  style?: string;
+  /** Les retouches de sa mise en page : un écran entier, ou celui d'une seule scène (`only`, par rang). */
+  layout?: PostLayout;
+  /** La couverture du Reel ; absente : celle du projet. */
+  cover?: Cover;
   [key: string]: unknown;
+};
+
+export type ScreenId = 'hook' | 'scene' | 'end';
+export type PostLayout = { hook?: StyleScreen; scene?: StyleScreen; end?: StyleScreen; only?: Record<string, StyleScreen> };
+export type Cover = { kind: 'image' | 'dessin'; at?: number; elements?: StyleElement[] };
+
+/** Un style vidéo : ses trois écrans. `by` : app (de départ), claude ou toi. */
+export type VideoStyleDef = { id: string; name: string; by: string; note?: string; when?: string; hook: StyleScreen; scene: StyleScreen; end: StyleScreen };
+
+/** Les styles du projet puis ceux de départ, et ses réglages. */
+export type StyleCatalog = {
+  freedom: string;
+  default: string | null;
+  cover: 'image' | 'dessin';
+  coverDesign: StyleElement[];
+  styles: VideoStyleDef[];
+  used: Record<string, number>;
+  colors: [string, string][];
+  shapes: [string, string][];
+  /** Ce que leurs éléments désignent par leur nom : pour les dessiner en miniature. */
+  look: StyleLook | null;
+};
+
+export const stylesApi = {
+  catalog: (gameId: string) => invoke<StyleCatalog>('video_styles', { gameId }),
+  save: (gameId: string, id: string, name: string, into: string | null) => invoke<string>('video_style_save', { gameId, id, name, into }),
+  rename: (gameId: string, id: string, name: string) => invoke<void>('video_style_rename', { gameId, id, name }),
+  remove: (gameId: string, id: string) => invoke<void>('video_style_remove', { gameId, id }),
+  set: (gameId: string, key: 'default' | 'freedom' | 'cover', value: string) => invoke<void>('video_style_set', { gameId, key, value }),
+  coverDesign: (gameId: string, elements: StyleElement[]) => invoke<void>('video_cover_design', { gameId, elements }),
 };
 
 export type DraftSummary = {

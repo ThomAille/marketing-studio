@@ -213,8 +213,8 @@ fn rules_of(game: &Game) -> String {
 fn prompt(game: &Game, batch: &[&Candidate], hints: &str) -> String {
     let files = batch.iter().map(|c| format!("- {} ({}×{}) → {}", c.file, c.width, c.height, c.abs.display())).collect::<Vec<_>>().join("\n");
     format!(
-        "Tu prépares la médiathèque marketing du projet « {name} » (jeu, app, produit, service ou personne : la fiche \
-config/games/{id}/product.md le décrit si tu as un doute). Ouvre chacune des images ci-dessous avec l'outil Read \
+        "Tu prépares la médiathèque marketing du projet « {name} » (jeu, app, produit, service ou personne : \
+config/games/{id}/game.json le décrit, et sa fiche product.md s'il en a une, si tu as un doute). Ouvre chacune des images ci-dessous avec l'outil Read \
 (chemin absolu après la flèche), regarde-la vraiment, puis décris-la.
 
 Règles de publication du projet :

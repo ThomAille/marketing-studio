@@ -154,14 +154,16 @@ pub async fn translate(ws: &Workspace, studio: &Studio, unit: &Game, sources: &[
 }
 
 /// Passage quotidien : traduit ce qui manque dans chaque langue active. Renvoie vrai si la
-/// réserve a changé.
+/// réserve a changé. Seulement les posts prêts : dans un projet où l'utilisateur valide chaque
+/// post, une proposition qu'il n'a pas validée ne se traduit pas (chaque traduction se paie).
 pub async fn fill(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> bool {
     let mut changed = false;
+    let st = super::state::load(ws).unwrap_or_default();
     for (unit, _) in ctx.games.iter().filter(|(g, _)| g.locale.is_some() && g.active) {
-        let Some(ids) = ctx.coverage.get(&unit.unit()).map(|c| c.to_translate()).filter(|ids| !ids.is_empty()) else {
+        let Some((main, sources)) = ctx.unit(&unit.id) else {
             continue;
         };
-        let Some((_, sources)) = ctx.unit(&unit.id) else {
+        let Some(ids) = ctx.coverage.get(&unit.unit()).map(|c| ready(main, &st, sources, c.to_translate())).filter(|ids| !ids.is_empty()) else {
             continue;
         };
         match translate(ws, &ctx.studio, unit, sources, &ids, log).await {
@@ -173,6 +175,11 @@ pub async fn fill(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> bool {
         }
     }
     changed
+}
+
+/// Les posts à traduire que l'utilisateur a validés (tous, dans un projet qui publie seul).
+fn ready(main: &Game, st: &super::state::State, sources: &[Post], ids: Vec<String>) -> Vec<String> {
+    ids.into_iter().filter(|id| sources.iter().find(|p| &p.id == id).is_some_and(|p| !super::approval::awaits(main, st, p))).collect()
 }
 
 /// Traduction demandée depuis l'app (aussi pour une langue en pause).
@@ -274,5 +281,18 @@ mod tests {
         let text = r#"Voici : [{"id":"a","hook":"H","texts":[null,"T"],"caption":"C","youtubeTitle":"Y"}]"#;
         let r: Vec<Reply> = json_array(text).unwrap();
         assert_eq!(r[0].texts, vec![None, Some("T".to_string())]);
+    }
+
+    #[test]
+    fn only_validated_posts_are_translated() {
+        use crate::engine::state::{key, PostState, State};
+        let mut g = game();
+        let p = post("a");
+        let mut st = State::default();
+        assert_eq!(ready(&g, &st, std::slice::from_ref(&p), vec!["a".into()]), vec!["a".to_string()], "projet qui publie seul");
+        g.validation = Some("me".into());
+        assert!(ready(&g, &st, std::slice::from_ref(&p), vec!["a".into()]).is_empty(), "proposition pas validée : rien ne se paie");
+        st.posts.insert(key(&g.id, "a"), PostState { approved: Some(crate::engine::approval::mark(&p)), ..Default::default() });
+        assert_eq!(ready(&g, &st, std::slice::from_ref(&p), vec!["a".into()]), vec!["a".to_string()]);
     }
 }

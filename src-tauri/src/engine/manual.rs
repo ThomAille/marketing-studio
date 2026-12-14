@@ -69,8 +69,13 @@ pub async fn prepare_instagram(ws: &Workspace, tz: Tz, daily: bool, log: &mut Lo
         let done = if late {
             Err("brouillon pas préparé à temps (aucun passage le jour prévu)".to_string())
         } else if let Some(render) = &entry.render {
-            let name = format!("{}.mp4", k.replace(['/', '@'], "-"));
-            notify::to_photos(ws, &ws.data().join(&render.video), &name).await.map_err(|e| format!("{e:#}"))
+            let base = k.replace(['/', '@'], "-");
+            let video = ws.data().join(&render.video);
+            // La couverture du Reel (video_style.rs) va à côté : « Modifier la couverture › Ajouter depuis la pellicule ».
+            match render.cover.as_ref().map(|c| ws.data().join(c)).filter(|c| c.is_file() && video.is_file()) {
+                Some(cover) => notify::files_to_photos(ws, &[(video, format!("{base}.mp4")), (cover, format!("{base}-couverture.jpg"))]).await.map_err(|e| format!("{e:#}")),
+                None => notify::to_photos(ws, &video, &format!("{base}.mp4")).await.map_err(|e| format!("{e:#}")),
+            }
         } else {
             Err("pas de vidéo".to_string())
         };

@@ -1,6 +1,7 @@
 // Rend une liste de vidéos Remotion. Appelé par l'app Rust :
 //   node scripts/render-video.mjs <jobs.json>
-// jobs.json : { "publicDir": "...", "jobs": [{ "id", "props", "out", "poster", "montage"? }] }
+// jobs.json : { "publicDir": "...", "jobs": [{ "id", "props", "out", "poster", "montage"?, "cover"? }] }
+// `cover` : le fichier de la couverture du Reel (props.cover) : une image de la vidéo, ou la couverture dessinée.
 // `montage` : le fichier d'un montage propre au projet (config/games/<projet>/montages/<nom>.tsx),
 // monté à la place de celui de l'app ; il importe les briques de l'app depuis '@studio/video'.
 // Chaque résultat est écrit sur une ligne "RESULT {json}" pour que l'app le lise.
@@ -99,6 +100,20 @@ async function renderAll(serveUrl, jobs) {
         jpegQuality: 85,
         scale: 0.5,
       });
+      if (job.cover && job.props.cover) {
+        // Une image de la vidéo, en grand ; ou la couverture dessinée, toujours celle de l'app.
+        const drawn = job.props.cover.kind === 'dessin';
+        const still = drawn ? await selectComposition({ serveUrl, id: 'Cover', inputProps: job.props }) : composition;
+        await renderStill({
+          composition: still,
+          serveUrl,
+          inputProps: job.props,
+          frame: drawn ? 0 : Math.min(job.props.cover.frame ?? 0, composition.durationInFrames - 1),
+          output: job.cover,
+          imageFormat: 'jpeg',
+          jpegQuality: 92,
+        });
+      }
       report({ id: job.id, ok: true });
     } catch (err) {
       report({ id: job.id, ok: false, error: err?.message ?? String(err) });
