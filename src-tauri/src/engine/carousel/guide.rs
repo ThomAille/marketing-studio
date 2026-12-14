@@ -144,9 +144,9 @@ pub fn rules(ws: &Workspace, project: &str, id: &str) -> String {
     };
     let content = strategy::dir(&ws.game_dir(project)).join("content.json");
     let strategy = if content.exists() {
-        format!("config/games/{project}/strategy/content.json (piliers, formats, ton) et config/games/{project}/product.md")
+        format!("config/games/{project}/strategy/content.json (piliers, formats, ton) et {}", super::super::config::about(ws, project))
     } else {
-        format!("config/games/{project}/product.md ; pas encore de stratégie de contenu, appuie-toi sur le skill social-content")
+        format!("{} ; pas encore de stratégie de contenu, appuie-toi sur le skill social-content", super::super::config::about(ws, project))
     };
     let (w, h) = model::size(&ratio);
     let network = super::super::publish::label(&channel);

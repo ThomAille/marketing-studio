@@ -91,6 +91,9 @@ pub struct RenderInfo {
     pub poster: String,
     pub hash: String,
     pub at: DateTime<Utc>,
+    /// La couverture du Reel, si la vidéo en a une (video_style.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

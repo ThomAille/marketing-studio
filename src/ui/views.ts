@@ -240,7 +240,7 @@ export const alertsView = (health: Health, accounts: ProfileAccounts[] | null, p
       rows.push(
         alertRow(
           'error',
-          `${esc(r.gameName)} : réserve presque vide${r.until ? ` (dernier post le ${esc(shortDay(r.until))})` : ''} et CLI <code>claude</code> introuvable pour en écrire d’autres.`,
+          `${esc(r.gameName)} : réserve presque vide${r.until ? ` (dernier post le ${esc(shortDay(r.until))})` : ''} et CLI <code>claude</code> introuvable pour en demander d’autres.`,
         ),
       );
     }

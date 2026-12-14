@@ -316,13 +316,16 @@ impl Client {
         v["id"].as_str().map(String::from).ok_or_else(|| anyhow!("Réponse d'Instagram sans identifiant : {}", oauth::error_message(&v)))
     }
 
-    /// Publie la vidéo en Reel (aussi dans le fil). Le tunnel reste ouvert jusqu'à ce
-    /// qu'Instagram ait fini de la récupérer et de la traiter.
-    pub async fn publish_reel(&self, video: &Path, caption: &str) -> Result<Published> {
-        let shared = tunnel::share(video).await?;
-        let created = self
-            .post(&format!("{}/media", self.user), &[("media_type", "REELS"), ("video_url", &shared.url), ("caption", caption), ("share_to_feed", "true")])
-            .await?;
+    /// Publie la vidéo en Reel (aussi dans le fil), avec sa couverture si elle en a une (video_style.rs). Le
+    /// tunnel reste ouvert jusqu'à ce qu'Instagram ait fini de les récupérer et de les traiter.
+    pub async fn publish_reel(&self, video: &Path, cover: Option<&Path>, caption: &str) -> Result<Published> {
+        let files: Vec<std::path::PathBuf> = std::iter::once(video).chain(cover).map(Path::to_path_buf).collect();
+        let shared = tunnel::share_all(&files).await?;
+        let mut params = vec![("media_type", "REELS"), ("video_url", shared.url.as_str()), ("caption", caption), ("share_to_feed", "true")];
+        if let Some(url) = shared.urls.get(1) {
+            params.push(("cover_url", url.as_str()));
+        }
+        let created = self.post(&format!("{}/media", self.user), &params).await?;
         let container = created["id"].as_str().ok_or_else(|| anyhow!("Réponse d'Instagram sans conteneur : {}", oauth::error_message(&created)))?;
         // Instagram conseille de regarder une fois par minute ; un Short se traite en une à trois minutes.
         let mut status = String::new();

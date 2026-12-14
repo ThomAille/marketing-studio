@@ -1,6 +1,6 @@
 import React from 'react';
 import { CalculateMetadataFunction, Composition } from 'remotion';
-import { ShortVideo } from './ShortVideo';
+import { CoverStill, ShortVideo } from './ShortVideo';
 import { VideoProps, totalFrames } from './types';
 
 // Exemple pour `npm run video:studio` (après une première synchronisation des assets).
@@ -36,16 +36,20 @@ const calculateMetadata: CalculateMetadataFunction<VideoProps> = ({ props }) => 
 /** La composition des vidéos, avec le montage de l'app ou celui d'un projet (montage-entry.tsx). */
 export const makeRoot = (component: React.FC<VideoProps>): React.FC => {
   const Root: React.FC = () => (
-    <Composition
-      id="ShortVideo"
-      component={component}
-      width={1080}
-      height={1920}
-      fps={30}
-      durationInFrames={totalFrames(sample)}
-      defaultProps={sample}
-      calculateMetadata={calculateMetadata}
-    />
+    <>
+      <Composition
+        id="ShortVideo"
+        component={component}
+        width={1080}
+        height={1920}
+        fps={30}
+        durationInFrames={totalFrames(sample)}
+        defaultProps={sample}
+        calculateMetadata={calculateMetadata}
+      />
+      {/* La couverture dessinée du Reel, toujours celle de l'app (video_style.rs). */}
+      <Composition id="Cover" component={CoverStill} width={1080} height={1920} fps={30} durationInFrames={1} defaultProps={sample} />
+    </>
   );
   return Root;
 };

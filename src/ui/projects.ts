@@ -15,7 +15,7 @@ import { voicePage } from './voice';
 
 const md = (text: string) => DOMPurify.sanitize(marked.parse(text, { async: false }) as string);
 
-/** Fiche produit libre (product.md), sous le positionnement. */
+/** Fiche libre du projet (product.md), sous le positionnement : un produit, une activité ou une personne. */
 export const productBlock = (p: Project, editing: boolean) => {
   const actions = `<div class="row"><button class="ghost small" data-product-edit="${esc(p.id)}">Modifier</button><button class="ghost small" data-ask="product|${esc(p.id)}">${p.product ? 'Améliorer avec Claude' : 'Rédiger avec Claude'}</button></div>`;
   if (editing) {
@@ -24,7 +24,7 @@ export const productBlock = (p: Project, editing: boolean) => {
       <div class="row" style="margin-top:8px"><button class="primary small">Enregistrer la fiche</button><button type="button" class="ghost small" data-product-cancel>Annuler</button></div>
     </form>`;
   }
-  return `<div class="card block">${p.product ? `<details><summary class="muted">Fiche produit (product.md)</summary><div class="md" style="margin-top:10px">${md(p.product)}</div></details>` : '<p class="muted">Pas encore de fiche libre.</p>'}${actions}</div>`;
+  return `<div class="card block">${p.product ? `<details><summary class="muted">Fiche du projet (product.md)</summary><div class="md" style="margin-top:10px">${md(p.product)}</div></details>` : '<p class="muted">Pas encore de fiche libre.</p>'}${actions}</div>`;
 };
 
 export const askPrompt = (kind: string, project: Project | undefined) => {
@@ -37,9 +37,14 @@ export const askPrompt = (kind: string, project: Project | undefined) => {
 - le ton (tone en une ou deux phrases ; toneRules : address "tu" ou "vous", emojis 0, 1 ou 2, words = ses mots, avoid = les mots à ne jamais écrire) et les hashtags de chaque post (hashtags.core).
 Montre-moi la proposition section par section et explique tes choix ; ne modifie game.json qu’après mon accord, et seulement ces champs.`;
   }
+  // La fiche dit ce que le projet présente : un jeu, une app, une activité, une page… ou une personne.
+  const person = project.kind === 'perso';
+  const what = person
+    ? 'qui tu es, ce que tu fais, pour qui tu écris, ce que tu veux qu’on retienne de toi, ce que tu ne dis jamais, tes liens'
+    : 'ce qu’il présente, pour qui, la promesse, ce qui le rend unique, ce qu’on ne dit pas, les liens';
   return project.product
-    ? `Relis la fiche produit de ${project.name} (config/games/${project.id}/product.md) et les documents du jeu, puis propose-moi des améliorations concrètes avant de modifier le fichier.`
-    : `Rédige la fiche produit de ${project.name} dans config/games/${project.id}/product.md à partir des documents du jeu : ce qu'on vend, pour qui, la promesse, ce qui le rend unique, ce qu'on ne dit pas, les liens.`;
+    ? `Relis la fiche de ${project.name} (config/games/${project.id}/product.md) et ce que tu sais du projet, puis propose-moi des améliorations concrètes avant de modifier le fichier.`
+    : `Rédige la fiche de ${project.name} dans config/games/${project.id}/product.md : ${what}. Pars de ce que tu sais du projet (game.json, ses visuels, ses sites et ses comptes), pose-moi les questions qui manquent, et montre-moi la fiche avant de l’écrire.`;
 };
 
 const SECTION_PAGES = new Set(['positioning', 'content', 'calendar', 'launch', 'growth', 'review']);

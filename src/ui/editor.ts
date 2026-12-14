@@ -75,8 +75,9 @@ function settingsPage(f: ProjectForm) {
       <input type="text" data-f-csv="subreddits" value="${esc(f.subreddits.join(', '))}" placeholder="Communautés visées : indiegames, puzzles" />
     </section>
     <section class="card fieldset"><h3>Commentaires</h3>
-      <label class="check"><input type="checkbox" data-f-bool="autoReplies" ${f.autoReplies ? 'checked' : ''} /> Réponses automatiques aux commentaires simples (énigme sans dévoiler la solution, merci, question à laquelle la fiche répond)</label>
-      <p class="hint">Coupé, Claude prépare quand même les réponses : tout passe par Aujourd’hui.</p>
+      <label class="check"><input type="checkbox" data-f-bool="commentTriage" ${f.commentTriage ? 'checked' : ''} /> Iris trie les commentaires et prépare les réponses (se paie à chaque commentaire ; lit aussi TikTok dans Chrome)</label>
+      <label class="check"><input type="checkbox" data-f-bool="autoReplies" ${f.autoReplies ? 'checked' : ''} /> Réponses automatiques aux commentaires simples (énigme sans dévoiler la solution, merci, question à laquelle la fiche répond ; allume le tri)</label>
+      <p class="hint">Sans tri, chaque commentaire arrive tel quel dans Aujourd’hui et rien ne part chez Claude.</p>
     </section>
     <section class="card fieldset"><h3>Identité visuelle</h3>
       <p class="hint">Couleurs, polices, style des cartes, logo et fond de l’écran de fin des vidéos : <button type="button" class="link-btn" data-page="identity">page Identité visuelle</button>. Les textes de l’écran de fin se règlent par langue, plus haut.</p>

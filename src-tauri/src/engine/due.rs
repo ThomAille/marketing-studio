@@ -89,12 +89,14 @@ async fn at_slot(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: Tz,
                 continue;
             };
             let video = ws.data().join(&render.video);
+            // La couverture du Reel, si la vidéo en a une (video_style.rs).
+            let cover = render.cover.as_ref().map(|c| ws.data().join(c)).filter(|c| c.is_file());
             let caps = captions::build(game, post);
             set(ws, k, net, |d| d.state = DirectState::Sending)?;
             let sent = match *net {
                 "instagram" => match pubs.instagram(&d.account).await {
                     // Une erreur d'Instagram survient avant la mise en ligne : rien n'est parti.
-                    Ok(c) => match c.publish_reel(&video, &caps.instagram).await {
+                    Ok(c) => match c.publish_reel(&video, cover.as_deref(), &caps.instagram).await {
                         Ok(p) => Sent::Done(Some(p.id), p.url),
                         Err(e) => Sent::Retry(format!("{e:#}")),
                     },
@@ -169,10 +171,6 @@ pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log:
     };
     if let Err(e) = stats {
         log.error(format!("Statistiques : {e:#}"));
-    }
-    // Sons tendance TikTok à suggérer pour les vidéos du jour et du lendemain.
-    if let Err(e) = super::music::run(pubs.ws, ctx, log).await {
-        log.error(format!("Sons suggérés : {e:#}"));
     }
     Ok(())
 }

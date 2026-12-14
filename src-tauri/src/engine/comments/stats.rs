@@ -29,6 +29,7 @@ pub struct ProjectReplies {
     pub name: String,
     pub color: String,
     pub auto_replies: bool,
+    pub comment_triage: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,7 +46,13 @@ pub fn settings(ws: &Workspace) -> Result<CommentSettings> {
         .games
         .iter()
         .filter_map(|id| config::load_game(ws, id).ok())
-        .map(|g| ProjectReplies { color: g.color.clone().unwrap_or_else(|| g.brand.gold.clone()), id: g.id, name: g.name, auto_replies: g.auto_replies })
+        .map(|g| ProjectReplies {
+            color: g.color.clone().unwrap_or_else(|| g.brand.gold.clone()),
+            id: g.id,
+            name: g.name,
+            auto_replies: g.auto_replies,
+            comment_triage: g.comment_triage,
+        })
         .collect();
     let mut reconnect = Vec::new();
     for (network, accounts) in connections::status(ws).connections {
@@ -59,11 +66,31 @@ pub fn settings(ws: &Workspace) -> Result<CommentSettings> {
 }
 
 /// Interrupteur « réponses automatiques » d'un projet (game.json › autoReplies).
+/// Réponses automatiques : elles demandent le tri, qui s'allume avec elles.
 pub fn set_auto_replies(ws: &Workspace, game_id: &str, on: bool) -> Result<()> {
+    if on {
+        write_flags(ws, game_id, &[("autoReplies", true), ("commentTriage", true)])
+    } else {
+        write_flags(ws, game_id, &[("autoReplies", false)])
+    }
+}
+
+/// Tri des commentaires par Iris : le couper coupe aussi les réponses automatiques.
+pub fn set_comment_triage(ws: &Workspace, game_id: &str, on: bool) -> Result<()> {
+    if on {
+        write_flags(ws, game_id, &[("commentTriage", true)])
+    } else {
+        write_flags(ws, game_id, &[("commentTriage", false), ("autoReplies", false)])
+    }
+}
+
+fn write_flags(ws: &Workspace, game_id: &str, flags: &[(&str, bool)]) -> Result<()> {
     let path = ws.game_dir(game_id).join("game.json");
     let text = fs::read_to_string(&path).with_context(|| format!("Lecture de {}", path.display()))?;
     let mut v: serde_json::Value = serde_json::from_str(&text)?;
-    v["autoReplies"] = serde_json::Value::Bool(on);
+    for (k, on) in flags {
+        v[*k] = serde_json::Value::Bool(*on);
+    }
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_string_pretty(&v)? + "\n")?;
     fs::rename(tmp, path)?;

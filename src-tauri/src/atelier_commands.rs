@@ -74,3 +74,49 @@ pub fn atelier_to_calendar(state: State<'_, AppState>, game_id: String, id: Stri
 pub fn atelier_remove(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<()> {
     atelier::remove(&state.ws, &game_id, &id).map_err(err)
 }
+
+// ---------------------------------------------------------------- styles vidéo (engine::video_style)
+
+fn styled_project(state: &State<'_, AppState>, game_id: &str) -> CmdResult<()> {
+    crate::engine::config::load_game(&state.ws, game_id).map(|_| ()).map_err(err)
+}
+
+/// Les styles vidéo du projet et ceux de départ, le style par défaut, la couverture par défaut.
+#[tauri::command]
+pub fn video_styles(state: State<'_, AppState>, game_id: String) -> CmdResult<crate::engine::video_style::Catalog> {
+    styled_project(&state, &game_id)?;
+    Ok(crate::engine::video_style::catalog(&state.ws, &game_id))
+}
+
+/// Enregistre la mise en page de la vidéo `id` de l'Atelier comme style du projet (`into` : remplace ce style) ; renvoie son id.
+#[tauri::command]
+pub fn video_style_save(state: State<'_, AppState>, game_id: String, id: String, name: String, into: Option<String>) -> CmdResult<String> {
+    let post = atelier::work_post(&state.ws, &game_id, &id).map_err(err)?;
+    crate::engine::video_style::save_from(&state.ws, &game_id, &post, &name, into.as_deref()).map_err(err)
+}
+
+#[tauri::command]
+pub fn video_style_rename(state: State<'_, AppState>, game_id: String, id: String, name: String) -> CmdResult<()> {
+    styled_project(&state, &game_id)?;
+    crate::engine::video_style::rename(&state.ws, &game_id, &id, &name).map_err(err)
+}
+
+#[tauri::command]
+pub fn video_style_remove(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<()> {
+    styled_project(&state, &game_id)?;
+    crate::engine::video_style::remove(&state.ws, &game_id, &id).map_err(err)
+}
+
+/// Un réglage des styles du projet : `default` (style des vidéos, vide : leur modèle), `freedom`, `cover`.
+#[tauri::command]
+pub fn video_style_set(state: State<'_, AppState>, game_id: String, key: String, value: String) -> CmdResult<()> {
+    styled_project(&state, &game_id)?;
+    crate::engine::video_style::set(&state.ws, &game_id, &key, &value).map_err(err)
+}
+
+/// La couverture dessinée du projet (vide : celle de départ).
+#[tauri::command]
+pub fn video_cover_design(state: State<'_, AppState>, game_id: String, elements: Vec<crate::engine::carousel::element::Element>) -> CmdResult<()> {
+    styled_project(&state, &game_id)?;
+    crate::engine::video_style::set_cover_design(&state.ws, &game_id, elements).map_err(err)
+}

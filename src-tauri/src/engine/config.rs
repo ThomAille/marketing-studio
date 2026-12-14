@@ -251,8 +251,14 @@ pub struct Game {
     #[serde(default)]
     pub rules: Vec<String>,
     /// Réponses automatiques aux commentaires simples (interrupteur des Réglages ; coupé par défaut).
+    /// Elles demandent le tri (`comment_triage`).
     #[serde(default)]
     pub auto_replies: bool,
+    /// Iris (Claude) lit et trie les nouveaux commentaires : réponses préparées, énigmes jugées, spam
+    /// écarté, commentaires TikTok lus dans Chrome. Chaque tri se paie : coupé par défaut, chaque
+    /// commentaire arrive alors tel quel dans « À valider ».
+    #[serde(default)]
+    pub comment_triage: bool,
     /// Ce qu'est le projet (voir `KINDS`) ; absent : un jeu.
     #[serde(default)]
     pub kind: Option<String>,
@@ -413,6 +419,15 @@ pub struct Post {
     /// Traductions par langue (transcréation), pour les autres langues du projet.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub translations: BTreeMap<String, super::locale::Translation>,
+    /// Style vidéo (voir engine::video_style) ; absent : celui du projet, sinon le modèle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// Les retouches de la mise en page de cette vidéo (video_style::PostLayout).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<super::video_style::PostLayout>,
+    /// La couverture du Reel (video_style::Cover) ; absente : celle du projet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<super::video_style::Cover>,
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
@@ -495,6 +510,20 @@ fn load_unit(ws: &Workspace, id: &str, lang: Option<&str>) -> Result<Game> {
         }
     }
     Ok(game)
+}
+
+/// Ce que Claude lit pour savoir ce qu'est le projet : sa fiche (product.md) quand elle existe. Un projet n'en a
+/// pas toujours (un profil perso créé avec l'assistant de projet) : il ne la cherche pas, il s'appuie sur
+/// game.json et sur ce que l'utilisateur lui dit.
+pub fn about(ws: &Workspace, id: &str) -> String {
+    if ws.game_dir(id).join("product.md").is_file() {
+        format!("config/games/{id}/product.md (la fiche du projet)")
+    } else {
+        format!(
+            "config/games/{id}/game.json (ce projet n'a pas de fiche product.md, et c'est normal : ne la cherche pas et ne la signale pas \
+comme un manque ; si une information te manque vraiment, demande-la, ou propose d'écrire la fiche ensemble)"
+        )
+    }
 }
 
 /// Fiche produit du projet (config/games/<jeu>/product.md).

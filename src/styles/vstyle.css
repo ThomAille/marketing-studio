@@ -1,0 +1,103 @@
+/* La mise en page des vidéos (onglet « Mise en page » de l'Atelier, atelierStyle*.ts) et la couverture du Reel. */
+
+/* Le calque posé sur l'aperçu : un cadre léger par élément, les poignées de l'élément choisi. */
+.stage-vedit { position: absolute; inset: 0; display: none; cursor: default; touch-action: none; }
+.stage-vedit.on { display: block; }
+.stage-pins.hidden-by-edit { pointer-events: none; }
+.vbox { position: absolute; outline: 1px dashed oklch(1 0 0 / 0.35); outline-offset: 2px; transform-origin: center; pointer-events: none; }
+.vbox.on { outline: 1.5px solid var(--accent); outline-offset: 3px; }
+.vh { position: absolute; width: 10px; height: 10px; border-radius: 3px; background: #fff; border: 1.5px solid var(--accent); pointer-events: auto; }
+.vh-nw { left: -8px; top: -8px; cursor: nwse-resize; }
+.vh-ne { right: -8px; top: -8px; cursor: nesw-resize; }
+.vh-sw { left: -8px; bottom: -8px; cursor: nesw-resize; }
+.vh-se { right: -8px; bottom: -8px; cursor: nwse-resize; }
+.vh-n { left: calc(50% - 5px); top: -8px; cursor: ns-resize; }
+.vh-s { left: calc(50% - 5px); bottom: -8px; cursor: ns-resize; }
+.vh-w { left: -8px; top: calc(50% - 5px); cursor: ew-resize; }
+.vh-e { right: -8px; top: calc(50% - 5px); cursor: ew-resize; }
+.vh-rot { left: calc(50% - 6px); top: -30px; width: 12px; height: 12px; border-radius: 50%; cursor: grab; }
+.vh-rot::after { content: ""; position: absolute; left: 4px; top: 12px; width: 1.5px; height: 12px; background: var(--accent); }
+
+/* Le panneau. */
+.vs-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.vs-chip {
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg);
+  font: 500 12.5px var(--font-sans); cursor: pointer;
+}
+.vs-chip small { color: var(--fg-faint); font-weight: 400; margin-left: 2px; }
+.vs-chip.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.vs-actions { flex-wrap: wrap; gap: 6px; }
+.vs-name { display: flex; gap: 6px; align-items: center; }
+.vs-name input { flex: 1; min-width: 0; }
+
+.vs-seg { display: inline-flex; border: 1px solid var(--border-default); border-radius: var(--r-md); overflow: hidden; }
+.vs-seg.wide { display: flex; }
+.vs-seg button { flex: 1; padding: 5px 9px; border: 0; background: var(--bg-surface); color: var(--fg-muted); font: 500 12px var(--font-sans); cursor: pointer; }
+.vs-seg button + button { border-left: 1px solid var(--border-default); }
+.vs-seg button.on { background: var(--accent-soft); color: var(--accent-strong); }
+
+.vs-scenes { display: flex; gap: 5px; margin-top: 8px; }
+.vs-scenes button {
+  position: relative; width: 28px; height: 28px; border-radius: var(--r-sm); border: 1px solid var(--border-default); background: var(--bg-surface);
+  font: 600 12px var(--font-sans); color: var(--fg-muted); cursor: pointer;
+}
+.vs-scenes button.on { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); }
+.vs-scenes button i { position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--watch); }
+
+.side-body .vs-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--fg-subtle); }
+.side-body .vs-row > span:first-child { flex: none; width: 74px; }
+.side-body .vs-row input[type="range"] { flex: 1; }
+.side-body .vs-row input[type="number"] { width: 64px; }
+.side-body .vs-row output { width: 30px; text-align: right; font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.vs-sub { display: grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+
+.vs-swatches { display: flex; flex-wrap: wrap; gap: 5px; }
+.vs-sw {
+  width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--sw, var(--bg-surface));
+  display: grid; place-items: center; color: var(--fg-muted); cursor: pointer; padding: 0;
+}
+.vs-sw.on { box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent); }
+.vs-sw.img { background: var(--bg-sunken); }
+
+.vs-layers { display: grid; gap: 3px; }
+.vs-layer {
+  display: flex; align-items: center; gap: 2px; padding: 4px 4px 4px 8px; border-radius: var(--r-sm); border: 1px solid transparent;
+  font-size: 12.5px; cursor: pointer;
+}
+.vs-layer:hover { background: var(--bg-sunken); }
+.vs-layer.on { border-color: var(--accent-line); background: var(--accent-soft); }
+.vs-layer.off .vs-layer-name { opacity: 0.45; }
+.vs-layer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-layer-name em { color: var(--fg-faint); font-style: normal; margin-left: 4px; }
+.vs-add { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.vs-add select { font-size: 12px; }
+.vs-props .row { gap: 6px; margin-top: 10px; }
+.vs-hint { padding: 8px 10px; border-radius: var(--r-md); background: var(--bg-sunken); }
+
+/* La couverture du Reel. */
+.vs-strip { display: flex; gap: 5px; margin-top: 8px; }
+.vs-strip button {
+  flex: 1; aspect-ratio: 9 / 16; max-width: 54px; border-radius: var(--r-sm); border: 2px solid transparent; overflow: hidden; padding: 0;
+  background: var(--bg-sunken); color: var(--fg-muted); font: 600 12px var(--font-sans); cursor: pointer;
+}
+.vs-strip button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vs-strip button.on { border-color: var(--accent); }
+.vs-how { margin: 8px 0 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12px; color: var(--fg-muted); }
+
+/* Sur la couverture : la zone que montre la grille du profil (3:4, au milieu). */
+.stage-vedit.cover::before, .stage-vedit.cover::after {
+  content: ""; position: absolute; left: 0; right: 0; height: 12.5%; background: oklch(0 0 0 / 0.38); pointer-events: none;
+}
+.stage-vedit.cover::before { top: 0; border-bottom: 1px dashed oklch(1 0 0 / 0.6); }
+.stage-vedit.cover::after { bottom: 0; border-top: 1px dashed oklch(1 0 0 / 0.6); }
+
+/* Identité › Styles vidéo : chaque style dessiné sur la vidéo d'exemple, en trois écrans. */
+.vst-list { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 8px; }
+.vst { display: grid; gap: 4px; width: 214px; }
+.vst-list.small .vst { width: 172px; }
+.vst-thumbs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.vst-thumb { display: block; aspect-ratio: 9 / 16; border-radius: var(--r-sm); overflow: hidden; background: var(--bg-sunken); border: 1px solid var(--border-subtle); }
+.vst .nm { font-weight: 600; font-size: 13px; }
+.vst-default { color: var(--accent-strong); font-weight: 500; }
+.vst .meta { font-size: 11.5px; color: var(--fg-faint); }
+.vst .acts { display: flex; flex-wrap: wrap; gap: 4px; }

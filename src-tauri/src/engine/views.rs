@@ -267,8 +267,6 @@ pub struct GameRunway {
     pub empty_soon: usize,
     /// Vidéos écrites par Claude qui attendent l'accord de l'utilisateur (approval.rs).
     pub to_validate: usize,
-    /// Le passage du matin fait écrire des vidéos quand la réserve baisse (pas si l'utilisateur valide chaque post).
-    pub writes: bool,
 }
 
 #[derive(Serialize)]
@@ -326,7 +324,6 @@ pub fn health(ws: &Workspace) -> Result<Health> {
                 until: planned.last().map(|i| local_date(ctx.tz, i.slot).to_string()),
                 empty_soon: empty_soon.saturating_sub(to_validate),
                 to_validate,
-                writes: super::approval::writes_alone(game),
             }
         })
         .collect();

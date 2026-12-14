@@ -37,6 +37,8 @@ pub struct RenderJob {
     pub hash: String,
     /// Montage propre au projet (montage.rs) : son nom, son fichier et son empreinte.
     pub montage: Option<Montage>,
+    /// La couverture du Reel (video_style.rs), rendue à côté de la vidéo : (fichier, chemin relatif à data/).
+    pub cover: Option<(PathBuf, String)>,
 }
 
 pub struct Montage {
@@ -172,7 +174,18 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
     if let Some(t) = post.template.as_deref().filter(|t| *t != super::templates::DEFAULT) {
         props["template"] = json!(t);
     }
-    let montage = super::montage::of(ws, game)?.map(|(name, file)| Montage { signature: super::montage::signature(&file), name, file });
+    // Style vidéo et couverture du Reel : seulement s'ils sont choisis.
+    let total = props["scenes"].as_array().map(|l| l.iter().filter_map(|s| s["frames"].as_u64()).sum::<u64>()).unwrap_or(0) as u32 + END_CARD_FRAMES;
+    let styled = super::video_style::props(ws, game, post, manifest, total);
+    let has_style = styled.as_ref().is_some_and(|v| v.get("style").is_some());
+    let has_cover = styled.as_ref().is_some_and(|v| v.get("cover").is_some());
+    if let Some(Value::Object(extra)) = styled {
+        for (k, v) in extra {
+            props[k] = v;
+        }
+    }
+    // Une vidéo qui a un style est montée par l'app : le style remplace le montage du projet.
+    let montage = if has_style { None } else { super::montage::of(ws, game)?.map(|(name, file)| Montage { signature: super::montage::signature(&file), name, file }) };
     // Le montage du projet compte dans l'empreinte : le changer refait les vidéos pas encore parties.
     let hash = match &montage {
         Some(m) => format!("{:016x}", stable_hash(&format!("{TEMPLATE_VERSION}\n{props}\nmontage {} {}", m.name, m.signature))),
@@ -180,7 +193,8 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
     };
     let video_rel = format!("renders/{unit}/{}.mp4", post.id);
     let poster_rel = format!("renders/{unit}/{}.jpg", post.id);
-    Ok(RenderJob { key: post_key, out: ws.data().join(&video_rel), poster: ws.data().join(&poster_rel), props, video_rel, poster_rel, hash, montage })
+    let cover = has_cover.then(|| format!("renders/{unit}/{}.cover.jpg", post.id)).map(|rel| (ws.data().join(&rel), rel));
+    Ok(RenderJob { key: post_key, out: ws.data().join(&video_rel), poster: ws.data().join(&poster_rel), props, video_rel, poster_rel, hash, montage, cover })
 }
 
 pub fn is_fresh(ws: &Workspace, entry: Option<&PostState>, job: &RenderJob) -> bool {
@@ -201,6 +215,7 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
         "publicDir": ws.assets(),
         "jobs": jobs.iter().map(|j| json!({
             "id": j.key, "props": j.props, "out": j.out, "poster": j.poster, "montage": j.montage.as_ref().map(|m| &m.file),
+            "cover": j.cover.as_ref().map(|(file, _)| file),
         })).collect::<Vec<_>>(),
     });
     fs::write(&jobs_file, serde_json::to_vec(&payload)?)?;
@@ -254,7 +269,8 @@ pub async fn render_jobs(ws: &Workspace, jobs: Vec<RenderJob>, log: &mut Logger)
             Ok(()) => {
                 log.info(format!("Vidéo prête : {}", job.key));
                 state::update_post(ws, &job.key, |e| {
-                    e.render = Some(RenderInfo { video: job.video_rel.clone(), poster: job.poster_rel.clone(), hash: job.hash.clone(), at: Utc::now() });
+                    let cover = job.cover.as_ref().map(|(_, rel)| rel.clone());
+                    e.render = Some(RenderInfo { video: job.video_rel.clone(), poster: job.poster_rel.clone(), hash: job.hash.clone(), at: Utc::now(), cover });
                     e.last_error = None;
                 })?;
                 done.push(job.key);

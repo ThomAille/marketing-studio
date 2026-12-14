@@ -11,10 +11,15 @@ import { netName } from './posts';
 import { checksGroup, howBox, type Check } from './publishTab';
 import { musicGroup, type MusicTarget } from './musicPick';
 import { VIDEO_NETS } from './kinds';
+import { styleTab } from './atelierStyleView';
+import { coverGroup } from './atelierCover';
+import { A } from './atelierState';
+import { styled } from './atelierStyle';
+import type { StyleCatalog } from './atelierApi';
 
 /** Les morceaux de l'Atelier en HTML : la liste des vidéos, et l'espace de travail d'une vidéo. */
 
-export type SideTab = 'scenes' | 'texts' | 'media';
+export type SideTab = 'scenes' | 'style' | 'texts' | 'media';
 
 export const thumbOf = (p: Project, image: string | null) => {
   const m = image ? p.media.find((x) => x.id === image) : null;
@@ -42,6 +47,7 @@ export const workView = (p: Project) => `
           <div class="stage-frame" id="atelier-frame">
             <div class="stage-player" id="atelier-player"></div>
             <div class="stage-pins" id="atelier-pins" title="Clique sur la vidéo à l'arrêt pour commenter cet endroit"></div>
+            <div class="stage-vedit" id="atelier-vedit" aria-label="Mise en page : clique un élément, glisse-le, tire ses poignées"></div>
             <div class="stage-message" id="atelier-message"></div>
           </div>
         </div>
@@ -215,6 +221,8 @@ const sceneCard = (p: Project, d: Detail, i: number, selected: boolean) => {
   const clip = m?.video ?? null;
   const moment = clip ? (clip.moments.find((x) => x.name === s.moment) ?? (s.start == null && !s.moment ? clip.moments[0] : undefined)) : undefined;
   const natural = moment ? Math.round((moment.end - moment.start) * 10) / 10 : clip ? 4 : 2.8;
+  // Avec un style vidéo, c'est la mise en page qui place le texte : « en haut / en bas » ne servirait à rien.
+  const placed = !!A.styles && styled(d.post!, A.styles);
   return `<div class="scene-card ${selected ? 'selected' : ''}" data-scene="${i}">
     <div class="scene-top">
       <button class="atelier-thumb scene-thumb" data-seek-scene="${i}" title="${esc(m?.description ?? s.image)}">${thumbOf(p, s.image)}<span class="scene-n">${i + 1}</span></button>
@@ -222,7 +230,7 @@ const sceneCard = (p: Project, d: Detail, i: number, selected: boolean) => {
         ${i === 0 ? '<p class="muted small-text">L’accroche s’affiche sur cette scène.</p>' : `<label>Texte ${counter(s.text, 90)}<textarea rows="2" data-scene-field="${i}|text">${esc(s.text ?? '')}</textarea></label>`}
         <div class="scene-row">
           <label>Durée<input type="number" min="1.2" max="${clip ? 10 : 5}" step="0.1" value="${s.seconds ?? natural}" data-scene-field="${i}|seconds" /></label>
-          ${i === 0 ? '' : `<label>Texte<select data-scene-field="${i}|position"><option value="top" ${s.position !== 'bottom' ? 'selected' : ''}>en haut</option><option value="bottom" ${s.position === 'bottom' ? 'selected' : ''}>en bas</option></select></label>`}
+          ${i === 0 || placed ? '' : `<label>Texte<select data-scene-field="${i}|position"><option value="top" ${s.position !== 'bottom' ? 'selected' : ''}>en haut</option><option value="bottom" ${s.position === 'bottom' ? 'selected' : ''}>en bas</option></select></label>`}
           ${zones.length > 1 ? `<label>Cadrage<select data-scene-field="${i}|zone">${zones.map((z) => `<option ${s.zone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>` : ''}
         </div>
         ${clip ? clipFields(i, s, clip, moment?.name ?? null) : ''}
@@ -291,6 +299,7 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
       <label>Question pour les commentaires<input data-post-field="question" value="${esc(post.question ?? '')}" /></label>
       <label>Hashtags (5 au plus)<input data-post-field="hashtags" value="${esc(post.hashtags.join(' '))}" placeholder="#exemple #autre" /></label>
       <p class="muted small-text">Les traductions des autres langues sont refaites toutes seules après un changement de texte.</p></div>
+    ${nets.includes('instagram') ? coverGroup(p, d) : ''}
     ${musicGroup(videoMusic(p, d), { alone: false, done: d.sent })}
     <label>Pilier<select data-post-field="pillar">${list.map((x) => `<option value="${esc(x)}" ${x === post.pillar ? 'selected' : ''}>${esc(PILLAR_LABEL[x] ?? x)}</option>`).join('')}</select></label>
     ${howBox(true, 'Part toute seule à son créneau sur les réseaux reliés du projet, une fois validée : le passage du matin la programme.')}
@@ -302,15 +311,21 @@ export type SideOpts = {
   sheet: string | null; zone: string | null; moment: string | null; all: boolean;
   /** Les modèles que la stratégie de contenu donne au pilier de la vidéo. */
   advised: string[];
+  /** Les styles vidéo du projet (onglet Mise en page), et le nom d'un nouveau style en cours de saisie. */
+  styles: StyleCatalog | null;
+  naming: boolean;
 };
 
 export const sideView = (p: Project, d: Detail, tab: SideTab, opts: SideOpts) => {
   if (!d.post) {
     return `<div class="side-empty"><p>Pas encore de vidéo.</p><p class="muted">Décris-la à Claude dans la conversation : il l’écrit, et l’aperçu apparaît au centre.</p></div>`;
   }
-  const tabs: [SideTab, string][] = [['scenes', `Scènes ${d.post.scenes.length}`], ['texts', 'Publication'], ['media', 'Médiathèque']];
+  const tabs: [SideTab, string][] = [['scenes', `Scènes ${d.post.scenes.length}`], ['style', 'Mise en page'], ['texts', 'Publication'], ['media', 'Médiathèque']];
   const problems = '';
-  const body = tab === 'scenes' ? scenesTab(p, d, opts.selected, opts.advised) : tab === 'texts' ? pubTab(p, d, opts.pillars) : mediaTab(p, { ...opts, scenes: d.post.scenes.length });
+  const body = tab === 'scenes' ? scenesTab(p, d, opts.selected, opts.advised)
+    : tab === 'style' ? styleTab(d, opts.styles, { naming: opts.naming })
+    : tab === 'texts' ? pubTab(p, d, opts.pillars)
+    : mediaTab(p, { ...opts, scenes: d.post.scenes.length });
   return `<div class="side-tabs">${tabs.map(([id, label]) => `<button class="side-tab ${tab === id ? 'active' : ''}" data-side-tab="${id}">${esc(label)}</button>`).join('')}</div>
     ${problems}
     <div class="side-body">${body}</div>`;

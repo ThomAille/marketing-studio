@@ -141,18 +141,23 @@ function commentsView(projects: Project[]) {
   const rows = c.projects
     .map((p) => {
       const nets = (projects.find((x) => x.id === p.id)?.platforms ?? []).filter((n) => COMMENT_NETS.includes(n)).map((n) => NET_LABEL[n]);
-      const note = p.autoReplies ? `Claude répond seul sur ${listFr(nets) || 'ses réseaux'}` : 'Réponses automatiques désactivées : tout passe par Aujourd’hui';
-      return `<label class="set-line" style="--project:${esc(p.color)}">
+      const note = !p.commentTriage
+        ? 'Sans tri : chaque commentaire arrive tel quel dans Aujourd’hui, sans rien coûter'
+        : p.autoReplies
+          ? `Iris trie, prépare les réponses et répond seule aux cas simples sur ${listFr(nets) || 'ses réseaux'}`
+          : 'Iris trie et prépare les réponses ; tout passe par Aujourd’hui';
+      return `<div class="set-line" style="--project:${esc(p.color)}">
         <span class="project-dot"></span>
         <span class="set-text"><strong>${esc(p.name)}</strong><span>${note}</span></span>
-        <input type="checkbox" class="switch" data-auto-replies="${esc(p.id)}" ${p.autoReplies ? 'checked' : ''} aria-label="Réponses automatiques pour ${esc(p.name)}" />
-      </label>`;
+        <label class="set-mini">Tri par Iris <input type="checkbox" class="switch" data-comment-triage="${esc(p.id)}" ${p.commentTriage ? 'checked' : ''} aria-label="Tri des commentaires par Iris pour ${esc(p.name)}" /></label>
+        <label class="set-mini ${p.commentTriage ? '' : 'off'}">Réponses seules <input type="checkbox" class="switch" data-auto-replies="${esc(p.id)}" ${p.autoReplies ? 'checked' : ''} aria-label="Réponses automatiques pour ${esc(p.name)}" /></label>
+      </div>`;
     })
     .join('');
   return `${reconnect}
     <section class="card set-list">
       ${rows}
-      <p class="set-foot">L’app lit les commentaires toutes les 30 minutes pendant 48 h, puis une fois par jour jusqu’à J+14 : YouTube et Instagram par leurs API, TikTok par Claude dans ton navigateur (${c.chrome ? 'il est ouvert' : '<span class="warn-text">fermé pour l’instant : les commentaires TikTok attendront</span>'}). Claude classe chaque commentaire et rédige la réponse dans sa langue. Il répond seul à un merci, à un compliment, à une question dont la fiche du projet a la réponse et, pour un jeu à énigmes, à une proposition de solution sans jamais donner de verdict avant la vidéo de solution. ${c.dailyMax} réponses par jour et par compte au plus, rien entre 23 h et 8 h. Le reste arrive dans Aujourd’hui ; spam et insultes sont ignorés et notés au journal.</p>
+      <p class="set-foot">L’app lit les commentaires toutes les 30 minutes pendant 48 h, puis une fois par jour jusqu’à J+14 : YouTube et Instagram par leurs API, sans rien coûter. Le tri par Iris se paie à chaque commentaire, il est donc coupé par défaut. Allumé, il lit aussi TikTok par Claude dans ton navigateur (${c.chrome ? 'il est ouvert' : '<span class="warn-text">fermé pour l’instant : les commentaires TikTok attendront</span>'}), et Claude classe chaque commentaire et rédige la réponse dans sa langue. Il répond seul à un merci, à un compliment, à une question dont la fiche du projet a la réponse et, pour un jeu à énigmes, à une proposition de solution sans jamais donner de verdict avant la vidéo de solution. ${c.dailyMax} réponses par jour et par compte au plus, rien entre 23 h et 8 h. Le reste arrive dans Aujourd’hui ; spam et insultes sont ignorés et notés au journal.</p>
     </section>`;
 }
 
@@ -190,7 +195,7 @@ function autoView(health: Health, f: StudioForm) {
       </form>
     </section>
     <section class="card set-list">
-      ${job('Passage du matin', `Rend les vidéos, programme ${f.scheduleAheadDays} jours à l’avance, fait écrire des posts quand la réserve baisse (pas dans les projets où tu valides chaque post)`, `tous les jours ${esc(f.dailyRunTime)}`, on ? lastState : 'désactivé', !on ? 'warn' : last?.errors.length ? 'warn' : 'ok')}
+      ${job('Passage du matin', `Rend les vidéos, programme ${f.scheduleAheadDays} jours à l’avance, traduit les posts prêts. Il ne fait rien écrire à Claude : les posts s’écrivent quand tu les demandes`, `tous les jours ${esc(f.dailyRunTime)}`, on ? lastState : 'désactivé', !on ? 'warn' : last?.errors.length ? 'warn' : 'ok')}
       ${job('Publication et suivi', 'Publie à l’heure là où l’app publie seule, suit les brouillons, relève les chiffres et les commentaires', 'toutes les 15 min', on ? 'actif' : 'désactivé', on ? 'ok' : 'warn')}
       <div class="set-line">
         <span class="set-text"><strong>${on ? 'Actif, même app fermée' : 'Désactivé'}</strong><span>${on ? 'Le Mac doit être allumé ou en veille.' : 'Rien ne se prépare ni ne part tant que l’app est fermée.'}</span></span>
@@ -199,7 +204,7 @@ function autoView(health: Health, f: StudioForm) {
     </section>
     <section class="card set-card">
       <form class="form" data-settings="skills">
-        <span class="set-text"><strong>Écriture des posts</strong><span>Quand la réserve d’un projet baisse, le passage du matin fait écrire de nouveaux posts avec ces méthodes OpenClaudia.</span></span>
+        <span class="set-text"><strong>Écriture des posts</strong><span>Les méthodes OpenClaudia que Claude charge quand il écrit un lot de posts ou les traduit.</span></span>
         <div class="chips">${s.skills.filter((k) => k.featured || f.generationSkills.includes(k.name)).map((k) => `<label class="chip" title="${esc(k.description)}"><input type="checkbox" name="skill" value="${esc(k.name)}" ${f.generationSkills.includes(k.name) ? 'checked' : ''} /> ${esc(k.name)}</label>`).join('')}</div>
         <div class="row"><button class="small">Enregistrer</button></div>
       </form>
@@ -366,11 +371,17 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
   root.addEventListener('input', keep);
   root.addEventListener('change', keep);
   root.addEventListener('change', async (ev) => {
+    const triage = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-comment-triage]');
     const box = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-auto-replies]');
-    if (!box) return;
+    if (!box && !triage) return;
     try {
-      await api.setAutoReplies(box.dataset.autoReplies!, box.checked);
-      notify(box.checked ? 'Réponses automatiques activées' : 'Réponses automatiques coupées : tout passera par Aujourd’hui');
+      if (triage) {
+        await api.setCommentTriage(triage.dataset.commentTriage!, triage.checked);
+        notify(triage.checked ? 'Iris trie les commentaires de ce projet' : 'Tri coupé : chaque commentaire arrivera tel quel dans Aujourd’hui');
+      } else if (box) {
+        await api.setAutoReplies(box.dataset.autoReplies!, box.checked);
+        notify(box.checked ? 'Réponses automatiques activées (avec le tri par Iris)' : 'Réponses automatiques coupées : tout passera par Aujourd’hui');
+      }
       s.comments = await api.commentSettings();
       renderSettings();
     } catch (e) {

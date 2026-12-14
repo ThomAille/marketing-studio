@@ -6,7 +6,10 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import { createRoot } from 'react-dom/client';
 import * as remotion from 'remotion';
 import * as kit from '../video/kit';
-import { ShortVideo } from '../video/ShortVideo';
+import { CoverStill, ShortVideo } from '../video/ShortVideo';
+
+/** La couverture dessinée du Reel, jouée dans le même lecteur que la vidéo (une seule image). */
+export const coverComponent: React.FC<VideoProps> = CoverStill;
 import type { VideoProps } from '../video/types';
 import type { Preview } from './atelierApi';
 
@@ -51,6 +54,8 @@ export function playerProps(pv: Preview): VideoProps {
   p.endCard = { ...p.endCard, icon: assetUrl(pv, p.endCard.icon), backdrop: assetUrl(pv, p.endCard.backdrop) };
   p.brand = { ...p.brand, font: assetUrl(pv, p.brand.font)!, titleFont: assetUrl(pv, p.brand.titleFont)! };
   p.music = assetUrl(pv, p.music);
+  // Les images que les éléments d'un style désignent (le logo, un visuel de la médiathèque).
+  if (p.look) p.look = { ...p.look, images: Object.fromEntries(Object.entries(p.look.images).map(([k, v]) => [k, assetUrl(pv, v)!])) };
   return p;
 }
 
