@@ -6,7 +6,7 @@ import { esc } from './format';
 import { icon, type IconName } from './icons';
 import { netName } from './posts';
 
-/** « Créer un contenu » en HTML : les créations du projet, la page de création (formats et idées), les fiches de Claude. */
+/** « Créer avec Iris » en HTML : la question, les pistes (fiches de Claude), la réserve d'idées ; les fiches dans la conversation. */
 
 type Mix = 'video' | 'carrousel' | 'image' | 'texte' | 'story';
 export const KINDS: { id: ContentKind; label: string; a: string; icon: IconName; mix: Mix; what: string }[] = [
@@ -25,25 +25,30 @@ export const KIND_OF: Record<string, ContentKind> = {
 };
 
 /** Une fiche de Claude (bloc ```contenu). */
-export type Fiche = { format?: string; reseau?: string; titre?: string; pilier?: string; cible?: string; offre?: string; produit?: string; idee?: string; brief?: string };
+export type Fiche = { format?: string; reseau?: string; titre?: string; pilier?: string; cible?: string; offre?: string; produit?: string; idee?: string; brief?: string; accroche?: string; pourquoi?: string };
 
-export const createButton = (p: Project, cls = 'primary') => `<button class="${cls}" data-create-open="${esc(p.id)}">${icon('sparkles', 15)} Créer un contenu</button>`;
+export const createButton = (p: Project, cls = 'primary magic') => `<button class="${cls}" data-create-open="${esc(p.id)}">${icon('sparkles', 15)} Créer avec Iris</button>`;
 
-// ---------------------------------------------------------------- la page de création
+// ---------------------------------------------------------------- la page « Créer avec Iris »
 
-/** Squelette posé une fois : le chat y reste monté. */
+/** Squelette posé une fois (la saisie garde son texte) : une question, trois pistes, la conversation repliée en dessous. */
 export const createWork = (p: Project) => `
-  <div class="atelier-work cr-work" style="--project:${esc(p.color)}">
-    <div class="atelier-bar" id="cr-bar">
-      <button class="ghost small" data-create-back title="Tous les contenus du projet">${icon('left', 15)} Contenus</button>
-      <h1 class="atelier-title">Créer un contenu</h1>
-      <span class="bar-spacer"></span>
-      <span class="muted bar-project">${esc(p.name)}</span>
+  <div class="page cr-page" style="--project:${esc(p.color)}">
+    <button class="ghost small cr-back" data-create-back title="Tous les contenus du projet">${icon('left', 15)} Contenus</button>
+    <div class="cr-hero">
+      <nakiros-iris id="cr-iris" class="follow" color="${esc(p.color)}" style="width:124px"></nakiros-iris>
+      <h1>Qu’est-ce qu’on raconte ?</h1>
+      <p class="lead">Dis-le avec tes mots. Je choisis le format et les réseaux, ou impose-les.</p>
     </div>
-    <div class="atelier-cols cr-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation de création"><div id="atelier-chat-note"></div></section>
-      <section class="cr-side" id="cr-side" aria-label="Formats et idées"></section>
-    </div>
+    <form class="card cr-box" id="cr-form">
+      <textarea id="cr-ask" name="q" rows="3" aria-label="Ce que tu veux raconter"></textarea>
+      <div class="cr-opts" id="cr-opts"></div>
+    </form>
+    <div id="cr-out"></div>
+    <details class="cr-talk" id="cr-talk" hidden>
+      <summary><span>${icon('message', 15)} La conversation avec Iris</span><span class="muted" id="cr-talk-count"></span></summary>
+      <div class="card atelier-chat cr-chat" id="atelier-chat" aria-label="Conversation de création"><div id="atelier-chat-note"></div></div>
+    </details>
   </div>`;
 
 /** Ce que la stratégie conseille pour un format : « 2 / semaine sur Instagram, 1 sur TikTok ». */
@@ -56,65 +61,102 @@ function advice(s: Strategy | null, p: Project, mix: Mix) {
 /** Le réseau conseillé pour un format (celui où la stratégie en veut le plus). */
 export const bestNetwork = (s: Strategy | null, p: Project, mix: Mix) => advice(s, p, mix)[0]?.platform ?? null;
 
-function formatCard(p: Project, s: Strategy | null, k: (typeof KINDS)[number], making: string | null) {
-  const rows = advice(s, p, k.mix);
-  const said = rows.map((m, i) => `${m[k.mix]}${i ? '' : ' / semaine'} sur ${netName(m.platform)}`).join(', ');
-  return `<button class="card cr-format ${rows.length ? 'advised' : ''}" data-create-kind="${k.id}" ${making ? 'disabled' : ''}>
-      <span class="cr-format-icon">${icon(k.icon, 18)}</span>
-      <span class="cr-format-body"><strong>${esc(k.label)}${rows.length ? ' <span class="pill">conseillé</span>' : ''}</strong>
-        <span class="muted">${esc(k.what)}</span>
-        ${said ? `<span class="cr-advice">${icon('target', 12)} ${esc(said)}</span>` : ''}</span>
-      ${making === k.id ? '<span class="muted">Création…</span>' : ''}
-    </button>`;
-}
-
 /** Une story se publie sur Instagram : le format n'est proposé qu'aux projets qui y sont (ou sans réseau choisi). */
 const onInstagram = (p: Project) => !p.platforms.length || p.platforms.includes('instagram');
+export const kindsFor = (p: Project, videos: boolean) => KINDS.filter((k) => (videos || k.id !== 'video') && (onInstagram(p) || k.id !== 'story'));
+const short = (k: (typeof KINDS)[number]) => (k.id === 'text' ? 'Texte' : k.label);
 
-export function createSide(p: Project, s: Strategy | null, videos: boolean, making: string | null) {
-  const kinds = KINDS.filter((k) => (videos || k.id !== 'video') && (onInstagram(p) || k.id !== 'story'));
-  const ideas = (s?.ideas?.ideas ?? [])
+/** Les idées de la réserve qu'on peut créer, les retenues d'abord. */
+export function reserveIdeas(s: Strategy | null, videos: boolean) {
+  return (s?.ideas?.ideas ?? [])
     .filter((i) => i.status !== 'faite' && KIND_OF[i.format?.toLowerCase()] && (videos || KIND_OF[i.format.toLowerCase()] !== 'video'))
     .sort((a, b) => Number(b.status === 'retenue') - Number(a.status === 'retenue'));
-  const pillars = s?.content?.pillars ?? [];
-  const hint = !s?.content
-    ? `<p class="hint">Pas encore de stratégie de contenu : Claude s’appuie sur la fiche du projet. <button class="link-btn" data-page="content">Construire la stratégie</button> pour qu’il conseille un format par réseau.</p>`
-    : !s.content.formatMix?.length
-      ? `<p class="hint">La stratégie ne dit pas encore quel format sur quel réseau. <button class="link-btn" data-page="content">Mets-la à jour avec Claude</button>, ou demande-le-lui ici.</p>`
-      : '';
-  return `<div class="cr-side-body">
-    <div class="cr-group"><h2>Choisis un format</h2>
-      <p class="muted">Ou parle avec Claude à gauche : il te propose quoi publier, et sous quelle forme.</p>
-      <div class="cr-formats">${kinds.map((k) => formatCard(p, s, k, making)).join('')}</div>
-      ${hint}
-    </div>
-    <div class="cr-group"><h2>Idées de la stratégie <span class="muted">${ideas.length || ''}</span></h2>
-      ${ideas.length
-        ? `<div class="cr-ideas">${ideas.slice(0, 24).map((i) => {
-            const k = kindOf(KIND_OF[i.format.toLowerCase()])!;
-            return `<div class="cr-idea"><span class="cr-idea-kind" title="${esc(k.label)}">${icon(k.icon, 14)}</span>
-              <span class="cr-idea-body"><span>${esc(i.title)}</span>
-                <span class="muted">${esc(k.label)}${i.platform ? ` · ${esc(netName(i.platform))}` : ''}${i.pillar ? ` · ${esc(pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar)}` : ''}${i.offer || i.product ? ` · ${esc(offerLabel(s, i.offer, i.product))}` : ''}${i.audience ? ` · pour ${esc(audienceName(s, i.audience))}` : ''}${i.status === 'retenue' ? ' · retenue' : ''}</span></span>
-              <button class="small" data-create-idea="${esc(i.id)}" ${making ? 'disabled' : ''}>Créer</button></div>`;
-          }).join('')}</div>`
-        : '<p class="muted">La réserve d’idées est vide : demande à Claude d’en proposer, ou mets à jour l’onglet Calendrier de la Stratégie.</p>'}
-    </div>
-  </div>`;
 }
 
-export const createEmptyChat = (s: Strategy | null) => {
-  const ideas = [
-    'Qu’est-ce que je publie cette semaine, d’après la stratégie ?',
-    'J’ai une nouveauté à annoncer : quel format, sur quel réseau ?',
-    s?.content && !s.content.formatMix?.length
-      ? 'Complète la stratégie : le mélange de formats par réseau, et des idées dans chaque format'
-      : 'Propose-moi un contenu qui fait réagir la communauté',
-  ];
-  return `<div class="chat-empty">
-    <p>Dis à Claude ce que tu veux publier, ou demande-lui quoi : il s’appuie sur la stratégie de contenu et propose une fiche. « Créer » ouvre le contenu dans son éditeur, et la conversation l’y suit.</p>
-    <div class="suggestions">${ideas.map((x) => `<button class="suggestion" data-suggest="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-  </div>`;
-};
+/** Sous la saisie : le format (ou « Iris choisit »), les réseaux visés, « Proposer 3 pistes ». */
+export function createOpts(p: Project, kinds: typeof KINDS, kind: string, nets: Set<string>, short2: (n: string) => string, busy: boolean) {
+  return `<div class="pseg" role="group" aria-label="Format">
+      <button type="button" class="${kind ? '' : 'on'}" data-cr-kind="">Iris choisit</button>
+      ${kinds.map((k) => `<button type="button" class="${kind === k.id ? 'on' : ''}" data-cr-kind="${k.id}">${esc(short(k))}</button>`).join('')}
+    </div>
+    ${p.platforms.length > 1 ? `<div class="cr-nets" role="group" aria-label="Réseaux">${p.platforms.map((n) => `<button type="button" class="cr-net ${nets.has(n) ? 'on' : ''}" data-cr-net="${esc(n)}" title="${esc(netName(n))}" aria-pressed="${nets.has(n)}"><i></i>${esc(short2(n))}</button>`).join('')}</div>` : ''}
+    <button class="primary cr-go" type="submit" ${busy ? 'disabled' : ''}>Proposer 3 pistes ${icon('right', 15)}</button>`;
+}
+
+const cut = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t);
+
+/** Une piste d'Iris (une fiche) en carte : l'accroche sur le visuel, le titre, pourquoi, « Choisir ». */
+function pisteCard(f: Fiche, s: Strategy | null, making: boolean) {
+  const k = kindOf(KIND_OF[(f.format ?? '').toLowerCase()] ?? '');
+  const hook = f.accroche || f.titre || f.brief || '';
+  const vis = k?.id === 'video' ? 'v' : k?.id === 'text' ? 't' : 'p';
+  const pillar = f.pilier ? (s?.content?.pillars.find((x) => x.id === f.pilier)?.name ?? f.pilier) : '';
+  const meta = [f.reseau ? netName(f.reseau) : '', pillar, f.cible ? `pour ${audienceName(s, f.cible)}` : ''].filter(Boolean).join(' · ');
+  const why = f.pourquoi || (f.accroche ? f.brief : '') || '';
+  return `<article class="card piste-card">
+      <div class="pk-vis ${vis}">${vis === 'v' ? `<span class="pk-play">${icon('play', 18)}</span>` : ''}<p>${esc(cut(hook, 140))}</p>
+        ${k ? `<span class="pk-kind">${icon(k.icon, 12)} ${esc(k.label)}</span>` : ''}</div>
+      <div class="pk-txt">
+        ${f.titre && f.titre !== hook ? `<b>${esc(f.titre)}</b>` : ''}
+        ${why ? `<p class="muted">${esc(cut(why, 220))}</p>` : ''}
+        <div class="pk-foot"><span class="pk-meta">${esc(meta)}</span>
+          ${k ? `<button class="primary small" data-create-fiche="${esc(JSON.stringify(f))}" ${making ? 'disabled' : ''}>Choisir</button>` : ''}</div>
+      </div>
+    </article>`;
+}
+
+export type Out = { asking: boolean; pistes: Fiche[]; making: string | null; talking: boolean };
+
+/** Sous la saisie : les pistes en cours d'écriture, les pistes, ou la réserve d'idées. */
+export function createOut(p: Project, s: Strategy | null, videos: boolean, o: Out) {
+  const making = o.making ? kindOf(o.making as ContentKind) : null;
+  const opening = making ? `<p class="cr-making">${icon('sparkles', 14)} J’ouvre ${esc(making.a)} dans son éditeur…</p>` : '';
+  if (o.asking) {
+    return `<section class="cr-sec"><div class="sec-head"><h2>J’écris trois pistes…</h2></div>
+      <div class="pistes">${[0, 1, 2].map(() => '<div class="piste-card shimmer"></div>').join('')}</div></section>`;
+  }
+  if (o.pistes.length) {
+    return `<section class="cr-sec rise"><div class="sec-head"><div><h2>${o.pistes.length === 3 ? 'Trois pistes' : 'Les pistes d’Iris'}</h2>
+        <p>Choisis-en une : elle s’ouvre dans son éditeur, et Iris l’écrit avec toi.</p></div>
+        <span class="sec-actions"><button class="ghost small" data-cr-again ${o.talking ? 'disabled' : ''}>${icon('refresh', 14)} Trois autres</button>
+        <button class="ghost small" data-cr-reset ${o.talking ? 'disabled' : ''} title="Efface cette conversation de création">${icon('x', 14)} Effacer et repartir</button></span></div>
+      ${opening}
+      <div class="pistes">${o.pistes.map((f) => pisteCard(f, s, !!o.making)).join('')}</div></section>`;
+  }
+  const kinds = kindsFor(p, videos);
+  const ideas = reserveIdeas(s, videos);
+  const pillars = s?.content?.pillars ?? [];
+  const hint = !s?.content
+    ? `<p class="hint">Pas encore de stratégie de contenu : Iris s’appuie sur la fiche du projet. <button class="link-btn" data-page="content">Construire la stratégie</button> pour qu’elle conseille un format par réseau.</p>`
+    : !s.content.formatMix?.length
+      ? `<p class="hint">La stratégie ne dit pas encore quel format sur quel réseau. <button class="link-btn" data-page="content">Mets-la à jour avec Iris</button>.</p>`
+      : '';
+  const direct = kinds.map((k) => {
+    const rows = advice(s, p, k.mix);
+    const said = rows.map((m, i) => `${m[k.mix]}${i ? '' : ' / semaine'} sur ${netName(m.platform)}`).join(', ');
+    return `<button class="chip-btn ${rows.length ? 'advised' : ''}" data-create-kind="${k.id}" ${o.making ? 'disabled' : ''} title="${esc(k.what)}${said ? ` · conseillé : ${esc(said)}` : ''}">${icon(k.icon, 13)} ${esc(short(k))}</button>`;
+  }).join('');
+  return `${opening}<section class="cr-sec"><div class="sec-head"><div><h2>Ou pars d’une idée de la réserve</h2>
+      <p>Iris les a tirées de la stratégie et des échos. Un clic crée le contenu, et elle en écrit une première version.</p></div></div>
+    ${ideas.length
+      ? `<div class="cr-ideas">${ideas.slice(0, 12).map((i) => {
+          const k = kindOf(KIND_OF[i.format.toLowerCase()])!;
+          const meta = [i.platform ? netName(i.platform) : '', i.pillar ? (pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar) : '', i.offer || i.product ? offerLabel(s, i.offer, i.product) : '', i.audience ? `pour ${audienceName(s, i.audience)}` : ''].filter(Boolean).join(' · ');
+          return `<button class="card cr-idea" data-create-idea="${esc(i.id)}" ${o.making ? 'disabled' : ''}>
+              <span class="cr-idea-f">${icon(k.icon, 13)} ${esc(k.label)}${i.status === 'retenue' ? ' · <em>retenue</em>' : ''}</span>
+              <b>${esc(i.title)}</b>${meta ? `<small>${esc(meta)}</small>` : ''}</button>`;
+        }).join('')}</div>`
+      : '<p class="empty">La réserve est vide. Demande-moi trois pistes au-dessus, ou complète « Idées en réserve » dans Ce qu’Iris sait.</p>'}
+    ${hint}
+    <p class="cr-direct"><span class="muted">Ou ouvre un format vide :</span>${direct}</p>
+  </section>`;
+}
+
+/** L'exemple dans la saisie : trois idées de la réserve, sinon une phrase générale. */
+export function askHint(s: Strategy | null, videos: boolean) {
+  const ideas = reserveIdeas(s, videos).slice(0, 3).map((i) => i.title.charAt(0).toLowerCase() + i.title.slice(1));
+  return `Par exemple : ${ideas.length ? `${ideas.join(', ')}…` : 'annoncer une nouveauté, raconter une coulisse, poser une question à ta communauté…'}`;
+}
 
 /** Une fiche de Claude dans la conversation ; `live` : le bouton « Créer » (dans la conversation de création). */
 export function ficheView(f: Fiche, live: boolean, s: Strategy | null = null) {

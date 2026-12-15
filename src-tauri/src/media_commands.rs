@@ -129,3 +129,10 @@ pub fn media_move(state: State<'_, AppState>, game_id: String, keys: Vec<String>
 pub fn media_card(state: State<'_, AppState>, game_id: String, key: String, description: Option<String>, tags: Vec<String>) -> CmdResult<()> {
     library::set_card(&state.ws, &game_id, &key, description.as_deref(), &tags).map_err(err)
 }
+
+/// Supprime des visuels (ids, ou fichiers en attente) : ceux ajoutés ou générés dans l'app vont à sa
+/// corbeille, ceux des dossiers du projet restent sur le disque ; renvoie combien sont partis.
+#[tauri::command]
+pub fn media_remove(state: State<'_, AppState>, game_id: String, keys: Vec<String>) -> CmdResult<usize> {
+    media::remove(&state.ws, &game_id, &keys).map_err(err)
+}

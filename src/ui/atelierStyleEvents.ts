@@ -1,7 +1,7 @@
 import type { StyleElement } from '../video/types';
 import { A, hooks } from './atelierState';
 import {
-  baseOfTemplate, chooseStyle, curEl, dropOwnScene, editEl, editScreen, newId, revertToStyle, saveStyle, screenOf, styleOf, undo,
+  baseOfTemplate, chooseStyle, curEl, dropOwnScene, editEl, editScreen, newId, revertToStyle, saveStyle, screenOf, undo,
 } from './atelierStyle';
 import { seekScreen } from './atelierStage';
 import { toast } from './state';
@@ -183,7 +183,6 @@ export function onStyleClick(t: HTMLElement): boolean {
   const cat = A.styles;
   if (!post || !cat) return true;
   if (act === 'start') chooseStyle(baseOfTemplate(post.template));
-  else if (act === 'save-into') void saveStyle('', styleOf(post, cat).id);
   else if (act === 'name') ((ui.naming = true), hooks.render());
   else if (act === 'name-cancel') ((ui.naming = false), hooks.render());
   else if (act === 'revert') revertToStyle();
@@ -216,7 +215,7 @@ export function onStyleInput(t: HTMLInputElement): boolean {
 export function onStyleSubmit(form: HTMLFormElement): boolean {
   if (!form.matches('[data-vs-name]')) return false;
   const name = (form.elements.namedItem('name') as HTMLInputElement | null)?.value.trim() ?? '';
-  if (!name) return toast('Donne un nom au style.', 'error'), true;
+  if (!name) return toast('Donne un nom au modèle.', 'error'), true;
   ui.naming = false;
   void saveStyle(name, null);
   return true;

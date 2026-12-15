@@ -5,7 +5,9 @@ mod clips;
 pub mod download;
 mod import;
 pub mod library;
+mod remove;
 pub use clips::{remove_moment, set_moment};
+pub use remove::remove;
 pub mod video;
 pub use import::{import, Imported, Skipped};
 
@@ -68,11 +70,12 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 }
 
 /// Visuels et clips pas encore décrits, assez grands pour une vidéo : dossiers `media` du projet,
-/// images générées et fichiers ajoutés depuis l'app.
+/// images générées et fichiers ajoutés depuis l'app (sauf ceux supprimés de la médiathèque).
 pub fn candidates(ws: &Workspace, game: &Game) -> Vec<Candidate> {
     // Les captures des autres langues du projet (`-{lang}`) sont déjà décrites, elles aussi.
     let others: Vec<Game> = game.locales.keys().filter_map(|l| config::load_locale(ws, &game.id, l).ok()).collect();
-    let known: HashSet<&str> = game.images.values().chain(others.iter().flat_map(|g| g.images.values())).map(|d| d.file.as_str()).collect();
+    let removed = config::load_media(ws, &game.id).removed;
+    let known: HashSet<&str> = game.images.values().chain(others.iter().flat_map(|g| g.images.values())).map(|d| d.file.as_str()).chain(removed.iter().map(String::as_str)).collect();
     // (fichier absolu, nom tel que game.json le garde)
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     if let Ok(source) = ws.root.join(&game.assets.source).canonicalize() {
@@ -317,7 +320,7 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&
     }
     let remaining_after = all.len().saturating_sub(MAX_PER_SCAN);
     let todo: Vec<Candidate> = all.into_iter().take(MAX_PER_SCAN).collect();
-    log.info(format!("{} : analyse de {} visuel(s) par Claude…", game.name, todo.len()));
+    log.info(format!("{} : analyse de {} visuel(s) par Iris…", game.name, todo.len()));
     let mut media = config::load_media(ws, game_id);
     let mut ids: HashSet<String> = game.images.keys().cloned().collect();
     let mut added = 0;

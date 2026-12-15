@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use super::assets::{self, Manifest};
 use super::bins;
 use super::captions::{self, Captions};
-use super::config::{self, Game, Post};
+use super::config::{Game, Post};
 use super::connections::{self, DirectStatus};
 use super::music::{self, MusicFile, Pick};
 use super::pipeline::{load_ctx, Ctx};
@@ -175,15 +175,17 @@ fn status_name(s: PlanStatus) -> &'static str {
     }
 }
 
-/// Sept jours à partir de `start` (AAAA-MM-JJ), ou à partir d'aujourd'hui.
-pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
+/// `days` jours (sept par défaut, six semaines au plus : le mois du Planning) à partir de `start` (AAAA-MM-JJ),
+/// ou à partir d'aujourd'hui.
+pub fn overview(ws: &Workspace, start: Option<&str>, days: Option<u32>) -> Result<Overview> {
+    let span = u64::from(days.unwrap_or(7).clamp(1, 42));
     let ctx = load_ctx(ws)?;
     let st = state::load(ws)?;
     let tz = ctx.tz;
     let now = Utc::now();
     let monday = start.and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok()).unwrap_or_else(|| local_date(tz, now));
     let start = start_of_local_day(tz, monday);
-    let end = start_of_local_day(tz, monday + Days::new(7));
+    let end = start_of_local_day(tz, monday + Days::new(span));
     let plan = build_plan(tz, &ctx.games, &st, now, end.max(now))?;
     let view = ViewCtx {
         ws,
@@ -195,7 +197,7 @@ pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
         daily_time: parse_hhmm(&ctx.studio.daily_run_time).ok(),
     };
 
-    let mut days: Vec<DayView> = (0..7).map(|i| DayView { date: (monday + Days::new(i)).to_string(), items: Vec::new() }).collect();
+    let mut days: Vec<DayView> = (0..span).map(|i| DayView { date: (monday + Days::new(i)).to_string(), items: Vec::new() }).collect();
     for item in plan.items.iter().filter(|i| i.slot >= start && i.slot < end) {
         let Some((game, post)) = ctx.find(&item.unit, &item.post_id) else {
             continue;
@@ -222,12 +224,13 @@ pub fn overview(ws: &Workspace, start: Option<&str>) -> Result<Overview> {
     })
 }
 
-/// Brouillons à publier soi-même, quelle que soit la semaine affichée : créneau d'aujourd'hui ou
-/// des deux jours d'avant. L'interface garde ceux dont le créneau date de moins de 48 heures.
+/// Brouillons à publier soi-même, quelle que soit la semaine affichée : créneau d'aujourd'hui ou de
+/// la semaine passée, aussi longtemps que l'app suit le brouillon pour voir s'il est parti (settle.rs).
+/// Un brouillon en retard reste donc à faire tant qu'il n'est pas publié.
 fn to_publish(view: &ViewCtx, now: DateTime<Utc>) -> Vec<ItemView> {
     let tz = view.ctx.tz;
     let today = local_date(tz, now);
-    let from = start_of_local_day(tz, today) - Duration::days(2);
+    let from = start_of_local_day(tz, today) - Duration::days(super::settle::FOLLOW_DAYS);
     let until = start_of_local_day(tz, today + Days::new(1));
     let mut list: Vec<(DateTime<Utc>, ItemView)> = Vec::new();
     for (k, e) in &view.state.posts {
@@ -273,7 +276,6 @@ pub struct GameRunway {
 #[serde(rename_all = "camelCase")]
 pub struct Health {
     pub workspace: String,
-    pub api_key: bool,
     pub schedule_program: Option<String>,
     pub current_exe: Option<String>,
     pub daily_run_time: String,
@@ -288,7 +290,7 @@ pub struct Health {
     pub runway: Vec<GameRunway>,
     pub last_run: Option<RunSummary>,
     pub config_errors: Vec<String>,
-    /// Publication directe : apps Google et TikTok configurées, comptes connectés.
+    /// Publication par les API des réseaux : apps branchées, comptes connectés.
     pub direct: DirectStatus,
     /// App installée seule : ce qui empêche encore les vidéos (moteur en cours d'installation…).
     pub video_engine: Option<String>,
@@ -329,7 +331,6 @@ pub fn health(ws: &Workspace) -> Result<Health> {
         .collect();
     Ok(Health {
         workspace: ws.root.to_string_lossy().into_owned(),
-        api_key: config::api_key(ws).is_some(),
         schedule_program: schedule::installed_program(),
         current_exe: std::env::current_exe().ok().map(|p| p.to_string_lossy().into_owned()),
         daily_run_time: ctx.studio.daily_run_time.clone(),

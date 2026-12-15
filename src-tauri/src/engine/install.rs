@@ -340,7 +340,6 @@ mod tests {
         let env = root.join(".env");
         assert_eq!(fs::metadata(&env).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(fs::read_to_string(&env).unwrap(), fs::read_to_string(repo().join(".env.example")).unwrap());
-        assert!(crate::engine::config::api_key(&ws).is_none());
         assert_eq!(fs::read_dir(root.join("config/games")).unwrap().count(), 0);
         assert_eq!(fs::read_dir(root.join("data")).unwrap().count(), 0);
         let studio = crate::engine::config::load_studio(&ws).unwrap();

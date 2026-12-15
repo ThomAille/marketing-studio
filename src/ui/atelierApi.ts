@@ -123,6 +123,8 @@ export type Detail = {
   current: number | null;
   notes: Note[];
   postId: string | null;
+  /** Le post du calendrier dont cette vidéo est la copie à retoucher. */
+  copyOf: string | null;
   validatedAt: string | null;
   inSync: boolean;
   sent: boolean;
@@ -134,6 +136,10 @@ export type Detail = {
   music: MusicPick | null;
   /** Les autres conversations sur la même vidéo du calendrier : celle de la vidéo d'origine, des copies. */
   talks: Talk[];
+  /** La vidéo d'exemple d'un modèle de vidéo : l'Atelier devient l'éditeur de ce modèle (atelierModel.ts). */
+  model?: import('./blueprintApi').Blueprint | null;
+  /** Les modèles de vidéo du projet (« style:<id> » : un style du projet hors modèle), pour en choisir un. */
+  models?: import('./blueprintApi').Blueprint[];
 };
 
 export type Talk = { id: string; origin: boolean; messages: number; updated: string | null };

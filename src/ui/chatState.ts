@@ -1,7 +1,7 @@
 import type { Project, Skill } from './api';
 import type { Menu } from './chatComposer';
 import type { Conversation } from './chatThreads';
-import type { CardState, Item, Mode, Request } from './chatView';
+import { answerOf, type CardState, type Item, type Mode, type Request } from './chatView';
 
 /** L'état du chat de l'assistant, partagé par son menu latéral et sa page. */
 
@@ -34,6 +34,8 @@ export const chat = {
   agreements: [] as Agreement[],
   /** Les conversations commencées du projet ouvert, la plus récente d'abord. */
   conversations: [] as Conversation[],
+  /** Celles de chaque projet (« studio » compris), pour le menu latéral. */
+  everywhere: {} as Record<string, Conversation[]>,
 };
 export const cards = new Map<string, CardState>();
 /** Le texte de « Modifier le plan », quand il est ouvert, le menu ouvert de la zone de saisie, les
@@ -46,6 +48,8 @@ export const hooks = {
   edited: (() => {}) as () => void,
   /** Accueil d'une conversation vide propre à une autre partie de l'app (l'atelier), sinon null. */
   emptyView: ((_context: string) => null) as (context: string) => string | null,
+  /** Après chaque rendu de la conversation (la page Créer avec Iris en tire ses pistes). */
+  rendered: (() => {}) as () => void,
 };
 
 export const cardOf = (r: Request): CardState => {
@@ -57,3 +61,21 @@ export const cardOf = (r: Request): CardState => {
   return s;
 };
 
+/** Ce qui s'écrit dans les cartes : gardé sans tout redessiner. */
+export function onCardInput(t: HTMLInputElement | HTMLTextAreaElement) {
+  if (t.matches('[data-plan-note]')) return void (ui.revising = t.value);
+  const card = t.closest<HTMLElement>('[data-req]');
+  const r = card && chat.requests.find((x) => x.requestId === card.dataset.req);
+  if (!r) return;
+  const s = cardOf(r);
+  if (t.matches('[data-req-note]')) s.note = t.value;
+  if (t.matches('[data-req-always]')) {
+    s.always = t.value;
+    card.querySelector<HTMLButtonElement>('[data-req-act="always"]')!.disabled = !t.value.trim();
+  }
+  if (t.matches('[data-q-other-text]') && r.kind === 'question') {
+    s.choices[s.step].other = t.value;
+    const next = card.querySelector<HTMLButtonElement>('[data-q-act="send"], [data-q-act="next"]');
+    if (next) next.disabled = !answerOf(s.choices[s.step]);
+  }
+}

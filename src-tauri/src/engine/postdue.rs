@@ -26,7 +26,7 @@ pub const ROUTES: &[(&str, &str)] = &[("linkedin", "text"), ("linkedin", "image"
 /// Au-delà, le créneau est manqué (Mac éteint ou en veille) : on ne publie pas des heures après.
 const LATE_HOURS: i64 = 6;
 
-/// Compte qui publie pour le projet (même règle que l'interface : profil Upload-Post, sinon le projet).
+/// Compte qui publie pour le projet (même règle que l'interface : son compte, sinon le projet).
 pub fn account_of(ws: &Workspace, game: &Game) -> String {
     game.upload_post_profile
         .clone()

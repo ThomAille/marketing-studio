@@ -1,13 +1,13 @@
 import {
-  api, type Health, type Overview, type Profile, type ProfileAccounts, type Project, type ReviewStats, type Strategy,
+  api, type Health, type Overview, type Project, type ReviewStats, type Strategy,
 } from './api';
 
 export type ProjectPage =
-  | 'overview' | 'positioning' | 'content' | 'calendar' | 'launch' | 'growth' | 'review'
+  | 'overview' | 'knowledge' | 'positioning' | 'content' | 'calendar' | 'launch' | 'growth' | 'review'
   | 'media' | 'atelier' | 'identity' | 'voice' | 'music' | 'networks' | 'settings';
 
 /** Les parties des Réglages, chacune sur sa page. */
-export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto' | 'models';
+export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto' | 'models' | 'about';
 
 export type Route =
   | { view: 'planning' }
@@ -32,13 +32,16 @@ export const app = {
   route: savedRoute(),
   overview: null as Overview | null,
   health: null as Health | null,
-  accounts: null as ProfileAccounts[] | null,
-  profiles: null as Profile[] | null,
   projects: [] as Project[],
   strategy: null as Strategy | null,
   strategyFor: '',
   stats: null as ReviewStats | null,
   weekStart: null as string | null,
+  /** Le Planning : la semaine (une ligne par projet) ou le mois (un calendrier). */
+  scale: (localStorage.getItem('plan-scale') === 'month' ? 'month' : 'week') as 'week' | 'month',
+  /** Le mois affiché (AAAA-MM-01, null : le mois en cours) et ses posts, chargés à part : Aujourd'hui garde sa semaine. */
+  monthFirst: null as string | null,
+  month: null as Overview | null,
   hidden: new Set<string>(JSON.parse(localStorage.getItem('hidden-projects') ?? '[]') as string[]),
   openKey: null as string | null,
   rendering: new Set<string>(),
@@ -91,29 +94,42 @@ const quiet = async <T>(p: Promise<T>): Promise<T | null> => {
   }
 };
 
+/** La semaine par défaut : aujourd'hui au milieu (deux jours avant, quatre après). */
+const centeredWeek = () => {
+  const d = new Date(app.overview?.now ?? Date.now());
+  d.setDate(d.getDate() - 2);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/** Le mois en semaines entières, du lundi au dimanche : premier jour affiché et nombre de jours (35 ou 42, 28 parfois). */
+export function monthSpan(first: string) {
+  const d = new Date(`${first}T12:00:00Z`);
+  const lead = (d.getUTCDay() + 6) % 7;
+  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0, 12));
+  const trail = 6 - ((last.getUTCDay() + 6) % 7);
+  return { start: new Date(d.getTime() - lead * 86_400_000).toISOString().slice(0, 10), days: lead + last.getUTCDate() + trail };
+}
+
+/** Le premier du mois en cours, à l'heure du studio. */
+export const currentMonth = () => `${(app.overview?.now ?? new Date().toISOString()).slice(0, 7)}-01`;
+
+/** Les posts du mois affiché dans le Planning. */
+export async function loadMonth() {
+  const { start, days } = monthSpan(app.monthFirst ?? currentMonth());
+  const month = await quiet(api.overview(start, days));
+  if (month) app.month = month;
+}
+
 export async function loadCore() {
   const [overview, health, projects] = await Promise.all([
-    quiet(api.overview(app.weekStart)),
+    quiet(api.overview(app.weekStart ?? centeredWeek())),
     quiet(api.health()),
     quiet(api.projects()),
+    app.scale === 'month' && app.route.view === 'planning' ? loadMonth() : null,
   ]);
   if (overview) app.overview = overview;
   if (health) app.health = health;
   if (projects) app.projects = projects;
-}
-
-export async function loadAccounts() {
-  if (!app.health?.apiKey) {
-    app.accounts = [];
-    app.profiles = [];
-    return;
-  }
-  app.accounts = (await quiet(api.accounts())) ?? [];
-  try {
-    app.profiles = await api.uploadProfiles();
-  } catch {
-    app.profiles = [];
-  }
 }
 
 /** Sections du projet affiché (et chiffres du bilan quand on le regarde). */

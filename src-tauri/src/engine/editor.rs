@@ -51,12 +51,6 @@ pub struct ProjectForm {
     pub discord_webhook_set: bool,
     #[serde(default)]
     pub site_passwords_set: Vec<String>,
-    /// Réponses automatiques aux commentaires simples.
-    #[serde(default)]
-    pub auto_replies: bool,
-    /// Iris trie les commentaires (coûte des tokens ; les réponses automatiques le demandent).
-    #[serde(default)]
-    pub comment_triage: bool,
     /// Ce qu'est le projet (`config::KINDS`).
     #[serde(default = "default_kind")]
     pub kind: String,
@@ -170,8 +164,6 @@ pub fn blank_form() -> ProjectForm {
         socials: Vec::new(),
         discord_webhook_set: false,
         site_passwords_set: Vec::new(),
-        auto_replies: false,
-        comment_triage: false,
         kind: default_kind(),
         formats: default_formats(),
         validation: default_validation(),
@@ -217,8 +209,6 @@ pub fn load_form(ws: &Workspace, id: &str) -> Result<ProjectForm> {
         socials: game.socials.clone(),
         discord_webhook_set: config::secret(ws, &config::discord_secret(id)).is_some(),
         site_passwords_set: game.sites.iter().filter(|s| config::secret(ws, &config::site_secret(id, &s.id)).is_some()).map(|s| s.id.clone()).collect(),
-        auto_replies: game.auto_replies,
-        comment_triage: game.comment_triage,
         kind: game.kind().to_string(),
         formats: if game.formats.is_empty() { default_formats() } else { game.formats.clone() },
         validation: game.validation.clone().unwrap_or_else(default_validation),
@@ -294,7 +284,7 @@ fn check(form: &ProjectForm) -> Result<()> {
     if form.own_account {
         let profile = form.profile.as_deref().unwrap_or("").trim();
         if profile.is_empty() || !profile.chars().all(|c| c.is_ascii_alphanumeric() || "_@-".contains(c)) {
-            bail!("Nom du compte Upload-Post : lettres, chiffres, _ @ - seulement");
+            bail!("Nom du compte : lettres, chiffres, _ @ - seulement");
         }
     }
     for s in &form.sites {
@@ -394,9 +384,11 @@ pub fn save(ws: &Workspace, form: &ProjectForm) -> Result<String> {
             g["platforms"].as_array().into_iter().flatten().filter(|p| p.as_str().is_some_and(|p| AUTO_PLATFORMS.contains(&p))).cloned().collect();
         platforms.extend(form.platforms.iter().filter(|p| MANUAL_PLATFORMS.contains(&p.as_str())).map(|p| json!(p)));
         g["platforms"] = json!(platforms);
-        g["autoReplies"] = json!(form.auto_replies);
-        // Pas de réponse automatique sans tri : la cocher allume le tri.
-        g["commentTriage"] = json!(form.comment_triage || form.auto_replies);
+        // Depuis la 0.5.4, Iris ne lit les commentaires que sur demande : les anciens interrupteurs partent.
+        if let Some(o) = g.as_object_mut() {
+            o.remove("autoReplies");
+            o.remove("commentTriage");
+        }
     }
     g["status"] = json!(form.status);
     g["color"] = json!(form.color);
@@ -560,6 +552,8 @@ mod tests {
         form.formats = vec!["text".into()];
         form.validation = "hand".into();
         assert!(check(&form).is_ok(), "je publie moi-même");
+        form.formats = vec!["video".into(), "story".into()];
+        assert!(check(&form).is_ok(), "un projet de vidéos peut ajouter les stories");
         form.validation = "jamais".into();
         assert!(check(&form).is_err());
         let _ = fs::remove_dir_all(&tmp);

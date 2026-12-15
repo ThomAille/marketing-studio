@@ -20,8 +20,10 @@ use super::state::{self, Status};
 use super::workspace::Workspace;
 use super::{approval, pipeline, validate};
 
+mod model;
 mod notes;
 mod view;
+pub use model::{create_for_model, discard_model_draft, draft_of_model, model_of};
 pub use notes::{add_note, mark_sent, remove_note, NewNote, Note};
 pub use view::{detail, list, CalendarPost, Detail, Listing, Preview, Summary, VersionInfo};
 
@@ -59,6 +61,9 @@ struct Meta {
     versions: Vec<Version>,
     #[serde(default)]
     notes: Vec<Note>,
+    /// Le modèle de vidéo dont c'est l'exemple caché (model.rs) : hors des contenus, jamais au calendrier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -135,7 +140,7 @@ fn save_meta(ws: &Workspace, project: &str, id: &str, meta: &Meta) -> Result<()>
 /// Le post en cours d'une vidéo, au format de posts.json (voix off, rendu).
 pub fn work_post(ws: &Workspace, project: &str, id: &str) -> Result<Post> {
     check(ws, project, id)?;
-    let value = read_work(ws, project, id)?.ok_or_else(|| anyhow!("Pas encore de vidéo : Claude ne l'a pas écrite"))?;
+    let value = read_work(ws, project, id)?.ok_or_else(|| anyhow!("Pas encore de vidéo : Iris ne l'a pas écrite"))?;
     serde_json::from_value(value).map_err(|e| anyhow!("Le post n'a pas le format de posts.json : {e}"))
 }
 
@@ -394,6 +399,9 @@ pub fn after_turn(ws: &Workspace, context: &str) -> Option<String> {
 pub fn to_calendar(ws: &Workspace, project: &str, id: &str, next: bool) -> Result<String> {
     check(ws, project, id)?;
     let mut meta = load_meta(ws, project, id)?;
+    if meta.model.is_some() {
+        bail!("C'est la vidéo d'exemple d'un modèle : elle ne part pas au calendrier");
+    }
     let value = read_work(ws, project, id)?.ok_or_else(|| anyhow!("La vidéo n'est pas encore écrite"))?;
     let mut post: Post = serde_json::from_value(value).context("Le post n'a pas le format de posts.json")?;
     let st = state::load(ws)?;
@@ -407,7 +415,7 @@ pub fn to_calendar(ws: &Workspace, project: &str, id: &str, next: bool) -> Resul
     let mut posts = config::load_posts(ws, project)?;
     let existing = posts.iter().position(|p| p.id == post.id);
     if existing.is_some() && meta.post_id.as_deref() != Some(post.id.as_str()) {
-        bail!("Le calendrier a déjà un post « {} » : demande un autre id à Claude.", post.id);
+        bail!("Le calendrier a déjà un post « {} » : demande un autre id à Iris.", post.id);
     }
     let known: HashSet<String> = posts.iter().filter(|p| p.id != post.id).map(|p| p.id.clone()).collect();
     let errors = validate::validate_post(&game, &post, &known);

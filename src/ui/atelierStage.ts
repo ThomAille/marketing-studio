@@ -14,7 +14,7 @@ const W = 1080;
 const H = 1920;
 const SNAP = 0.8;
 
-/** On met en page : l'onglet Mise en page d'une vidéo qui a un style, ou la couverture dessinée. */
+/** On met en page : le niveau d'une scène (ou d'un calque) d'une vidéo qui a un style, ou la couverture dessinée. */
 export function editing(): boolean {
   const post = A.detail?.post;
   if (!post || !A.styles || !A.detail?.preview || A.playing) return false;

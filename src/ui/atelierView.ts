@@ -1,21 +1,21 @@
-import type { MediaItem, Project } from './api';
+import type { Project } from './api';
 import type { Detail, Note, Post, Talk } from './atelierApi';
 import { mediaTab } from './atelierMedia';
 import { chatHandle, sideHandle } from './columns';
-import { clipTime, dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
+import { askBar, talkClass, talkClose } from './editorAsk';
+import { starfield } from './iris';
+import { dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
 import { icon } from './icons';
-import { templates } from './templates';
-import { voiceBlock, voiceLine } from './atelierVoice';
 import { edBar, item, validateMenu, whenOption } from './editorBar';
 import { netName } from './posts';
 import { checksGroup, howBox, type Check } from './publishTab';
 import { musicGroup, type MusicTarget } from './musicPick';
 import { VIDEO_NETS } from './kinds';
-import { styleTab } from './atelierStyleView';
+import { counter, mediaHead, sceneLevel, wholeLevel } from './atelierLevels';
+import { editModes, pubHead } from './editorScope';
 import { coverGroup } from './atelierCover';
-import { A } from './atelierState';
-import { styled } from './atelierStyle';
 import type { StyleCatalog } from './atelierApi';
+import { modelBar, modelWhole } from './atelierModel';
 
 /** Les morceaux de l'Atelier en HTML : la liste des vidéos, et l'espace de travail d'une vidéo. */
 
@@ -37,13 +37,13 @@ export const clock = (frame: number, fps: number) => {
 
 /** Squelette posé une fois par vidéo ouverte : le lecteur et le chat y restent montés. */
 export const workView = (p: Project) => `
-  <div class="atelier-work" style="--project:${esc(p.color)}">
+  <div class="atelier-work ${talkClass()}" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="atelier-bar"></div>
     <div class="atelier-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation de la vidéo"><div id="atelier-chat-note"></div></section>
+      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation de la vidéo">${talkClose}<div id="atelier-chat-note"></div></section>
       ${chatHandle}
-      <section class="atelier-stage" aria-label="Aperçu">
-        <div class="stage-box" id="atelier-stage-box">
+      <section class="atelier-stage" aria-label="Aperçu">${starfield(40, 3)}
+        <div class="stage-box" id="atelier-stage-box"><span class="cs-scope-tag" id="ve-scope-tag" hidden></span>
           <div class="stage-frame" id="atelier-frame">
             <div class="stage-player" id="atelier-player"></div>
             <div class="stage-pins" id="atelier-pins" title="Clique sur la vidéo à l'arrêt pour commenter cet endroit"></div>
@@ -57,6 +57,7 @@ export const workView = (p: Project) => `
       ${sideHandle}
       <aside class="atelier-side" id="atelier-side" aria-label="Scènes, textes et visuels"></aside>
     </div>
+    ${askBar('video', p.color)}
   </div>`;
 
 /** Étape d'une vidéo : publiée, dans le calendrier, modifiée depuis, prête ou en cours. */
@@ -69,11 +70,12 @@ export const videoStep = (d: Detail) =>
 
 /** La barre de la vidéo : « Valider ▾ » la met au prochain créneau libre ou à la fin de la file d'attente. */
 export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: number) => {
+  if (d.model) return modelBar(d);
   const post = d.post;
   const versions = d.versions
     .slice()
     .reverse()
-    .map((v) => `<option value="${v.n}" ${v.n === d.current ? 'selected' : ''}>v${v.n} · ${v.by === 'claude' ? 'Claude' : v.by === 'toi' ? 'toi' : 'calendrier'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
+    .map((v) => `<option value="${v.n}" ${v.n === d.current ? 'selected' : ''}>v${v.n} · ${v.by === 'claude' ? 'Iris' : v.by === 'toi' ? 'toi' : 'calendrier'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
     .join('');
   const ready = !!post && !d.problems.length && !d.previewError;
   const blocked = d.problems.length || d.previewError
@@ -98,6 +100,10 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
     step,
     stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync && !d.sent ? 'modifiée depuis' : '',
     versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Revenir à une version (la version actuelle reste dans la liste)">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
+    // Une copie à retoucher reprend la vidéo de son original, celle qui est au calendrier.
+    story: d.postId || d.copyOf
+      ? `data-story-from="${esc(`${p.id}|video:${p.id}/${d.postId ?? d.copyOf}`)}" title="Une story Instagram avec la vidéo du calendrier, telle qu’elle est montée (60 s au plus) : elle s’ouvre à côté, à retoucher puis valider"`
+      : 'disabled title="Mets d’abord la vidéo au calendrier (Valider) : la story reprend sa vidéo montée"',
     more: `${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}
       ${item('data-atelier-remove', 'trash', confirmRemove ? 'Vraiment retirer ? (le calendrier la garde)' : 'Retirer des contenus', 'danger')}`,
     openMenu: confirmRemove ? 'more' : undefined,
@@ -112,7 +118,7 @@ export const transportView = (d: Detail, frame: number, playing: boolean) => {
   let start = 0;
   const segs = [...pv.scenes.map((f, i) => ({ f, label: String(i + 1) })), { f: pv.endFrames, label: 'Fin' }]
     .map((s, i) => {
-      const html = `<button class="seg" data-seek="${start + showOffset(i, s.f, s.label === 'Fin')}" style="flex:${s.f}" title="${s.label === 'Fin' ? 'Écran de fin' : `Scène ${s.label}`}">${s.label}</button>`;
+      const html = `<button class="seg" data-seek="${start + showOffset(i, s.f, s.label === 'Fin')}" data-ve-go="${s.label === 'Fin' ? 'end' : i}" style="flex:${s.f}" title="${s.label === 'Fin' ? 'Écran de fin' : `Scène ${s.label}`}">${s.label}</button>`;
       start += s.f;
       return html;
     })
@@ -173,7 +179,7 @@ export const notesView = (d: Detail, draft: { frame: number } | null) => {
       <strong>Retours</strong>
       <span class="muted">${open.length ? `${open.length} prêt${open.length > 1 ? 's' : ''}` : draft ? '' : 'Mets en pause et clique sur la vidéo pour commenter un endroit.'}</span>
       <span class="bar-spacer"></span>
-      ${open.length ? `<button class="primary small" data-notes-send>${icon('send', 13)} Envoyer à Claude</button>` : ''}
+      ${open.length ? `<button class="primary small" data-notes-send>${icon('send', 13)} Envoyer à Iris</button>` : ''}
     </div>
     <div class="notes-list">${open.map((n, i) => row(n, i)).join('')}${sent.length ? `<details><summary class="muted">${sent.length} déjà envoyé${sent.length > 1 ? 's' : ''}</summary>${sent.map((n) => row(n, null)).join('')}</details>` : ''}</div>`;
 };
@@ -198,79 +204,6 @@ export const pinsView = (d: Detail, frame: number, draft: { frame: number; x: nu
 };
 
 // ---------------------------------------------------------------- panneau de droite
-
-const counter = (text: string | null | undefined, max: number) => {
-  const n = [...(text ?? '')].length;
-  return `<span class="counter ${n > max ? 'over' : ''}">${n}/${max}</span>`;
-};
-
-/** Une scène tirée d'un clip : son passage et son son. */
-const clipFields = (i: number, s: Post['scenes'][number], clip: NonNullable<MediaItem['video']>, chosen: string | null) => {
-  const options = clip.moments.map((mo) => `<option value="${esc(mo.name)}" ${mo.name === chosen ? 'selected' : ''}>${clipTime(mo.start, true)} – ${clipTime(mo.end, true)} · ${esc(mo.description || mo.name)}</option>`);
-  if (s.start != null) options.unshift(`<option value="" selected>à partir de ${clipTime(s.start, true)}</option>`);
-  return `<div class="scene-row">
-      ${options.length ? `<label class="grow">Passage<select data-scene-field="${i}|moment">${options.join('')}</select></label>` : ''}
-      ${clip.audio ? `<label class="toggle"><input type="checkbox" data-scene-field="${i}|sound" ${s.sound ? 'checked' : ''} /> Son du clip</label>` : ''}
-    </div>`;
-};
-
-const sceneCard = (p: Project, d: Detail, i: number, selected: boolean) => {
-  const s = d.post!.scenes[i];
-  const m = p.media.find((x) => x.id === s.image);
-  const zones = m?.zones ?? [];
-  const clip = m?.video ?? null;
-  const moment = clip ? (clip.moments.find((x) => x.name === s.moment) ?? (s.start == null && !s.moment ? clip.moments[0] : undefined)) : undefined;
-  const natural = moment ? Math.round((moment.end - moment.start) * 10) / 10 : clip ? 4 : 2.8;
-  // Avec un style vidéo, c'est la mise en page qui place le texte : « en haut / en bas » ne servirait à rien.
-  const placed = !!A.styles && styled(d.post!, A.styles);
-  return `<div class="scene-card ${selected ? 'selected' : ''}" data-scene="${i}">
-    <div class="scene-top">
-      <button class="atelier-thumb scene-thumb" data-seek-scene="${i}" title="${esc(m?.description ?? s.image)}">${thumbOf(p, s.image)}<span class="scene-n">${i + 1}</span></button>
-      <div class="scene-fields">
-        ${i === 0 ? '<p class="muted small-text">L’accroche s’affiche sur cette scène.</p>' : `<label>Texte ${counter(s.text, 90)}<textarea rows="2" data-scene-field="${i}|text">${esc(s.text ?? '')}</textarea></label>`}
-        <div class="scene-row">
-          <label>Durée<input type="number" min="1.2" max="${clip ? 10 : 5}" step="0.1" value="${s.seconds ?? natural}" data-scene-field="${i}|seconds" /></label>
-          ${i === 0 || placed ? '' : `<label>Texte<select data-scene-field="${i}|position"><option value="top" ${s.position !== 'bottom' ? 'selected' : ''}>en haut</option><option value="bottom" ${s.position === 'bottom' ? 'selected' : ''}>en bas</option></select></label>`}
-          ${zones.length > 1 ? `<label>Cadrage<select data-scene-field="${i}|zone">${zones.map((z) => `<option ${s.zone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>` : ''}
-        </div>
-        ${clip ? clipFields(i, s, clip, moment?.name ?? null) : ''}
-        ${voiceLine(d, i)}
-      </div>
-    </div>
-    <div class="scene-actions">
-      <button class="ghost small" data-pick-for="${i}">${icon('image', 13)} Changer le visuel</button>
-      <span class="bar-spacer"></span>
-      <button class="ghost icon-btn" data-scene-move="${i}|-1" ${i === 0 ? 'disabled' : ''} aria-label="Monter">${icon('arrowUp', 13)}</button>
-      <button class="ghost icon-btn" data-scene-move="${i}|1" ${i === d.post!.scenes.length - 1 ? 'disabled' : ''} aria-label="Descendre">${icon('arrowDown', 13)}</button>
-      <button class="ghost icon-btn" data-scene-remove="${i}" ${d.post!.scenes.length <= 2 ? 'disabled' : ''} aria-label="Retirer la scène">${icon('x', 13)}</button>
-    </div>
-  </div>`;
-};
-
-/** Le modèle de montage ; ceux que la stratégie de contenu donne au pilier sont marqués. */
-const templatePicker = (post: Post, advised: string[], montage: string | null) => {
-  if (!templates.length) return '';
-  const current = typeof post.template === 'string' ? post.template : 'classique';
-  const chosen = templates.find((t) => t.id === current);
-  return `<div class="template-field"><span>Modèle</span>
-    <div class="template-chips">${templates
-      .map((t) => `<button class="template-chip ${t.id === current ? 'on' : ''}" data-template="${esc(t.id)}" title="${esc(t.summary)}">${esc(t.name)}${advised.includes(t.id) ? `<i title="Conseillé pour ce pilier par la stratégie de contenu">${icon('sparkles', 11)}</i>` : ''}</button>`)
-      .join('')}</div>
-    ${chosen ? `<p class="muted small-text">${esc(chosen.summary)}<br /><span class="template-source">Format OpenClaudia : ${esc(chosen.source)}</span></p>` : ''}
-    ${montage ? `<p class="muted small-text">Montage du projet : « ${esc(montage)} » (dossier montages/ du projet). L’aperçu et la vidéo montée l’utilisent tous deux.</p>` : ''}
-  </div>`;
-};
-
-const scenesTab = (p: Project, d: Detail, selected: number | null, advised: string[]) => {
-  const post = d.post!;
-  return `
-    ${templatePicker(post, advised, d.preview?.montage?.name ?? null)}
-    ${voiceBlock(d)}
-    <label class="hook-field">Accroche ${counter(post.hook, 70)}<textarea rows="2" data-post-field="hook">${esc(post.hook)}</textarea>
-      <span class="muted small-text">*mot* pour le mettre en couleur</span></label>
-    ${post.scenes.map((_, i) => sceneCard(p, d, i, selected === i)).join('')}
-    ${post.scenes.length < 6 ? `<button class="small add-scene" data-pick-for="new">${icon('plus', 14)} Ajouter une scène</button>` : ''}`;
-};
 
 /** L'onglet Publication de la vidéo : où, quand, ses textes, son pilier, comment elle part, ce qui est vérifié. */
 /** Le morceau de la vidéo, sur ses réseaux vidéo (brouillon Instagram ou TikTok, fini dans l'app du réseau). */
@@ -311,27 +244,24 @@ export type SideOpts = {
   sheet: string | null; zone: string | null; moment: string | null; all: boolean;
   /** Les modèles que la stratégie de contenu donne au pilier de la vidéo. */
   advised: string[];
-  /** Les styles vidéo du projet (onglet Mise en page), et le nom d'un nouveau style en cours de saisie. */
+  /** Les styles vidéo du projet (Toute la vidéo › Style des textes), et le nom d'un nouveau style en cours de saisie. */
   styles: StyleCatalog | null;
   naming: boolean;
 };
 
 export const sideView = (p: Project, d: Detail, tab: SideTab, opts: SideOpts) => {
   if (!d.post) {
-    return `<div class="side-empty"><p>Pas encore de vidéo.</p><p class="muted">Décris-la à Claude dans la conversation : il l’écrit, et l’aperçu apparaît au centre.</p></div>`;
+    return `<div class="side-empty"><p>Pas encore de vidéo.</p><p class="muted">Décris-la à Iris dans la conversation : elle l’écrit, et l’aperçu apparaît au centre.</p></div>`;
   }
-  const tabs: [SideTab, string][] = [['scenes', `Scènes ${d.post.scenes.length}`], ['style', 'Mise en page'], ['texts', 'Publication'], ['media', 'Médiathèque']];
-  const problems = '';
-  const body = tab === 'scenes' ? scenesTab(p, d, opts.selected, opts.advised)
-    : tab === 'style' ? styleTab(d, opts.styles, { naming: opts.naming })
-    : tab === 'texts' ? pubTab(p, d, opts.pillars)
-    : mediaTab(p, { ...opts, scenes: d.post.scenes.length });
-  return `<div class="side-tabs">${tabs.map(([id, label]) => `<button class="side-tab ${tab === id ? 'active' : ''}" data-side-tab="${id}">${esc(label)}</button>`).join('')}</div>
-    ${problems}
-    <div class="side-body">${body}</div>`;
+  // La médiathèque se pose sur le panneau, avec « Retour » et ce pour quoi on choisit.
+  if (tab === 'media') return `<div class="side-body ed-sheet">${mediaHead(d)}${mediaTab(p, { ...opts, scenes: d.post.scenes.length })}</div>`;
+  // La vidéo d'exemple d'un modèle : pas de Publication, le niveau du haut est tout le modèle.
+  if (d.model) return tab === 'style' ? sceneLevel(p, d) : modelWhole(p, d);
+  const modes = editModes(tab === 'texts', 'data-side-tab', 'scenes', 'texts');
+  if (tab === 'texts') return `${modes}<div class="ed-top">${pubHead({ label: 'Toute la vidéo', icon: 'clapper', attr: 'data-side-tab="scenes"' }, 'la vidéo')}</div><div class="side-body">${pubTab(p, d, opts.pillars)}</div>`;
+  return `${modes}${tab === 'style' ? sceneLevel(p, d) : wholeLevel(p, d, opts.advised, opts.naming)}`;
 };
 
-/** Les conversations d'avant sur cette vidéo : une copie s'ouvre avec la sienne, vide. */
 const talksView = (talks: Talk[]) =>
   talks.length
     ? `<div class="chat-talks"><p class="muted">Conversations précédentes sur cette vidéo :</p>${talks
@@ -344,7 +274,7 @@ export const emptyChat = (post: Post | null, talks: Talk[] = []) => {
     ? ['Rends l’accroche plus forte, propose-m’en 3', 'Raccourcis la vidéo à 8 secondes environ', 'Fais-en une variante avec d’autres visuels']
     : ['Propose-moi une vidéo pour cette semaine, d’après la stratégie de contenu', 'Fais une vidéo qui montre ce qui rend le projet unique', 'Une vidéo courte et drôle, à partir des meilleurs visuels'];
   return `<div class="chat-empty">
-    <p>${post ? `Dis à Claude ce qu’il faut changer dans « ${esc(plainHook(post.hook))} », ou commente la vidéo directement sur l’aperçu.` : 'Décris la vidéo que tu veux : Claude l’écrit avec les visuels de la médiathèque, et tu la vois tout de suite à côté.'}</p>
+    <p>${post ? `Dis à Iris ce qu’il faut changer dans « ${esc(plainHook(post.hook))} », ou commente la vidéo directement sur l’aperçu.` : 'Décris la vidéo que tu veux : Iris l’écrit avec les visuels de la médiathèque, et tu la vois tout de suite à côté.'}</p>
     ${talksView(talks)}
     <div class="suggestions">${ideas.map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
   </div>`;

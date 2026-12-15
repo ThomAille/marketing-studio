@@ -1,7 +1,7 @@
 import type { Project } from './api';
 import { chat, hooks, ui } from './chatState';
 import { projectOf, type Conversation } from './chatThreads';
-import { dateShort, esc } from './format';
+import { dateAgo, esc } from './format';
 import { icon } from './icons';
 
 export const suggestions = (project: Project | undefined) =>
@@ -19,7 +19,15 @@ export const suggestions = (project: Project | undefined) =>
         'Propose un plan de lancement pour mon prochain jeu',
       ];
 
-/** Une conversation du projet ouvert : l'ouvrir, ou la supprimer (après confirmation). */
+/** Une conversation pas encore commencée : des idées pour la lancer. */
+export const emptyChat = (project: Project | undefined) => `<div class="chat-empty">
+  <h2>Sur quoi travaille-t-on aujourd’hui ?</h2>
+  <p>Choisis une idée ou pose ta question. Iris utilise les méthodes OpenClaudia et respecte les autorisations du mode choisi.</p>
+  <div class="suggestions">${suggestions(project).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
+</div>`;
+
+/** Une conversation : l'ouvrir, ou la supprimer (après confirmation). Iris y travaille : sa
+ *  pastille remplace la date. */
 const threadRow = (c: Conversation) => {
   const active = c.context === chat.context;
   if (ui.deleting === c.context) {
@@ -27,33 +35,40 @@ const threadRow = (c: Conversation) => {
       <button class="ghost small" data-chat-delete="">Garder</button><button class="small danger" data-chat-delete-confirm="${esc(c.context)}">Supprimer</button></div>`;
   }
   const busy = chat.busy ? 'disabled' : '';
+  const live = active && chat.busy
+    ? chat.requests.length ? '<span class="conv-wait">T’attend</span>' : '<span class="blob" title="Iris y travaille"></span>'
+    : c.updated ? `<span class="when">${esc(dateAgo(c.updated))}</span>` : '';
   return `<div class="conv-thread ${active ? 'active' : ''}">
-    <button class="conv-open" data-chat-context="${esc(c.context)}" title="${esc(c.title)}" ${busy}><span class="label">${esc(c.title)}</span>${c.updated ? `<span class="when">${esc(dateShort(c.updated))}</span>` : ''}</button>
-    ${c.updated ? `<button class="ghost icon-btn conv-del" data-chat-delete="${esc(c.context)}" title="Supprimer cette conversation" aria-label="Supprimer cette conversation" ${busy}>${icon('x', 12)}</button>` : ''}
+    <button class="conv-open" data-chat-context="${esc(c.context)}" title="${esc(c.title)}" ${busy}><span class="label">${esc(c.title)}</span>${live}</button>
+    ${c.updated && !(active && chat.busy) ? `<button class="ghost icon-btn conv-del" data-chat-delete="${esc(c.context)}" title="Supprimer cette conversation" aria-label="Supprimer cette conversation" ${busy}>${icon('x', 12)}</button>` : ''}
   </div>`;
 };
 
-/** Menu latéral : les projets, les conversations de celui qui est ouvert, les réglages de Claude. */
+/** Menu latéral : les conversations de chaque projet, comme dans la maquette « La messagère ». Le nom
+ *  d'un projet rouvre sa dernière conversation ; son + en commence une autre. */
 export function chatSidebar() {
   const projects = hooks.projects();
   const current = projectOf(chat.context);
   if (current !== 'studio' && !chat.context.includes('/') && !projects.some((p) => p.id === current)) chat.context = 'studio';
-  const badge = (id: string) =>
-    chat.busy && projectOf(chat.context) === id ? `<span class="state-badge ${chat.requests.length ? 'waiting' : ''}">${chat.requests.length ? 'T’attend' : 'En cours'}</span>` : '';
-  // La conversation ouverte figure dans la liste même avant son premier message.
-  const threads = chat.conversations.some((c) => c.context === chat.context) || chat.context.includes('/')
-    ? chat.conversations
-    : [{ context: chat.context, title: 'Nouvelle conversation', updated: null }, ...chat.conversations];
-  const conv = (id: string, name: string, color: string) =>
-    `<button class="side-item conv-item ${projectOf(chat.context) === id ? 'active' : ''}" data-chat-project="${esc(id)}" style="--project:${esc(color)}" ${chat.busy ? 'disabled' : ''}><span class="project-dot"></span><span class="label">${esc(name)}</span>${badge(id)}</button>
-    ${projectOf(chat.context) === id && !chat.context.includes('/') ? `<div class="conv-threads">${threads.map(threadRow).join('')}</div>` : ''}`;
+  const busy = chat.busy ? 'disabled' : '';
+  const group = (id: string, name: string, color: string | null) => {
+    const list = (id === current ? chat.conversations : chat.everywhere[id]) ?? [];
+    // La conversation ouverte figure dans la liste même avant son premier message.
+    const rows = id === current && !chat.context.includes('/') && !list.some((c) => c.context === chat.context)
+      ? [{ context: chat.context, title: 'Nouvelle conversation', updated: null }, ...list]
+      : list;
+    const dot = color ? `<span class="project-dot" style="--project:${esc(color)}"></span>` : '';
+    return `<div class="conv-group ${id === current ? 'current' : ''}">
+      <div class="conv-label"><button class="s-label" data-chat-project="${esc(id)}" title="Rouvrir la dernière conversation" ${busy}>${dot}<span>${esc(name)}</span></button>
+        <button class="ghost icon-btn conv-add" data-chat-new="${esc(id)}" title="Nouvelle conversation · ${esc(name)}" aria-label="Nouvelle conversation · ${esc(name)}" ${busy}>${icon('plus', 13)}</button></div>
+      ${rows.length ? `<div class="conv-threads">${rows.map(threadRow).join('')}</div>` : ''}
+    </div>`;
+  };
   return `
-    <div class="side-head"><h2>Iris</h2><p>Avec Claude et les méthodes marketing OpenClaudia. Autant de conversations que tu veux par projet.</p></div>
-    <div class="side-group"><div class="side-label">Conversations</div>
-      ${conv('studio', 'Tout le studio', 'var(--accent)')}
-      ${projects.map((p) => conv(p.id, p.name, p.color)).join('')}
-    </div>
-    <div class="side-group"><div class="side-label">Réglages</div>
-      <button class="side-item" data-settings-section="claude">${icon('sliders', 15)}<span class="label">Modèle, droits et commandes</span><span class="count">${chat.agreements.length || ''}</span></button></div>
-    <div class="side-foot"><button class="small" data-chat-new ${chat.busy || !chat.items.length ? 'disabled' : ''}>${icon('plus', 14)} Nouvelle conversation</button></div>`;
+    <div class="side-head"><h2>Discuter avec Iris</h2><p>Une conversation par sujet. L’île en haut rouvre la dernière, depuis n’importe quel écran.</p></div>
+    <button class="magic conv-new" data-chat-new ${chat.busy || !chat.items.length ? 'disabled' : ''}>${icon('plus', 15)} Nouvelle conversation</button>
+    <div class="conv-groups">
+      ${group('studio', 'Tout le studio', null)}
+      ${projects.map((p) => group(p.id, p.name, p.color)).join('')}
+    </div>`;
 }

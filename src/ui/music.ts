@@ -7,7 +7,7 @@ import { app, rerender, toast } from './state';
 
 /**
  * Page « Musique » d'un projet : son style décrit en anglais, et les morceaux composés d'après lui sur
- * ce Mac par ACE-Step (installé depuis Réglages › Modèles IA). Les vidéos du projet en prennent un,
+ * ce Mac par ACE-Step (installé depuis Réglages › Installation). Les vidéos du projet en prennent un,
  * toujours le même pour une vidéo.
  */
 
@@ -65,7 +65,7 @@ function body(d: ProjectMusic, s: Style) {
   const missing = d.ready
     ? `<p class="vo-status on">${icon('ok', 14)} Morceaux composés sur ce Mac par ACE-Step 1.5 · licence MIT, usage commercial permis, sans réclamation de droits</p>`
     : `<div class="card vo-missing"><span>${icon('alert', 15)} Le modèle de musique (ACE-Step 1.5, 17 Go) n’est pas installé.</span>
-        <button class="small" data-settings-section="models">Installer dans Réglages › Modèles IA</button></div>`;
+        <button class="small" data-settings-section="models">Installer dans Réglages › Installation</button></div>`;
   const composing = MU.busy === 'compose';
   const fallback = d.shared
     ? `Sans morceau ici, les vidéos prennent ceux déposés dans le dossier de musique de l’app (${d.shared}).`
@@ -92,7 +92,7 @@ export function musicPage(p: Project) {
   }
   const d = MU.data;
   return `<div class="page voice-page music-page" style="--project:${esc(p.color)}">
-    <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1></div></header>
+    <header class="page-head"><div><h1>Identité</h1></div></header>
     ${identityTabs(p, 'music')}
     <header class="page-head sub"><div><p class="lead">La musique des vidéos du projet, composée sur ce Mac d’après un style que tu décris.</p></div></header>
     ${d && MU.draft ? body(d, MU.draft) : '<p class="muted">Chargement…</p>'}

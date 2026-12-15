@@ -10,7 +10,7 @@ import { voiceApi, type LangVoice, type SavedVoice, type VoiceDef, type VoiceLib
  * Page « Voix off » d'un projet : la voix de chaque langue, choisie parmi les voix créées dans l'app.
  * Une voix se crée d'après une description libre : on écoute des essais, l'essai gardé devient la voix
  * (elle reste ainsi la même d'une vidéo à l'autre). Tout est dit sur ce Mac par VoxCPM2, installé
- * depuis Réglages › Modèles IA.
+ * depuis Réglages › Installation.
  */
 
 type Take = VoiceTake & { description: string; lang: string };
@@ -103,7 +103,7 @@ function modelCard(lib: VoiceLibrary) {
   if (lib.ready) return `<p class="vo-status on">${icon('ok', 14)} Voix dites sur ce Mac par ${esc(lib.model)} · licence ${esc(lib.licence)}, usage commercial permis</p>`;
   return `<div class="card vo-missing">
     <span>${icon('alert', 15)} Le modèle de voix (${esc(lib.model)}, 5 Go) n’est pas installé : les vidéos restent sans voix off.</span>
-    <button class="small" data-settings-section="models">Installer dans Réglages › Modèles IA</button>
+    <button class="small" data-settings-section="models">Installer dans Réglages › Installation</button>
   </div>`;
 }
 
@@ -134,7 +134,7 @@ export function voicePage(p: Project) {
     ${createBox(lib)}`
     : '<p class="muted">Chargement…</p>';
   return `<div class="page voice-page" style="--project:${esc(p.color)}">
-    <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1></div></header>
+    <header class="page-head"><div><h1>Identité</h1></div></header>
     ${identityTabs(p, 'voice')}
     <header class="page-head sub"><div><p class="lead">La voix qui lit les vidéos, créée ici et dite sur ce Mac. Elle est mise d’office avec les modèles Récit, Pas à pas et Liste ; dans l’Atelier, chaque vidéo peut la mettre ou la retirer, et chaque scène peut dire une autre phrase que son texte. Si la voix ne marche pas, la vidéo part sans elle et le journal le signale.</p></div></header>
     ${body}

@@ -1,0 +1,210 @@
+/* Aujourd'hui (le brief d'Iris) et le tri. Ambre et main = ton tour, violet et Iris = elle s'en charge, vert = fait. */
+body[data-view='drafts'] .sidebar { display: none; }
+.page.today { max-width: 1120px; gap: 26px; padding-bottom: 30px; }
+
+kbd { font: 500 10.5px/16px var(--font-sans); color: inherit; opacity: 0.6; border: 1px solid currentColor; border-bottom-width: 2px; border-radius: 5px; padding: 0 4px; min-width: 18px; text-align: center; }
+button.big { height: 46px; padding: 0 22px; font-size: 14.5px; border-radius: 999px; gap: 8px; }
+button.big kbd { opacity: .55; }
+
+/* ── le salut ── */
+.hello { display: flex; align-items: center; gap: 34px; padding: 10px 0 4px; }
+.hello-iris { position: relative; width: 180px; flex: none; display: grid; place-items: center; }
+.hello-iris::before { content: ''; position: absolute; inset: -30% -40%; background: radial-gradient(closest-side, var(--iris-soft), transparent); pointer-events: none; }
+.hello-iris-el { width: 170px; position: relative; }
+.hello-h { font-size: 42px; line-height: 1.1; font-weight: 700; letter-spacing: -0.04em; margin: 6px 0 0; }
+.hello-say { font-size: 18px; line-height: 1.5; margin: 10px 0 0; letter-spacing: -0.01em; }
+.hello-say .muted { font-size: 15px; }
+.hello-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+
+/* ── ta journée ── */
+.dayline { padding: 16px 22px 14px; }
+.dl-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dl-head h2, .t-sec-head h2 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -0.01em; }
+.dl-legend { display: flex; gap: 6px; }
+.dl-empty { margin: 6px 0 0; color: var(--fg-subtle); font-size: 13px; }
+.who, .who-chip { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 500; white-space: nowrap; flex: none; }
+.who.iris, .who-chip.iris { background: var(--iris-code-soft); color: var(--iris-code); }
+/* Dans le code « à qui le tour », la goutte d'Iris prend la couleur du code. */
+:is(.who.iris, .who-chip.iris, .how.auto) .blob { background: currentColor; }
+.who.you, .who-chip.you { background: var(--you-soft); color: var(--you); }
+.who.done, .who-chip.done { background: var(--healthy-soft); color: var(--healthy); }
+.dl-track { position: relative; height: 128px; margin: 4px 10px 0; }
+.dl-axis, .dl-past { position: absolute; left: 0; top: 64px; height: 2px; border-radius: 2px; }
+.dl-axis { right: 0; background: var(--border-default); }
+.dl-past { background: var(--iris-grad); }
+.dl-tick { position: absolute; top: 110px; transform: translateX(-50%); font-size: 11px; color: var(--fg-faint); }
+.dl-now { position: absolute; top: 46px; height: 58px; width: 2px; margin-left: -1px; background: var(--fg); border-radius: 2px; }
+.dl-now span { position: absolute; top: 62px; color: var(--fg); left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.dl-ev { position: absolute; top: 0; transform: translateX(-50%); display: grid; justify-items: center; text-align: center; width: 150px; }
+.dl-ev i { position: absolute; top: 57px; left: 50%; margin-left: -8px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--iris-code); box-shadow: 0 0 0 3px var(--bg-surface); color: #1b1206; font-style: normal; }
+.dl-ev.you i { background: var(--you); }
+.dl-ev.done i { background: var(--healthy); }
+.dl-ev b { font-size: 12px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-ev span { font-size: 11px; color: var(--fg-subtle); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-ev.low { top: 78px; color: var(--you); }
+.dl-ev.low i { top: -21px; }
+.dl-ev.low span { display: none; }
+.dl-ev.low b { background: var(--bg-surface); padding: 0 4px; border-radius: 4px; }
+.dl-ev.dot b, .dl-ev.dot span { visibility: hidden; }
+.dl-ev.edge-l { transform: none; margin-left: -8px; justify-items: start; text-align: left; }
+.dl-ev.edge-l i { left: 0; margin-left: 0; }
+.dl-ev.edge-r { transform: translateX(-100%); margin-left: 8px; justify-items: end; text-align: right; }
+.dl-ev.edge-r i { left: auto; right: 0; margin-left: 0; }
+
+/* ── sections ── */
+.t-sec { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.t-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.t-sec-head p { margin: 0; color: var(--fg-subtle); font-size: 13px; }
+.t-more { margin-left: auto; }
+.t-two { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 0 24px; }
+@media (max-width: 980px) { .t-two { grid-template-columns: minmax(0, 1fr); gap: 24px; } .hello-iris { width: 120px; } .hello-iris-el { width: 120px; } }
+
+/* ── ton tour ── */
+.tour { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.tcard { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; padding: 0; gap: 0; text-align: left; border-radius: var(--r-xl); background: var(--bg-surface); border: 1px solid var(--border-default); overflow: hidden; transition: transform 0.25s, border-color 0.2s, box-shadow 0.25s; }
+.tcard:hover:not(:disabled) { transform: translateY(-3px); border-color: color-mix(in oklch, var(--project) 50%, var(--border-default)); box-shadow: 0 18px 40px -22px var(--project); }
+.tc-media { position: relative; height: 140px; display: grid; place-items: center; overflow: hidden; background: var(--bg-raised); }
+.tc-blur { position: absolute; inset: -20px; background-size: cover; background-position: center; filter: blur(18px) saturate(1.2); opacity: 0.5; }
+.tc-thumb { position: relative; height: 104px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; box-shadow: 0 10px 24px -8px rgb(0 0 0 / 0.6); }
+.tc-thumb.tall { aspect-ratio: 9 / 16; height: 118px; }
+.tc-thumb.empty { display: grid; place-items: center; background: var(--bg-sunken); color: var(--fg-faint); }
+.tc-paper { margin: 14px; padding: 12px 14px; align-self: stretch; background: #fbfaf7; color: #1d1b16; border-radius: 10px; font-size: 12.5px; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; box-shadow: 0 8px 22px -12px rgb(0 0 0 / 0.5); }
+.tc-paper span { color: #8b8578; }
+.tc-comment { align-self: stretch; margin: 12px; display: grid; gap: 6px; font-size: 12px; }
+.tc-comment > p { margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tc-comment > p:not(.tc-rep) { background: var(--bg-sunken); border-radius: 12px 12px 12px 4px; padding: 6px 10px; width: fit-content; }
+.tc-rep { justify-self: end; background: var(--iris-soft); border-radius: 12px 12px 4px 12px; padding: 6px 10px; }
+.tc-rep .blob { margin-right: 5px; vertical-align: -1px; }
+.tc-body { padding: 12px 14px 14px; display: grid; gap: 6px; }
+.tc-body h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tc-meta { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-subtle); min-width: 0; }
+.tc-meta .net { margin-left: auto; }
+/* Pastille de réseau (maquette) : abréviation, point violet quand Iris publie, ambre quand c'est toi. */
+.net { display: inline-flex; align-items: center; gap: 3px; height: 19px; padding: 0 5px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; background: var(--bg-raised); color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-subtle); flex: none; }
+.net i { width: 5px; height: 5px; border-radius: 50%; background: var(--iris); }
+.net.you i { background: var(--you); }
+/* Petit logo du projet (ses initiales sinon). */
+.t-mark { flex: none; width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; overflow: hidden; background: color-mix(in srgb, var(--project, var(--iris)) 30%, var(--bg-raised)); color: var(--fg); font-size: 8.5px; font-weight: 700; }
+.t-mark .mark-logo { width: 100%; height: 100%; object-fit: cover; }
+.irow .t-mark { width: 22px; height: 22px; border-radius: 6px; font-size: 9.5px; }
+.tc-do { margin: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; color: var(--you); }
+.tc-do span { color: var(--fg-subtle); }
+
+/* ── Iris s'en charge, ce qui est revenu ── */
+.ilist, .echo-list { padding: 6px 8px; }
+.ig { margin: 0; font-size: 12px; color: var(--fg-subtle); padding: 10px 10px 4px; }
+.ig-empty { margin: 0; padding: 14px 10px; color: var(--fg-subtle); font-size: 13px; }
+.ig-foot { margin: 6px 0 0; padding: 8px 10px 6px; border-top: 1px solid var(--border-subtle); font-size: 12px; color: var(--fg-subtle); }
+.ig-foot .link-btn { font-size: inherit; }
+.irow, .erow { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 8px 10px; border: 0; border-radius: 10px; width: 100%; text-align: left; background: transparent; }
+button.irow:hover, button.erow:hover { background: var(--bg-raised); }
+.irow .t { width: 42px; color: var(--fg-muted); font-size: 13px; font-variant-numeric: tabular-nums; flex: none; display: grid; place-items: center; }
+.irow .grow, .erow .grow { flex: 1; min-width: 0; }
+.irow b, .erow b { display: block; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow small, .erow small { display: block; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.e-thumb { width: 34px; height: 44px; border-radius: 6px; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--bg-raised); color: var(--fg-faint); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.e-when { font-size: 12px; color: var(--fg-subtle); flex: none; }
+
+/* ── Iris a besoin de toi ── */
+/* Le bord en dégradé d'Iris, comme ses boutons et l'île du haut. */
+.today-notice { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-color: transparent; background: linear-gradient(var(--bg-surface), var(--bg-surface)) padding-box, var(--iris-grad) border-box; }
+.today-notice > nakiros-iris { flex: none; }
+.today-notice .grow { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.today-notice .notice-rows { display: grid; gap: 6px; }
+.notice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.today-notice .alert-row { grid-template-columns: 8px minmax(0, 1fr) auto; }
+.today-notice .alert-row { padding: 0; border: 0; background: transparent; }
+.today-notice .alert-row .dot { background: var(--you); }
+
+/* ── déjà envoyés ── */
+.t-sent > summary { list-style: none; cursor: pointer; }
+.t-sent > summary::-webkit-details-marker { display: none; }
+.t-sent > summary h2 { margin: 0; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.t-sent .count { font: 500 12px var(--font-mono); color: var(--fg-subtle); }
+
+/* ── demander à Iris ── */
+.t-ask { position: sticky; bottom: 18px; margin: 10px auto 0; width: min(640px, 100%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 10px; border-radius: 999px; z-index: 3;
+  background: color-mix(in oklch, var(--bg-surface) 88%, transparent); backdrop-filter: blur(18px); border: 1px solid var(--border-default); box-shadow: var(--shadow-pop); }
+.t-ask input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 14.5px; padding: 6px 0; box-shadow: none; }
+.t-ask input:focus-visible { box-shadow: none; }
+.t-ask button { border-radius: 999px; }
+
+/* ── le tri ── */
+body:has(.tri) #toast { bottom: 92px; }
+.tri { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; overflow: hidden;
+  background: radial-gradient(60% 50% at 50% 40%, color-mix(in srgb, var(--iris) 16%, transparent), transparent 70%),
+    radial-gradient(120% 90% at 50% 0%, #0e1a1d, var(--bg-canvas) 70%); }
+.tri > :not(.starfield) { position: relative; z-index: 1; }
+@media (prefers-color-scheme: light) {
+  .tri { background: radial-gradient(60% 50% at 50% 40%, color-mix(in srgb, var(--iris) 14%, transparent), transparent 70%), var(--bg-canvas); }
+}
+.tri-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 14px 20px; }
+.tri-top > :first-child { justify-self: start; }
+.tri-prog { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--fg-muted); }
+.tri-prog i { width: 24px; height: 4px; border-radius: 4px; background: var(--border-default); }
+.tri-prog i.done { background: var(--healthy); }
+.tri-prog i.later { background: var(--you); opacity: 0.6; }
+.tri-prog i.on { background: var(--fg); }
+.tri-prog span { margin-left: 6px; }
+.tri-prog .faint { color: var(--fg-subtle); margin-left: 2px; }
+.tri-stage { flex: 1; min-height: 0; overflow-y: auto; display: grid; place-items: center; padding: 10px 40px; }
+.tri-card { width: min(1040px, 100%); display: grid; grid-template-columns: minmax(280px, 1fr) 1.05fr; gap: 44px; align-items: center; transition: transform 0.5s cubic-bezier(0.5, 0, 0.75, 0), opacity 0.45s; }
+.tri-card.enter { animation: tri-in 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+@keyframes tri-in { from { opacity: 0; transform: translateY(26px) scale(0.96); } }
+.tri-card.leaving { transform: translate(55vw, -40vh) rotate(14deg) scale(0.4); opacity: 0; }
+.tri-card.skip { transform: translateX(-30px); opacity: 0; transition-duration: 0.22s; }
+.tri-prev { display: grid; place-items: center; min-width: 0; }
+.tri-info { min-width: 0; }
+.tri-info .eyebrow { display: flex; align-items: center; gap: 8px; margin: 0; }
+.tri-info h1 { font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -0.03em; margin: 6px 0 12px; overflow-wrap: anywhere; }
+.tri-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; color: var(--fg-muted); font-size: 14px; }
+.tri-when b { color: var(--fg); font-weight: 500; }
+.tri-do { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--you); font-weight: 600; font-size: 14px; }
+.tri-after { margin: 12px 0 0; color: var(--fg-muted); font-size: 14.5px; line-height: 1.55; max-width: 520px; }
+.tri-note { display: flex; align-items: flex-end; gap: 10px; margin: 18px 0 4px; }
+.tri-note > span { flex: none; }
+.bubble { position: relative; display: grid; gap: 4px; max-width: 440px; background: var(--bg-raised); border: 1px solid var(--border-default); border-radius: 18px 18px 18px 6px; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; }
+.bubble .hand-meta { display: block; }
+.checks { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; color: var(--fg-muted); }
+.checks li { display: flex; align-items: center; gap: 8px; }
+.checks li.ok svg { color: var(--healthy); }
+.checks li.warn svg { color: var(--you); }
+.tri-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+.tri-tools .tri-row { width: 100%; }
+.tri-acts { display: flex; justify-content: center; gap: 10px; padding: 16px 20px 28px; }
+.tri-end { display: grid; justify-items: center; text-align: center; gap: 8px; }
+.tri-end h1 { font-size: 40px; letter-spacing: -0.04em; margin: 6px 0 0; }
+.tri-end .lead { color: var(--fg-muted); margin: 0; }
+.tri-end-acts { display: flex; gap: 10px; margin-top: 20px; }
+@media (max-width: 900px) { .tri-card { grid-template-columns: minmax(0, 1fr); gap: 22px; } .tri-stage { place-items: start center; } }
+
+/* aperçus façon réseau */
+.li-prev { width: 100%; max-width: 460px; padding: 16px 18px 18px; background: #fff; color: #1d2226; border-radius: 14px; box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.6); }
+.li-prev header { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.li-prev header b { display: block; font-size: 14px; }
+.li-prev header small { font-size: 12px; color: #666; }
+.li-av { width: 36px; height: 36px; border-radius: 50%; flex: none; background: var(--project); }
+.li-body { margin: 0; font-size: 14px; line-height: 1.5; }
+.li-more { color: #666; }
+.li-img { display: block; width: 100%; margin-top: 12px; border-radius: 8px; }
+.ig-prev { width: 320px; border-radius: 20px; background: #000; color: #f5f5f5; overflow: hidden; box-shadow: 0 30px 70px -26px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(255 255 255 / 0.08); }
+.ig-prev header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; font-size: 13px; }
+.ig-prev header .li-av { width: 26px; height: 26px; }
+.ig-prev .faint { color: #aaa; margin-left: auto; font-size: 12px; }
+.ig-slide { position: relative; aspect-ratio: 4 / 5; background: #222 center / cover; display: flex; align-items: flex-end; }
+.ig-prev.story .ig-slide { aspect-ratio: 9 / 16; }
+.ig-slide::before { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 45%, rgb(0 0 0 / 0.75)); }
+.ig-slide p { position: relative; margin: 0; padding: 16px; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.ig-n { position: absolute; top: 10px; right: 10px; font-size: 11px; background: rgb(0 0 0 / 0.55); padding: 2px 8px; border-radius: 10px; }
+.ig-cap { margin: 0; padding: 10px 12px 14px; font-size: 12.5px; line-height: 1.45; color: #ddd; }
+.tt-prev { width: 270px; aspect-ratio: 9 / 16; border-radius: 20px; background: #111 center / cover; position: relative; overflow: hidden; box-shadow: 0 30px 70px -26px rgb(0 0 0 / 0.8); }
+.tt-ov { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 16px; color: #fff; background: linear-gradient(transparent 50%, rgb(0 0 0 / 0.7)); }
+.tt-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+.tt-ov.top { justify-content: flex-start; background: linear-gradient(rgb(0 0 0 / 0.55), transparent 30%); pointer-events: none; }
+.tt-hook { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.2; text-shadow: 0 2px 10px rgb(0 0 0 / 0.6); }
+.tt-song { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; }
+.cm-prev { width: 100%; max-width: 460px; padding: 18px; display: grid; gap: 10px; }
+.cm-prev .comment-said { margin: 0; }
+.cm-prev textarea { width: 100%; }
+.paper-prev { width: 100%; max-width: 480px; max-height: 60vh; overflow-y: auto; padding: 20px 22px; background: #fbfaf7; color: #1d1b16; border-radius: 14px; box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.6); }
+.paper-prev h3 { margin: 0 0 8px; font-size: 16px; }

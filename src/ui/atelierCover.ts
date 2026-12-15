@@ -55,7 +55,7 @@ export function coverGroup(p: Project, d: Detail): string {
       <li><b>Instagram relié :</b> elle part avec le Reel.</li>
       <li><b>À la main :</b> elle va dans Photos à côté de la vidéo ; dans Instagram, « Modifier la couverture › Ajouter depuis la pellicule ».</li>
       <li><b>TikTok :</b> la couverture se choisit dans l’app TikTok. <b>YouTube :</b> la première image.</li></ul>`;
-  const fallback = !own && cat ? `<p class="muted small-text">Celle du projet pour l’instant (Identité › Styles vidéo).</p>` : '';
+  const fallback = !own && cat ? `<p class="muted small-text">Celle du projet pour l’instant (Identité › Vidéos).</p>` : '';
   return `<div class="pub-group vs-cover"><span class="new-label">Couverture du Reel</span>${tabs}${fallback}${body}${how}</div>`;
 }
 

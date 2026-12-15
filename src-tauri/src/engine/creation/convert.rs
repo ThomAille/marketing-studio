@@ -103,6 +103,7 @@ pub fn change_format(ws: &Workspace, project: &str, id: &str, to: &str) -> Resul
         None => Design {
             ratio: if tall { "9:16" } else { "4:5" }.into(),
             slides: if photo.is_some() || to == "image" { vec![carousel::photo_slide(photo)] } else { Vec::new() },
+            model: None,
         },
     };
     carousel::save(ws, project, id, &design, None, Some(format!("devenu {}", label(to))))

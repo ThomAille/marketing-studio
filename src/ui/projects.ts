@@ -1,15 +1,16 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import type { Project } from './api';
-import { editorPage, ensureForm } from './editor';
-import { languagesSection } from './languages';
+import { colorSection, editorPage, ensureForm } from './editor';
+import { languagesBlock, rhythmSection } from './languages';
 import { libraryPage } from './libraryView';
 import { esc } from './format';
 import { overviewPage } from './overview';
+import { knowledgePage } from './knowledge';
 import { sectionView, type SectionId } from './sections';
 import { app } from './state';
 import { musicPage } from './music';
-import { networksPage } from './networksPage';
+import { accountSection, networksSection } from './networksPage';
 import { voicePage } from './voice';
 
 
@@ -17,14 +18,14 @@ const md = (text: string) => DOMPurify.sanitize(marked.parse(text, { async: fals
 
 /** Fiche libre du projet (product.md), sous le positionnement : un produit, une activité ou une personne. */
 export const productBlock = (p: Project, editing: boolean) => {
-  const actions = `<div class="row"><button class="ghost small" data-product-edit="${esc(p.id)}">Modifier</button><button class="ghost small" data-ask="product|${esc(p.id)}">${p.product ? 'Améliorer avec Claude' : 'Rédiger avec Claude'}</button></div>`;
+  const actions = `<div class="row"><button class="ghost small" data-product-edit="${esc(p.id)}">Modifier</button><button class="ghost small" data-ask="product|${esc(p.id)}">${p.product ? 'Améliorer avec Iris' : 'Rédiger avec Iris'}</button></div>`;
   if (editing) {
     return `<form class="product-edit" data-product-form="${esc(p.id)}">
       <textarea name="markdown" rows="16">${esc(p.product ?? '')}</textarea>
       <div class="row" style="margin-top:8px"><button class="primary small">Enregistrer la fiche</button><button type="button" class="ghost small" data-product-cancel>Annuler</button></div>
     </form>`;
   }
-  return `<div class="card block">${p.product ? `<details><summary class="muted">Fiche du projet (product.md)</summary><div class="md" style="margin-top:10px">${md(p.product)}</div></details>` : '<p class="muted">Pas encore de fiche libre.</p>'}${actions}</div>`;
+  return `<div class="card block">${p.product ? `<details><summary class="muted">Fiche du projet (product.md)</summary><div class="md" style="margin-top:10px">${md(p.product)}</div></details>` : '<p class="muted">Rien pour l’instant. Écris ici ce qu’Iris doit toujours garder en tête : ce qu’on ne dit jamais, un nom à respecter, une date à taire.</p>'}${actions}</div>`;
 };
 
 export const askPrompt = (kind: string, project: Project | undefined) => {
@@ -47,7 +48,7 @@ Montre-moi la proposition section par section et explique tes choix ; ne modifie
     : `Rédige la fiche de ${project.name} dans config/games/${project.id}/product.md : ${what}. Pars de ce que tu sais du projet (game.json, ses visuels, ses sites et ses comptes), pose-moi les questions qui manquent, et montre-moi la fiche avant de l’écrire.`;
 };
 
-const SECTION_PAGES = new Set(['positioning', 'content', 'calendar', 'launch', 'growth', 'review']);
+const SECTION_PAGES = new Set(['knowledge', 'positioning', 'content', 'calendar', 'launch', 'growth', 'review']);
 
 /** Page du projet ouverte dans le menu. */
 export function renderProjectPage() {
@@ -59,12 +60,16 @@ export function renderProjectPage() {
     root.innerHTML = '<div class="page"><p class="empty">Projet introuvable.</p></div>';
     return;
   }
-  if (r.page === 'settings') {
+  if (r.page === 'settings' || r.page === 'networks') {
     void ensureForm(p.id);
-    root.innerHTML = `<div class="page settings-page" style="--project:${esc(p.color)}">
-      <header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Réglages du projet</h1>
-        <p class="lead">Ses langues, et pour chacune ses horaires et ses liens ; puis ce qui vaut pour tout le projet. Ses réseaux et leurs connexions ont leur page, Réseaux. Ce qu’il faut dire du projet, c’est Claude qui le construit avec toi, dans la Stratégie.</p></div></header>
-      ${languagesSection(p)}
+    root.innerHTML = `<div class="page settings-page reglages" style="--project:${esc(p.color)}">
+      <header class="page-head"><div><h1>Réglages du projet</h1>
+        <p class="lead">Où ça part, avec quels comptes, qui publie, à quel rythme. L’app de chaque réseau se branche une fois pour tout le studio, dans <button type="button" class="link-btn" data-settings-section="networks">Réglages › Apps des réseaux</button>.</p></div></header>
+      ${networksSection(p)}
+      ${rhythmSection(p)}
+      ${colorSection(p)}
+      ${languagesBlock(p)}
+      ${accountSection(p)}
       ${editorPage(p.id)}
     </div>`;
   } else if (r.page === 'media') {
@@ -76,12 +81,12 @@ export function renderProjectPage() {
     root.innerHTML = voicePage(p);
   } else if (r.page === 'music') {
     root.innerHTML = musicPage(p);
-  } else if (r.page === 'networks') {
-    root.innerHTML = networksPage(p);
   } else if (SECTION_PAGES.has(r.page)) {
     root.innerHTML =
       app.strategy && app.strategyFor === p.id
-        ? sectionView(r.page as SectionId, app.strategy, p, app.stats, productBlock(p, app.editingProduct === p.id))
+        ? r.page === 'knowledge'
+          ? knowledgePage(p, app.strategy, productBlock(p, app.editingProduct === p.id))
+          : sectionView(r.page as SectionId, app.strategy, p, app.stats, productBlock(p, app.editingProduct === p.id))
         : '<div class="page"><p class="muted">Chargement…</p></div>';
   } else {
     root.innerHTML = overviewPage(p, app.strategyFor === p.id ? app.strategy : null);

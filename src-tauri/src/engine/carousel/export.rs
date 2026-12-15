@@ -175,11 +175,13 @@ async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path, jpeg: 
     std::fs::create_dir_all(out)?;
     let ext = if jpeg { "jpg" } else { "png" };
     let mut files: Vec<PathBuf> = (0..design.slides.len()).map(|i| out.join(format!("{:02}.{ext}", i + 1))).collect();
+    // Les écrans faits d'une vidéo du projet partent tels qu'elle est montée ; ailleurs, son affiche.
+    let clips = if moving { clips(ws, &design, &files)? } else { Vec::new() };
     let (left, videos) = {
-        let (ws, game_id, draft_id, design, files) = (ws.clone(), game_id.to_string(), draft_id.to_string(), design.clone(), files.clone());
-        tokio::task::spawn_blocking(move || drawn(&ws, &game_id, &draft_id, &design, &files, jpeg, moving)).await.context("Dessin des diapositives")??
+        let (ws, game_id, draft_id, design, files, skip) = (ws.clone(), game_id.to_string(), draft_id.to_string(), design.clone(), files.clone(), clips.clone());
+        tokio::task::spawn_blocking(move || drawn(&ws, &game_id, &draft_id, &design, &files, jpeg, moving, &skip)).await.context("Dessin des diapositives")??
     };
-    for i in videos {
+    for i in videos.into_iter().chain(clips) {
         files[i] = files[i].with_extension("mp4");
     }
     if !left.is_empty() {
@@ -191,10 +193,29 @@ async fn shots(ws: &Workspace, game_id: &str, draft_id: &str, out: &Path, jpeg: 
     Ok(files)
 }
 
+/// Les écrans vidéo d'une story copiés dans `files` (en .mp4), coupés à 60 secondes ; renvoie lesquels.
+fn clips(ws: &Workspace, design: &Design, files: &[PathBuf]) -> Result<Vec<usize>> {
+    let mut done = Vec::new();
+    for (i, s) in design.slides.iter().enumerate() {
+        let Some(key) = &s.video else { continue };
+        let src = super::story::video_file(ws, key).ok_or_else(|| anyhow!("Écran {} : la vidéo n'est pas encore montée (elle le sera avant sa date de publication)", i + 1))?;
+        let dst = files[i].with_extension("mp4");
+        match Ffmpeg::find(&ws.root) {
+            Some(ff) => ff.cut(&src, &dst, super::story::VIDEO_MAX_SECS)?,
+            None => {
+                std::fs::copy(&src, &dst).with_context(|| format!("Copie de {}", src.display()))?;
+            }
+        }
+        done.push(i);
+    }
+    Ok(done)
+}
+
 /// Les diapositives dessinées en Rust, plusieurs à la fois, puis les animées en vidéo (avec `moving`) ;
-/// renvoie celles que le navigateur doit faire, et celles devenues des vidéos.
-fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: &[PathBuf], jpeg: bool, moving: bool) -> Result<(Vec<usize>, Vec<usize>)> {
-    let all: Vec<usize> = (0..design.slides.len()).collect();
+/// renvoie celles que le navigateur doit faire, et celles devenues des vidéos. `skip` : déjà faites.
+#[allow(clippy::too_many_arguments)]
+fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: &[PathBuf], jpeg: bool, moving: bool, skip: &[usize]) -> Result<(Vec<usize>, Vec<usize>)> {
+    let all: Vec<usize> = (0..design.slides.len()).filter(|i| !skip.contains(i)).collect();
     if std::env::var("MARKETING_RENDER").is_ok_and(|v| v == "navigateur") {
         return Ok((all, Vec::new()));
     }
@@ -211,7 +232,7 @@ fn drawn(ws: &Workspace, game_id: &str, draft_id: &str, design: &Design, files: 
     // se fait pas laisse sa diapositive en image fixe.
     let mut videos = Vec::new();
     let ff = if moving { Ffmpeg::find(&ws.root) } else { None };
-    for (i, s) in design.slides.iter().enumerate() {
+    for (i, s) in design.slides.iter().enumerate().filter(|(i, _)| !skip.contains(i)) {
         let (Some(ff), Some(tl)) = (&ff, s.elements.as_deref().and_then(anim::timeline)) else { continue };
         match video::slide(ff, &raster, design, i, &tl, &files[i].with_extension("mp4")) {
             Ok(true) => videos.push(i),

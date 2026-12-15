@@ -98,9 +98,9 @@ function toolbar(d: CarouselDetail, e: Element) {
   return `${main}<span class="fr-sep"></span>
     ${e.rot ? `<button data-fr-act="rot0" title="Remettre droit">${icon('rotate', 13)} ${Math.round(e.rot)}°</button>` : ''}
     <button data-fr-act="dup" title="Dupliquer (⌘D)">${icon('duplicate', 13)}</button>
-    <button data-fr-act="lock" class="${e.locked ? 'on' : ''}" title="${e.locked ? 'Déverrouiller' : 'Verrouiller : il ne bouge plus, et Claude n’y touche pas'}">${icon(e.locked ? 'lock' : 'unlock', 13)}</button>
+    <button data-fr-act="lock" class="${e.locked ? 'on' : ''}" title="${e.locked ? 'Déverrouiller' : 'Verrouiller : il ne bouge plus, et Iris n’y touche pas'}">${icon(e.locked ? 'lock' : 'unlock', 13)}</button>
     <button data-fr-act="del" title="Supprimer (⌫)">${icon('trash', 13)}</button>
-    <span class="fr-sep"></span><button class="fr-claude" data-fr-act="claude" title="Écrire à Claude à propos de cet élément">${icon('sparkles', 13)} Claude</button>`;
+    <span class="fr-sep"></span><button class="fr-claude" data-fr-act="claude" title="Écrire à Iris à propos de cet élément">${icon('sparkles', 13)} Iris</button>`;
 }
 
 export function placeToolbar(tb: HTMLElement, sel: { left: number; top: number; width: number; height: number }) {

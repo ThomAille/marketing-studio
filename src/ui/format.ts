@@ -87,13 +87,6 @@ export const dayLabel = (isoDay: string) => {
 export const shortDay = (isoDay: string) =>
   new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(dayDate(isoDay));
 
-export const weekRange = (startIso: string) => {
-  const start = dayDate(startIso);
-  const end = new Date(start.getTime() + 6 * 86400000);
-  const f = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-  return `${f.format(start)} – ${f.format(end)}`;
-};
-
 export const addDays = (isoDay: string, days: number) =>
   new Date(dayDate(isoDay).getTime() + days * 86400000).toISOString().slice(0, 10);
 
@@ -122,6 +115,18 @@ export const dateShort = (iso: string | null) =>
 
 export const todayIso = (nowIso: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowIso));
+
+/** Quand, en court : « à l’instant », « 14:05 » (aujourd’hui), « hier », « 11 déc. ». */
+export const dateAgo = (iso: string | null) => {
+  if (!iso) return '';
+  const at = new Date(iso);
+  const now = Date.now();
+  if (now - at.getTime() < 60_000) return 'à l’instant';
+  const day = todayIso(iso);
+  if (day === todayIso(new Date(now).toISOString())) return fmt({ hour: '2-digit', minute: '2-digit' }).format(at);
+  if (day === todayIso(new Date(now - 864e5).toISOString())) return 'hier';
+  return fmt({ day: 'numeric', month: 'short' }).format(at);
+};
 
 export const STATUS_LABEL: Record<Status, string> = {
   planned: 'Programmé',

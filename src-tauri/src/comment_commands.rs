@@ -11,20 +11,11 @@ pub fn comment_settings(state: State<'_, AppState>) -> CmdResult<stats::CommentS
     stats::settings(&state.ws).map_err(err)
 }
 
+/// « Analyser les commentaires » d'un projet : Iris lit, classe, propose les réponses et refait le bilan.
 #[tauri::command]
-pub fn set_auto_replies(state: State<'_, AppState>, game_id: String, on: bool) -> CmdResult<()> {
-    stats::set_auto_replies(&state.ws, &game_id, on).map_err(err)?;
+pub async fn analyze_comments(state: State<'_, AppState>, game_id: String) -> CmdResult<comments::analyze::Outcome> {
     let mut log = crate::engine::journal::Logger::new(&state.ws);
-    log.info(format!("Réponses automatiques aux commentaires {} pour {game_id}", if on { "activées" } else { "coupées" }));
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_comment_triage(state: State<'_, AppState>, game_id: String, on: bool) -> CmdResult<()> {
-    stats::set_comment_triage(&state.ws, &game_id, on).map_err(err)?;
-    let mut log = crate::engine::journal::Logger::new(&state.ws);
-    log.info(format!("Tri des commentaires par Iris {} pour {game_id}", if on { "activé" } else { "coupé" }));
-    Ok(())
+    comments::analyze::analyze(&state.ws, &game_id, &mut log).await.map_err(err)
 }
 
 /// Envoie la réponse d'un brouillon « À valider » (texte modifié ou non).

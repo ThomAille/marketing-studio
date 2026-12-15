@@ -2,43 +2,44 @@
 .app { display: flex; height: 100vh; }
 
 .rail {
-  width: 64px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 14px 0 16px; background: var(--bg-sunken); border-right: 1px solid var(--border-subtle);
+  width: 76px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 0 12px; background: var(--bg-sunken); border-right: 1px solid var(--border-subtle);
 }
-.rail-logo {
-  width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; margin-bottom: 10px;
-  background: var(--fg); color: var(--bg-canvas); border: none; padding: 0;
+/* Chaque entrée : son icône, et son nom dessous. */
+.rail-btn, .rail-proj {
+  position: relative; width: 70px; padding: 4px 0 5px; flex-direction: column; gap: 3px;
+  background: transparent; border: none; border-radius: 12px; color: var(--fg-subtle);
 }
-.rail-logo:hover:not(:disabled) { background: #fff; color: var(--bg-canvas); }
-.rail-logo svg { fill: currentColor; }
-.rail-btn {
-  position: relative; width: 40px; height: 40px; padding: 0; border-radius: 10px;
-  background: transparent; border: none; color: var(--fg-subtle);
-}
-.rail-btn:hover:not(:disabled) { background: var(--bg-raised); color: var(--fg); }
-.rail-btn.active { background: var(--bg-raised); color: var(--fg); }
+.rail-btn:hover:not(:disabled), .rail-proj:hover:not(:disabled) { background: transparent; color: var(--fg); }
+.rail-btn.active, .rail-proj.active { color: var(--fg); }
+.rail-ic { position: relative; width: 42px; height: 34px; display: grid; place-items: center; border-radius: 10px; transition: background 0.15s; }
+.rail-btn:not(.rail-today):hover:not(:disabled) .rail-ic { background: var(--bg-raised); }
+.rail-btn:not(.rail-today).active .rail-ic { background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--border-default); }
+.rail-label { max-width: 68px; font: 500 10.5px var(--font-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Aujourd'hui : Iris en personne, et ce qui t'attend. Ni libellé ni fond : c'est elle qui réagit quand la souris passe (iris.ts). */
+.rail-today { margin-bottom: 6px; }
+.rail-today .rail-ic { width: 48px; height: 42px; }
 .rail-count {
-  position: absolute; top: 2px; right: 1px; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border-radius: 9px;
-  display: grid; place-items: center; background: var(--watch); color: #1a1406; font: 700 10px var(--font-sans);
+  position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px;
+  display: grid; place-items: center; background: var(--you); color: #1a1406; font: 700 10px var(--font-sans);
   border: 2px solid var(--bg-sunken);
 }
-.rail-sep { width: 26px; height: 1px; background: var(--border-default); margin: 8px 0; }
-.rail-projects { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.rail-sep { width: 30px; height: 1px; flex: none; background: var(--border-default); margin: 6px 0; }
+.rail-projects { display: flex; flex-direction: column; gap: 2px; align-items: center; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .pastille {
-  position: relative; width: 40px; height: 40px; padding: 0; border-radius: 12px; border: none;
-  font: 700 13px var(--font-sans); letter-spacing: 0.02em; transition: transform 0.12s;
+  position: relative; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center;
+  font: 700 13px var(--font-sans); letter-spacing: 0.02em; transition: transform 0.12s, background 0.12s;
   color: color-mix(in oklch, var(--project) 55%, white);
   background: color-mix(in srgb, var(--project) 16%, transparent);
 }
-.pastille:hover:not(:disabled) { background: color-mix(in srgb, var(--project) 26%, transparent); transform: translateY(-1px); }
-.pastille.active, .pastille.active:hover:not(:disabled) { background: var(--project); color: #0d0e12; box-shadow: 0 0 0 2px var(--bg-sunken), 0 0 0 4px var(--project); }
-.pastille.paused { opacity: 0.55; }
-.pastille .alert { position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--watch); border: 2px solid var(--bg-sunken); }
-.rail-add { border: 1px dashed var(--border-strong); border-radius: 12px; }
-.rail-add:hover:not(:disabled) { border-color: var(--fg-subtle); }
-.rail-spacer { flex: 1; }
-.rail-running { color: var(--accent-strong); }
-.rail-running svg { animation: spin 1.2s linear infinite; }
+@media (prefers-color-scheme: light) { .pastille { color: color-mix(in oklch, var(--project) 62%, black); background: color-mix(in srgb, var(--project) 20%, transparent); } }
+.rail-proj:hover:not(:disabled) .pastille { background: color-mix(in srgb, var(--project) 26%, transparent); transform: translateY(-1px); }
+.rail-proj.active .pastille { background: var(--project); color: #0d0e12; box-shadow: 0 0 0 2px var(--bg-sunken), 0 0 0 4px var(--project); }
+.rail-proj.paused .pastille { opacity: 0.55; }
+.pastille .alert { position: absolute; top: -3px; right: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--you); border: 2px solid var(--bg-sunken); }
+.rail-add .rail-ic { width: 40px; height: 40px; border: 1px dashed var(--border-strong); border-radius: 12px; }
+.rail-add:hover:not(:disabled) .rail-ic { border-color: var(--fg-subtle); }
+.rail-spacer { flex: 1; min-height: 8px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Menu de la partie ouverte */
@@ -81,30 +82,54 @@
 .side-field { padding: 4px 16px 8px; display: grid; gap: 6px; font-size: 12.5px; color: var(--fg-subtle); }
 .side-field select, .side-field input { width: 100%; }
 
-/* Pilote automatique : la pastille du haut et son menu (Lancer, Journal, Réglages) */
-.pilot-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--healthy); box-shadow: 0 0 0 4px rgb(92 214 155 / 0.15); }
-.pilot-dot.off { background: var(--watch); box-shadow: 0 0 0 4px rgb(242 184 75 / 0.15); }
-
-/* Barre du haut : où l'on est, et si l'automatique tourne */
+/* En haut : pas de bandeau. L'île d'Iris flotte au milieu, mises à jour et installation à droite.
+   Le fond, de la couleur de la page, s'efface vers le bas : on ne le voit pas, mais ce qui défile passe dessous en douceur. */
 .topbar {
   position: sticky; top: 0; z-index: 5; min-height: var(--topbar-h); box-sizing: border-box;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 28px;
-  background: var(--bg-canvas); border-bottom: 1px solid var(--border-subtle);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 6px 24px;
+  background: linear-gradient(var(--bg-canvas) 62%, color-mix(in srgb, var(--bg-canvas) 0%, transparent));
+  pointer-events: none;
 }
-.crumb { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-size: 13px; font-weight: 500; }
-.crumb > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.crumb-parent { color: var(--fg-subtle); font-weight: 400; white-space: nowrap; }
-.crumb-sep { color: var(--border-strong); }
-.auto-pill {
-  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 12px; border-radius: 999px;
-  background: var(--bg-surface); border: 1px solid var(--border-default); font-size: 12px; font-weight: 400; color: var(--fg-muted);
+.topbar > * { pointer-events: auto; }
+body.wizard-open .topbar { background: none; }
+.top-right { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
+.auto-state { margin: 0 4px 4px; font-size: 12px; line-height: 1.5; color: var(--fg-subtle); white-space: normal; }
+
+/* L'île d'Iris : toujours sombre, comme une pastille posée sur l'écran. Elle brille quand Iris travaille. */
+.island-slot { display: flex; justify-content: center; }
+.island-menu > summary.island {
+  --ring: var(--iris-grad);
+  --glow: oklch(78% 0.1 195 / 0.4);
+  position: relative; display: flex; align-items: center; gap: 9px; height: 40px; min-width: 220px; max-width: 360px; padding: 0 18px 0 6px;
+  border-radius: 999px; background: #0b0b10; box-shadow: 0 10px 34px -12px var(--glow);
+  transition: box-shadow 0.3s, transform 0.35s cubic-bezier(.2,.8,.2,1);
 }
-.auto-pill .pilot-dot { width: 7px; height: 7px; box-shadow: none; }
-.auto-pill .mono { color: var(--fg-subtle); }
-.auto-menu > summary > .auto-pill { border: 1px solid var(--border-default); border-radius: 999px; font: 400 12px var(--font-sans); color: var(--fg-muted); }
-.auto-menu > summary > .auto-pill:hover, .auto-menu[open] > summary > .auto-pill { border-color: var(--border-strong); color: var(--fg); }
-.auto-menu .ed-pop { width: 300px; }
-.auto-state { margin: 0 4px 4px; font-size: 12px; line-height: 1.5; color: var(--fg-subtle); }
+/* La bordure en dégradé (les couleurs d'Iris), dessinée par un masque pour garder le fond sombre. */
+.island-menu > summary.island::before {
+  content: ''; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: var(--ring); pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+}
+.island-menu > summary.island:hover { transform: scale(1.025); box-shadow: 0 12px 40px -10px var(--glow); }
+.island nakiros-iris { width: 38px; flex: none; margin: -4px -2px -2px 0; pointer-events: none; }
+.island-menu > summary > .island-text {
+  display: grid; justify-items: start; gap: 0; min-width: 0; padding: 0; border: 0; line-height: 1.25; text-align: left;
+}
+.island-text b { max-width: 100%; font-size: 12.5px; font-weight: 600; color: #f1f2f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.island-text small { max-width: 100%; font-size: 11px; color: #9a9fab; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.island-menu:is([data-state='thinking'], [data-state='flying']) > summary.island { --glow: oklch(78% 0.1 195 / 0.6); animation: island-glow 2.4s ease-in-out infinite; }
+/* À toi, ou c'est prêt : le même anneau que les boutons d'Iris, la lueur un peu plus forte. */
+.island-menu:is([data-state='waiting'], [data-state='ready']) > summary.island { --glow: oklch(78% 0.1 195 / 0.55); }
+.island-menu[data-state='sleeping'] > summary.island { --ring: linear-gradient(115deg, rgb(255 255 255 / 0.16), rgb(255 255 255 / 0.06)); --glow: rgb(0 0 0 / 0.7); }
+.island-menu[data-state='sleeping'] .island-text b { color: #aeb2bd; }
+@keyframes island-glow { 50% { box-shadow: 0 10px 44px -6px oklch(78% 0.1 195 / 0.75); } }
+@media (prefers-reduced-motion: reduce) { .island-menu > summary.island { animation: none !important; } }
+.island-pop { left: 50%; right: auto; transform: translateX(-50%); width: 320px; }
+
+/* La goutte d'Iris : « Iris s'en charge », partout où un contenu part sans toi. */
+.blob { display: inline-block; flex: none; width: 11px; height: 10px; border-radius: 50% 50% 50% 18%; background: var(--iris-grad); vertical-align: -1px; }
+
+/* Une date passée : ce qui aurait dû partir et attend encore ta main. */
+.late { color: var(--you); font-weight: 500; }
 
 /* Contenu */
 .main { --topbar-h: 52px; flex: 1; min-width: 0; overflow-y: auto; position: relative; }
@@ -120,8 +145,19 @@ body[data-view='atelier'].atelier-open #view-atelier { display: flex; height: 10
 body[data-view='atelier'].atelier-open .sidebar { display: none; }
 body[data-view='atelier'].atelier-open .main { overflow: hidden; }
 body[data-view='atelier'].atelier-open .topbar { display: none; }
-.page { max-width: 1240px; margin: 0 auto; padding: 26px 32px 60px; display: grid; gap: 20px; }
-.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
-.page-head h1 { font-size: 22px; font-weight: 650; letter-spacing: -0.01em; margin-top: 4px; }
-.page-head .lead { color: var(--fg-muted); margin-top: 4px; max-width: 760px; }
+.page { max-width: 1240px; margin: 0 auto; padding: 30px 44px 120px; display: grid; gap: 20px; }
+/* En-tête de page de la maquette « La messagère » : grand titre serré, chapeau à 15 px. */
+.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin-bottom: 6px; }
+.page-head > div:first-child { flex: 1; min-width: 280px; }
+.page-head h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -0.035em; margin-top: 4px; }
+.page-head .lead { color: var(--fg-muted); font-size: 15px; line-height: 1.5; margin-top: 8px; max-width: 660px; }
+.page-head.sub h1, .page-head.sub h2 { letter-spacing: -0.02em; }
 .page-actions { display: flex; gap: 8px; align-items: center; flex: none; }
+
+/* Le logo d'un projet remplace ses initiales dans sa pastille (rail, menu de côté, Accueil, Semaine, aperçus). */
+.mark-logo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.has-logo { overflow: hidden; }
+.pastille.has-logo { overflow: visible; }
+.pastille.has-logo .mark-logo { border-radius: inherit; }
+.rail-proj.active .pastille.has-logo { background: var(--bg-sunken); }
+.side-foot .side-create { width: 100%; justify-content: center; display: inline-flex; align-items: center; gap: 7px; padding: 9px 14px; font-size: 13px; }

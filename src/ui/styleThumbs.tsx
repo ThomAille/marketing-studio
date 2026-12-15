@@ -5,7 +5,7 @@ import { ShortVideo } from '../video/ShortVideo';
 import type { VideoProps } from '../video/types';
 
 /**
- * Les miniatures des styles vidéo (Identité › Styles vidéo) : la vidéo d'exemple du projet dessinée avec chaque
+ * Les miniatures des styles vidéo (les modèles de vidéo d'Identité) : la vidéo d'exemple du projet dessinée avec chaque
  * style, à un moment de chaque écran, par le même composant que l'aperçu et le rendu.
  */
 

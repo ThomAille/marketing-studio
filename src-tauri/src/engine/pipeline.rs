@@ -169,7 +169,7 @@ async fn daily(ws: &Workspace, log: &mut Logger) -> Result<()> {
             log.error(format!("Instagram à la main : {e:#}"));
         }
     } else {
-        log.info("Ni clé Upload-Post, ni compte YouTube ou TikTok connecté : les vidéos sont préparées, rien n'est programmé.");
+        log.info("Aucun compte relié : les vidéos sont préparées, rien n'est programmé.");
     }
     report_gaps(ws, &ctx, log);
     if translate::fill(ws, &ctx, log).await {
@@ -224,6 +224,24 @@ pub async fn run_publish_due(ws: &Workspace, mut log: Logger) -> Result<()> {
         return Ok(());
     }
     due::publish_due(&mut pubs, &ctx, false, &mut log).await
+}
+
+/// Renvoi d'un post X raté, à la demande : sous le verrou des passages, pour ne jamais publier deux fois.
+pub async fn run_resend_x(ws: &Workspace, key: &str, log: &mut Logger) -> Result<String> {
+    let Some(_lock) = RunLock::try_acquire(ws)? else {
+        bail!("un passage est en cours : réessaie dans quelques minutes");
+    };
+    let ctx = load_ctx(ws)?;
+    due::resend_x(ws, &ctx, key, log).await
+}
+
+/// « Relever les chiffres X » (Échos) : sous le verrou du passage, qui réécrit aussi data/stats.json
+/// et se sert du navigateur pour publier sur X.
+pub async fn run_x_stats(ws: &Workspace, project: &str, log: &mut Logger) -> Result<super::xstats::Outcome> {
+    let Some(_lock) = RunLock::try_acquire(ws)? else {
+        bail!("un passage est en cours : réessaie dans quelques minutes");
+    };
+    super::xstats::read(ws, project, log).await
 }
 
 /// Créneaux vidéo des `minBankDays` prochains jours sans vidéo prête : noté au journal. Rien ne
@@ -341,7 +359,6 @@ pub async fn skip(ws: &Workspace, unit: &str, post_id: &str) -> Result<()> {
     state::update_post(ws, &k, |e| {
         e.status = Some(Status::Skipped);
         e.slot = None;
-        e.job_id = None;
         e.platforms.clear();
         e.direct.clear();
     })

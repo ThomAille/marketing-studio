@@ -41,20 +41,20 @@ export type QuestionRequest = { kind: 'question'; requestId: string; questions: 
 export type Request = PermissionRequest | QuestionRequest;
 
 export const MODES: { id: Mode; label: string; icon: IconName; about: string }[] = [
-  { id: 'read', label: 'Lecture seule', icon: 'eye', about: 'Claude lit tes projets et te conseille. Il ne modifie rien.' },
-  { id: 'plan', label: 'Plan d’abord', icon: 'listChecks', about: 'Il explore et propose son plan. Il ne touche à rien avant que tu l’approuves.' },
-  { id: 'manual', label: 'Demande avant tout', icon: 'hand', about: 'Il demande avant chaque modification et chaque commande.' },
+  { id: 'read', label: 'Lecture seule', icon: 'eye', about: 'Iris lit tes projets et te conseille. Elle ne modifie rien.' },
+  { id: 'plan', label: 'Plan d’abord', icon: 'listChecks', about: 'Elle explore et propose son plan. Elle ne touche à rien avant que tu l’approuves.' },
+  { id: 'manual', label: 'Demande avant tout', icon: 'hand', about: 'Elle demande avant chaque modification et chaque commande.' },
   {
     id: 'editAuto',
-    label: 'Claude modifie directement',
+    label: 'Iris modifie directement',
     icon: 'filePen',
-    about: 'Il modifie la configuration des projets (config/games) sans demander. Il demande pour les commandes et les autres fichiers.',
+    about: 'Elle écrit et modifie tes projets et leurs brouillons sans demander. Elle demande pour les commandes et les autres fichiers. Le réglage conseillé.',
   },
   {
     id: 'auto',
-    label: 'Claude avance seul',
+    label: 'Iris avance seule',
     icon: 'zap',
-    about: 'Il avance sans rien demander. Il demande seulement pour le fichier des secrets, les commandes risquées (suppression, git push, sudo…) et le code de l’app.',
+    about: 'Elle avance sans rien demander, sauf pour le fichier des secrets, les commandes risquées (suppression, git push, sudo…) et le code de l’app.',
   },
 ];
 export const modeOf = (id: Mode) => MODES.find((m) => m.id === id) ?? MODES[3];
@@ -146,7 +146,7 @@ function itemView(item: Item, plan: PlanView | null, cited?: Map<string, MediaFi
       </div>`;
     case 'questions':
       return `<div class="card asked">
-        <p class="req-title">${icon('question', 14)} Claude t’a posé une question</p>
+        <p class="req-title">${icon('question', 14)} Iris t’a posé une question</p>
         ${item.questions.map((q) => `<p class="asked-q">${esc(q.question)}</p>${q.options.length ? `<p class="asked-o">${esc(q.options.map((o) => o.label).join(' · '))}</p>` : ''}`).join('')}
       </div>`;
     case 'answers':
@@ -170,14 +170,14 @@ function planCard(plan: string, view: PlanView) {
   const actions = !view.open
     ? ''
     : view.revising !== null
-      ? `<textarea class="req-input" data-plan-note rows="2" placeholder="Dis à Claude ce qu’il faut changer">${esc(view.revising)}</textarea>
+      ? `<textarea class="req-input" data-plan-note rows="2" placeholder="Dis à Iris ce qu’il faut changer">${esc(view.revising)}</textarea>
          <div class="req-actions"><button type="button" class="ghost small" data-plan="back">Retour</button>
          <button type="button" class="primary small" data-plan="send">Envoyer</button></div>`
       : `<div class="req-actions"><button type="button" class="ghost small" data-plan="revise">Modifier le plan</button>
          <button type="button" class="small" data-plan-approve="manual">Approuver, en Manuel</button>
          <button type="button" class="small" data-plan-approve="editAuto">Approuver, et le laisser modifier</button>
          <button type="button" class="primary small" data-plan-approve="auto">Approuver, en Auto</button></div>`;
-  return `<div class="card req plan"><p class="req-label">${icon('listChecks', 13)} Le plan de Claude</p><div class="md">${md(plan)}</div>${actions}</div>`;
+  return `<div class="card req plan"><p class="req-label">${icon('listChecks', 13)} Le plan d’Iris</p><div class="md">${md(plan)}</div>${actions}</div>`;
 }
 
 /** Ce que résume le volet replié d'un tour, par sorte d'étape (singulier, pluriel). */
@@ -245,11 +245,13 @@ function turnView(group: { item: Item; i: number }[], items: Item[], opts: Opts)
         <div class="steps-body">${steps.map(view).join('')}</div>
       </details>`
     : '';
-  const author = answer >= 0 ? '<p class="author">Claude</p>' : '';
-  return `<div class="turn">${author}${folded}${shown.map(view).join('')}${citedView(cited, made)}</div>`;
+  return `<div class="msg iris turn">${avatar(`iris:${first}`)}<div class="turn-body">${folded}${shown.map(view).join('')}${citedView(cited, made)}</div></div>`;
 }
 
-/** Le fil : messages de l'utilisateur à droite, ce que fait Claude le long d'une ligne de couleur. */
+/** Iris à gauche de chacun de ses tours, figée ; la clé la garde d'un rendu à l'autre (voir repaint). */
+const avatar = (key: string) => `<nakiros-iris class="msg-iris" bare still data-cm-key="${key}" aria-hidden="true"></nakiros-iris>`;
+
+/** Le fil : messages de l'utilisateur à droite, ceux d'Iris à gauche avec elle en vignette. */
 export function itemsView(items: Item[], opts: Opts) {
   const lastQuestions = items.map((i) => i.kind).lastIndexOf('questions');
   const out: string[] = [];
@@ -271,11 +273,14 @@ export function itemsView(items: Item[], opts: Opts) {
   return out.join('');
 }
 
+/** La réponse en cours : Iris réfléchit, puis son texte s'écrit à côté d'elle. */
+export const liveBody = (text: string) =>
+  text ? withMedia(md(text)) : '<p class="thinking">Iris réfléchit<span>.</span><span>.</span><span>.</span></p>';
 export const liveView = (text: string) =>
-  `<div class="turn live">${text ? `<p class="author">Claude</p>${withMedia(md(text))}` : '<p class="thinking">Réflexion<span>.</span><span>.</span><span>.</span></p>'}</div>`;
+  `<div class="msg iris turn live"><nakiros-iris class="msg-iris" bare state="${text ? 'awake' : 'thinking'}" aria-hidden="true"></nakiros-iris><div class="turn-body" id="chat-live-body">${liveBody(text)}</div></div>`;
 
 function permissionCard(r: PermissionRequest, s: CardState) {
-  const head = `<p class="req-title">${icon('shieldQuestion', 15)} Claude demande à utiliser <strong>${esc(r.tool)}</strong></p>
+  const head = `<p class="req-title">${icon('shieldQuestion', 15)} Iris demande à utiliser <strong>${esc(r.tool)}</strong></p>
     ${r.description ? `<p class="req-desc">${esc(r.description)}</p>` : ''}
     ${r.warning ? `<p class="req-warn">${icon('alert', 13)} ${esc(r.warning)}</p>` : ''}
     ${r.target ? `<pre class="req-target">${esc(r.target)}</pre>` : ''}
@@ -284,13 +289,13 @@ function permissionCard(r: PermissionRequest, s: CardState) {
     return `<div class="card req perm" data-req="${esc(r.requestId)}">${head}
       <p class="req-label">Autoriser toujours ce qui correspond à :</p>
       <input class="req-input mono" data-req-always value="${esc(s.always)}" aria-label="Ce que l’accord couvre" />
-      <p class="req-hint">* remplace n’importe quel texte : « npm run * » couvre toutes les commandes npm run. Tu peux retirer l’accord dans Réglages › Claude.</p>
+      <p class="req-hint">* remplace n’importe quel texte : « npm run * » couvre toutes les commandes npm run. Tu peux retirer l’accord dans Réglages › Iris.</p>
       <div class="req-actions"><button type="button" class="ghost small" data-req-act="back">Retour</button>
       <button type="button" class="primary small" data-req-act="always" ${s.always.trim() ? '' : 'disabled'}>Autoriser toujours</button></div>
     </div>`;
   }
   return `<div class="card req perm" data-req="${esc(r.requestId)}">${head}
-    <input class="req-input" data-req-note value="${esc(s.note)}" placeholder="Ou dis à Claude quoi faire à la place (facultatif)" />
+    <input class="req-input" data-req-note value="${esc(s.note)}" placeholder="Ou dis à Iris quoi faire à la place (facultatif)" />
     <div class="req-actions">
       <button type="button" class="ghost small" data-req-act="deny">Refuser</button>
       ${r.edit ? '<button type="button" class="ghost small" data-req-act="switch">Le laisser modifier directement</button>' : ''}
@@ -317,7 +322,7 @@ function questionCard(r: QuestionRequest, s: CardState) {
     })
     .join('');
   return `<div class="card req question" data-req="${esc(r.requestId)}">
-    <div class="req-row"><p class="req-label">${icon('question', 13)} Claude te pose une question ${q.header ? `<span class="q-header">${esc(q.header)}</span>` : ''}</p>
+    <div class="req-row"><p class="req-label">${icon('question', 13)} Iris te pose une question ${q.header ? `<span class="q-header">${esc(q.header)}</span>` : ''}</p>
       ${r.questions.length > 1 ? `<span class="q-step">${s.step + 1} / ${r.questions.length}</span>` : ''}</div>
     <p class="q-text">${esc(q.question)}</p>
     ${q.multiSelect ? '<p class="req-hint">Plusieurs choix possibles.</p>' : ''}

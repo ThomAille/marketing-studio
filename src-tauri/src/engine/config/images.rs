@@ -97,6 +97,10 @@ pub struct MediaFile {
     /// Fiche de chaque visuel rangé ou annoté : clé = son id, ou son fichier s'il attend l'analyse.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cards: BTreeMap<String, Card>,
+    /// Supprimés de la médiathèque mais restés sur le disque : fichiers des dossiers du projet, et ids
+    /// décrits dans game.json.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<String>,
 }
 
 /// Un dossier de la médiathèque (un livre, une gamme, une saison…) ; sa note dit à Claude de quoi

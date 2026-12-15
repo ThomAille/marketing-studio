@@ -146,7 +146,7 @@ export function madeView(paths: string[]) {
   const files = paths.map(fileAt);
   const visuals = files.some((f) => f && f.kind !== 'audio' && /\/generated\/[^/]+$/.test(f.path));
   return (
-    strip(files.filter((f) => !!f), 'Créé par Claude', paths.filter((_, i) => files[i] === null)) +
+    strip(files.filter((f) => !!f), 'Créé par Iris', paths.filter((_, i) => files[i] === null)) +
     (visuals ? '<p class="req-hint">Dans le dossier generated du projet : « Analyser les nouveaux visuels », dans la médiathèque, permet de s’en servir dans les vidéos.</p>' : '')
   );
 }

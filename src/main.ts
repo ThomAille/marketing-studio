@@ -22,24 +22,33 @@ import './styles/setup.css';
 import './styles/wizard.css';
 import './styles/library.css';
 import './styles/editor.css';
+import './styles/echoes.css';
+import './styles/reglages.css';
+import './styles/editor-scope.css';
+import './styles/models.css';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from './ui/api';
-import { atelierRouteChanged, initAtelier, renderAtelier } from './ui/atelier';
+import { atelierRouteChanged, initAtelier, renderAtelier, suspendAtelier } from './ui/atelier';
 import { carouselRouteChanged, carouselShown, renderCarousel } from './ui/carousel';
 import { initCarousel } from './ui/carouselEvents';
 import { identityRouteChanged, initIdentity, renderIdentity } from './ui/identity';
+import { setFamily, type Family } from './ui/identityFamilies';
 import { focusChat, initChat, prefillChat, setChatContext, setChatSkill } from './ui/chat';
 import { freshContext } from './ui/chatThreads';
 import { initDirect } from './ui/direct';
 import { initNetworksPage } from './ui/networksPage';
 import { draftList, initDrafts, loadDrafts, renderDrafts } from './ui/drafts';
+import { initToday } from './ui/today';
+import { initTri } from './ui/tri';
+import { initSelectMenu } from './ui/selectMenu';
 import { makesVideos } from './ui/kinds';
 import { initPosts } from './ui/posts';
 import { createRouteChanged, createShown, initCreate, renderCreate } from './ui/create';
 import { boardView, initBoard } from './ui/board';
 import { initColumns } from './ui/columns';
 import { initEdMenus } from './ui/editorBar';
+import { initEditorAsk, paintAsk } from './ui/editorAsk';
 import { initFormatSwitch } from './ui/formatSwitch';
 import { initClaudeSettings } from './ui/settingsClaude';
 import { initTextPost, renderTextPost, textRouteChanged, textShown } from './ui/textPost';
@@ -58,9 +67,9 @@ import { initUpdate, loadUpdate } from './ui/update';
 import { initNewProject, openNewProject } from './ui/newProject';
 import { initMusic, musicRouteChanged } from './ui/music';
 import { initVoice, voiceRouteChanged } from './ui/voice';
-import { renderShell, STRATEGY_PAGES } from './ui/shell';
+import { renderShell } from './ui/shell';
 import {
-  app, currentProject, go, goProject, loadAccounts, loadCore, loadStrategy, rerender, setRenderer, toast, type ProjectPage, type SettingsSection,
+  app, currentProject, go, goProject, loadCore, loadMonth, loadStrategy, rerender, setRenderer, toast, type ProjectPage, type SettingsSection,
 } from './ui/state';
 
 function renderAll() {
@@ -72,6 +81,7 @@ function renderAll() {
   else if (v === 'project' && app.route.page === 'atelier') renderAtelierPage();
   else if (v === 'project' && app.route.page === 'identity') renderIdentity();
   else if (v === 'project') renderProjectPage();
+  paintAsk();
 }
 
 /** L'Atelier : la page « Créer un contenu », un post texte, un carrousel (ou post image), une vidéo, ou l'accueil. */
@@ -86,19 +96,16 @@ function renderAtelierPage() {
   else if (carouselShown()) renderCarousel();
   else if (p && !makesVideos(p.formats)) {
     const root = document.querySelector('#view-atelier') as HTMLElement;
-    document.body.classList.remove('atelier-open');
+    // La vidéo d'un autre projet était peut-être montée ici : elle rend le chat avant d'être effacée.
+    suspendAtelier();
     root.innerHTML = boardView(p, draftList(), null, app.strategyFor === p.id ? app.strategy : null, false);
   } else renderAtelier();
 }
 
-async function refresh(withAccounts = false) {
+async function refresh() {
   await Promise.all([loadCore(), loadDrafts()]);
   if (app.route.view === 'project' && !currentProject()) app.route = { view: 'drafts' };
   renderAll();
-  if (withAccounts) {
-    await loadAccounts();
-    renderAll();
-  }
 }
 
 /** Ce qu'il faut charger en arrivant sur une page. */
@@ -112,6 +119,13 @@ function onRoute() {
   identityRouteChanged();
   voiceRouteChanged();
   musicRouteChanged();
+  // Aujourd'hui parle de la semaine en cours, même si la Semaine affichait une autre période.
+  if (r.view === 'drafts' && app.weekStart !== null) {
+    app.weekStart = null;
+    void loadCore().then(rerender);
+  }
+  // Le Planning en vue Mois charge son mois à chaque visite (les posts ont pu bouger entre-temps).
+  if (r.view === 'planning' && app.scale === 'month') void loadMonth().then(rerender);
   if (r.view === 'project') void loadStrategy();
   if (r.view === 'settings') void loadSettings();
   if (r.view === 'assistant') focusChat();
@@ -155,8 +169,10 @@ document.addEventListener('click', async (ev) => {
   const page = t.closest<HTMLElement>('[data-page]');
   const p = currentProject();
   if (page && p) {
+    // Un lien vers Identité peut dire quel onglet ouvrir (les vidéos, les carrousels…).
+    const fam = page.dataset.identityFam as Family | undefined;
+    if (fam) setFamily(p.id, fam);
     localStorage.setItem(`page:${p.id}`, page.dataset.page!);
-    if (STRATEGY_PAGES.has(page.dataset.page!)) localStorage.setItem(`strategy:${p.id}`, page.dataset.page!);
     goProject(p.id, page.dataset.page as ProjectPage);
     return;
   }
@@ -180,6 +196,11 @@ document.addEventListener('click', async (ev) => {
     askAssistant(p.id, `Où en est ${p.name} côté marketing ? Regarde ses sections et propose-moi la prochaine chose utile à faire.`);
     return;
   }
+  const askIris = t.closest<HTMLElement>('[data-ask-iris]');
+  if (askIris) {
+    askAssistant(p?.id ?? null, askIris.dataset.askIris!);
+    return;
+  }
   const ask = t.closest<HTMLElement>('[data-ask]');
   if (ask) {
     const [kind, gameId] = ask.dataset.ask!.split('|');
@@ -200,7 +221,7 @@ document.addEventListener('click', async (ev) => {
     rerender();
     try {
       await api.translate(gameId, lang);
-      toast('Claude adapte les posts : compte quelques minutes.');
+      toast('Iris adapte les posts : compte quelques minutes.');
     } catch (e) {
       app.translating.delete(`${gameId}@${lang}`);
       toast(String(e), 'error');
@@ -281,7 +302,7 @@ void listen<{ gameId: string; lang: string; error?: string }>('language-prepared
   const r = ev.payload;
   languageDone(r.gameId, r.lang);
   if (r.error) toast(`Textes de la langue : ${r.error} — tu peux les écrire dans la langue, ou demander à l’assistant`, 'error');
-  else toast('Claude a écrit les textes de la nouvelle langue : relis-les dans Réglages du projet');
+  else toast('Iris a écrit les textes de la nouvelle langue : relis-les dans Réglages du projet');
   await refresh();
 });
 // Retour dans la fenêtre : les données, et le Mac (une installation faite dans le Terminal se voit sans rien relancer).
@@ -308,16 +329,16 @@ initDirect(toast, async () => {
   if (app.route.view === 'settings') await loadSettings();
 }, rerender);
 initEditor(async (id) => {
-  await refresh(true);
+  await refresh();
   if (id) return rerender();
   // Projet retiré : retour à Aujourd'hui, et la fenêtre du premier projet s'il n'en reste aucun.
   go({ view: 'drafts' });
   if (!app.projects.length) void openNewProject();
 }, toast);
 initSettings(
-  () => ({ health: app.health, projects: app.projects, section: app.route.view === 'settings' ? (app.route.section ?? 'networks') : 'networks' }),
+  () => ({ health: app.health, projects: app.projects, section: app.route.view === 'settings' ? (app.route.section ?? 'claude') : 'claude' }),
   toast,
-  () => refresh(true),
+  () => refresh(),
 );
 initLanguages(toast, () => refresh());
 initNetworksPage(toast, () => refresh());
@@ -326,6 +347,9 @@ initDrafts(
   (gameId) => (app.projects.find((x) => x.id === gameId)?.sites ?? []).filter((s) => s.kind === 'blog'),
   () => rerender(),
 );
+initToday();
+initTri();
+initSelectMenu();
 initPosts({
   drafts: draftList,
   toast,
@@ -344,6 +368,7 @@ initBoard(renderAll);
 initColumns();
 initClaudeSettings(renderAll, toast);
 initEdMenus();
+initEditorAsk();
 initFormatSwitch(() => refresh(), draftList);
 void initMedia(() => refresh());
 initLibrary(() => refresh());
@@ -353,7 +378,7 @@ initMusic();
 initModels();
 initSetup();
 initUpdate();
-initNewProject(() => refresh(true));
+initNewProject(() => refresh());
 void loadTemplates().then(rerender);
 void initChat(
   () => {
@@ -368,7 +393,7 @@ void initChat(
 // « Ton premier projet ».
 void loadInstall();
 void loadUpdate();
-void refresh(true).then(() => {
+void refresh().then(() => {
   onRoute();
   if (!app.projects.length) void openNewProject();
 });

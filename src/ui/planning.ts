@@ -1,18 +1,20 @@
 import { listen } from '@tauri-apps/api/event';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { api, type Item, type RunSummary } from './api';
-import { addDays, esc, plainHook, setTimezone, todayIso, weekRange } from './format';
+import { addDays, esc, plainHook, setTimezone, todayIso } from './format';
 import { icon } from './icons';
-import { app, loadCore, rerender, toast } from './state';
-import { alertsView, drawerView, logView, skippedView, toPublishView } from './views';
-import { reserveView, setOpenTile, weekLead, weekView, type Extra } from './week';
+import { app, currentMonth, loadCore, loadMonth, rerender, toast } from './state';
+import { alertsView, drawerView, logView, skippedView, videoTodoRows, type VideoTodo } from './views';
 import { draftList } from './drafts';
-import { postHandRows, postTile } from './posts';
+import { lanesView, rangeTitle, weekChips, weekSummary } from './lanes';
+import { inMonth, monthSpanLabel, monthTitle, monthView } from './month';
+import { shortName } from './shell';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 const allItems = (): Item[] => [
   ...(app.overview?.days.flatMap((d) => d.items) ?? []),
+  ...(app.month?.days.flatMap((d) => d.items) ?? []),
   ...(app.overview?.skipped ?? []),
   ...(app.overview?.toPublish ?? []),
 ];
@@ -46,60 +48,75 @@ async function downloadVideo(key: string) {
 export function renderPlanning() {
   const ov = app.overview;
   if (ov) setTimezone(ov.timezone);
-  const h = app.health;
+  const month = app.scale === 'month';
+  // Les jours affichés : la semaine (celle d'Aujourd'hui) ou le mois, chargé à part.
+  const src = month ? app.month : ov;
+  const first = app.monthFirst ?? currentMonth();
   const visible = (id: string) => !app.hidden.has(id);
-  const thisWeek = !ov || ov.weekStart === todayIso(ov.now);
-  setOpenTile(app.openKey);
-  const colors = new Map(app.projects.map((p) => [p.id, p.color]));
-  // Posts texte et carrousels : ceux qui ont une heure cette semaine, dans les projets affichés.
-  const today = ov ? todayIso(ov.now) : '';
-  const week = new Set(ov?.days.map((d) => d.date) ?? []);
-  const posts = draftList().filter((d) => d.post && d.localDate && week.has(d.localDate) && visible(d.gameId));
-  const extras = (date: string): Extra[] => posts.filter((d) => d.localDate === date).map((d) => ({ time: d.localTime ?? '', html: postTile(d, today) }));
-  const others = posts.map((d) => ({ net: d.channel, done: d.status === 'done' }));
-  $('#view-planning').innerHTML = `<div class="page planning">
+  const thisWeek = app.weekStart === null;
+  const shown = app.projects.filter((p) => visible(p.id));
+  const all = src ? weekChips(src, draftList(), platformsOf).filter((c) => visible(c.gameId)) : [];
+  const chips = month ? inMonth(all, first) : all;
+  // Le filtre : tous les projets, ou un seul (les autres passent dans `hidden`, comme partout dans l'app).
+  const only = shown.length === 1 && app.projects.length > 1 ? shown[0].id : app.hidden.size ? '?' : '';
+  const seg = app.projects.length > 1
+    ? `<div class="seg" role="group" aria-label="Projets affichés"><button class="${only === '' ? 'on' : ''}" data-only="">Tous</button>${app.projects
+        .map((p) => `<button class="${only === p.id ? 'on' : ''}" data-only="${esc(p.id)}" style="--project:${esc(p.color)}"><span class="project-dot"></span>${esc(shortName(p.name))}</button>`)
+        .join('')}</div>`
+    : '';
+  const scale = `<div class="seg" role="group" aria-label="Afficher"><button class="${month ? '' : 'on'}" data-plan-scale="week">Semaine</button><button class="${month ? 'on' : ''}" data-plan-scale="month">Mois</button></div>`;
+  const nav = month
+    ? `<button class="icon-btn" data-plan-month="-1" aria-label="Mois précédent">${icon('left', 16)}</button>
+        <button data-plan-month="today" ${app.monthFirst === null ? 'disabled' : ''}>Aujourd’hui</button>
+        <button class="icon-btn" data-plan-month="1" aria-label="Mois suivant">${icon('right', 16)}</button>`
+    : `<button class="icon-btn" data-week="-7" aria-label="Semaine précédente">${icon('left', 16)}</button>
+        <button data-week="today" ${thisWeek ? 'disabled' : ''}>Aujourd’hui</button>
+        <button class="icon-btn" data-week="7" aria-label="Semaine suivante">${icon('right', 16)}</button>`;
+  const title = month ? monthTitle(first) : ov ? rangeTitle(ov) : '…';
+  $('#view-planning').innerHTML = `<div class="page planning wide">
     <header class="page-head">
-      <div><p class="eyebrow">Planning · tous les projets</p><h1>${ov ? esc(weekRange(ov.weekStart)) : '…'}</h1>
-        <p class="lead">${ov ? esc(weekLead(ov, visible, platformsOf, others)) : ''}</p></div>
-      <div class="page-actions week-nav">
-        <button class="icon-btn" data-week="-7" aria-label="Semaine précédente">${icon('left', 16)}</button>
-        <button data-week="today" ${thisWeek ? 'disabled' : ''}>Cette semaine</button>
-        <button class="icon-btn" data-week="7" aria-label="Semaine suivante">${icon('right', 16)}</button>
-      </div>
+      <div><p class="eyebrow">Tous les projets${!month && thisWeek ? ' · aujourd’hui au milieu' : ''}</p><h1>${esc(title)}</h1>
+        <p class="lead">${month ? 'Chaque jour montre ses posts, de la couleur de leur projet. Clique un jour pour voir sa semaine.' : 'Chaque post montre son visuel, son heure et à qui revient le dernier geste.'}</p></div>
+      <div class="page-actions week-nav">${scale}${seg}${nav}</div>
     </header>
-    <section class="week" aria-label="Posts de la semaine">${ov ? weekView(ov, visible, platformsOf, extras) : ''}</section>
-    ${h && ov ? reserveView(h, visible, ov.now, colors) : ''}
+    ${src ? weekSummary(chips, month ? monthSpanLabel(first) : undefined) : ''}
+    <section aria-label="${month ? 'Posts du mois' : 'Posts de la semaine'}">${month ? (src ? monthView(src, first, all) : '<p class="muted">Chargement du mois…</p>') : ov ? lanesView(ov, shown, chips) : ''}</section>
     <section class="skipped">${ov ? skippedView(ov.skipped) : ''}</section>
   </div>`;
   renderDrawer();
 }
 
-/** Ce qui attend ta main (vidéos et posts dont l'heure est venue) : affiché dans Aujourd'hui. */
-export function handSection() {
+/** Les vidéos à publier toi-même, une par réseau, avec leur ligne (le tri d'Aujourd'hui). */
+export function videoRows(): VideoTodo[] {
   const ov = app.overview;
   const h = app.health;
-  if (!ov) return '';
-  const today = todayIso(ov.now);
-  return toPublishView(ov, today, byHand, (net, account) => !!h?.direct.connections[net]?.[account], postHandRows(draftList(), today, Date.parse(ov.now)));
+  if (!ov) return [];
+  return videoTodoRows(ov, todayIso(ov.now), byHand, (net, account) => !!h?.direct.connections[net]?.[account]);
 }
 
 /** Ce qui empêche de publier (comptes, passage automatique, autre version de l'app) : affiché dans Aujourd'hui. */
-export const alertsSection = () => (app.health ? alertsView(app.health, app.accounts, app.projects) : '');
+export const alertsSection = () => (app.health ? alertsView(app.health, app.projects) : '');
 
-export function renderDrawer() {
+/** Posts en cours de renvoi sur X (le bouton attend la fin, 1 à 3 minutes). */
+const resending = new Set<string>();
+/** Champs « adresse du post X » ouverts (publié par toi) : clé du post → adresse en cours de saisie. */
+const xHand = new Map<string, string>();
+
+/** `force` : redessine même si la vidéo de la fiche joue (un geste de l'utilisateur). */
+export function renderDrawer(force = false) {
   const drawer = $('#drawer');
   const item = app.openKey ? findItem(app.openKey) : null;
   document.body.classList.toggle('drawer-open', !!item);
-  document.querySelectorAll('.tile.open').forEach((el) => el.classList.remove('open'));
-  if (item) document.querySelector(`.tile[data-open="${CSS.escape(item.key)}"]`)?.classList.add('open');
+  document.querySelectorAll('.pc.open').forEach((el) => el.classList.remove('open'));
+  if (item) document.querySelector(`.pc[data-open="${CSS.escape(item.key)}"]`)?.classList.add('open');
   if (!item) {
     drawer.innerHTML = '';
     return;
   }
   const video = drawer.querySelector('video');
-  if (video && !video.paused && drawer.dataset.key === item.key) return;
+  if (!force && video && !video.paused && drawer.dataset.key === item.key) return;
   drawer.dataset.key = item.key;
-  drawer.innerHTML = drawerView(item, app.rendering.has(item.key), projectPlatforms(item));
+  drawer.innerHTML = drawerView(item, app.rendering.has(item.key), projectPlatforms(item), resending.has(item.key), xHand.get(item.key));
 }
 
 function showLog(lines: string[]) {
@@ -113,7 +130,7 @@ async function reloadWeek() {
   rerender();
 }
 
-export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>) {
+export function initPlanning(refresh: () => Promise<void>) {
   document.addEventListener('click', async (ev) => {
     const t = ev.target as HTMLElement;
     const open = t.closest<HTMLElement>('[data-open]');
@@ -133,6 +150,19 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
       byHand.set(key, byHand.get(key) ?? '');
       rerender();
       document.querySelector<HTMLInputElement>(`[data-by-hand-url="${CSS.escape(key)}"]`)?.focus();
+      return;
+    }
+    const xOpen = t.closest<HTMLElement>('[data-x-hand]')?.dataset.xHand;
+    if (xOpen) {
+      xHand.set(xOpen, xHand.get(xOpen) ?? '');
+      renderDrawer(true);
+      document.querySelector<HTMLInputElement>(`[data-x-hand-url="${CSS.escape(xOpen)}"]`)?.focus();
+      return;
+    }
+    const xCancel = t.closest<HTMLElement>('[data-x-hand-cancel]')?.dataset.xHandCancel;
+    if (xCancel) {
+      xHand.delete(xCancel);
+      renderDrawer(true);
       return;
     }
     const cancel = t.closest<HTMLElement>('[data-by-hand-cancel]');
@@ -164,11 +194,54 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
       await refresh();
       return;
     }
+    const scale = t.closest<HTMLElement>('[data-plan-scale]');
+    if (scale) {
+      app.scale = scale.dataset.planScale === 'month' ? 'month' : 'week';
+      localStorage.setItem('plan-scale', app.scale);
+      rerender();
+      if (app.scale === 'month') {
+        await loadMonth();
+        rerender();
+      }
+      return;
+    }
+    const month = t.closest<HTMLElement>('[data-plan-month]');
+    if (month) {
+      const step = month.dataset.planMonth!;
+      if (step === 'today') app.monthFirst = null;
+      else {
+        const d = new Date(`${app.monthFirst ?? currentMonth()}T12:00:00Z`);
+        d.setUTCDate(1);
+        d.setUTCMonth(d.getUTCMonth() + Number(step));
+        app.monthFirst = d.toISOString().slice(0, 10);
+      }
+      await loadMonth();
+      rerender();
+      return;
+    }
+    // Un jour du mois : sa semaine, ce jour en troisième colonne (comme aujourd'hui dans la semaine par défaut).
+    const weekOf = t.closest<HTMLElement>('[data-week-of]');
+    if (weekOf) {
+      const day = weekOf.dataset.weekOf!;
+      app.scale = 'week';
+      localStorage.setItem('plan-scale', 'week');
+      app.weekStart = app.overview && day === todayIso(app.overview.now) ? null : addDays(day, -2);
+      await reloadWeek();
+      return;
+    }
     const week = t.closest<HTMLElement>('[data-week]');
     if (week) {
       const step = week.dataset.week!;
-      app.weekStart = step === 'today' ? null : addDays(app.overview?.weekStart ?? todayIso(new Date().toISOString()), Number(step));
+      app.weekStart = step === 'today' ? null : addDays(app.overview?.days[0]?.date ?? todayIso(new Date().toISOString()), Number(step));
       await reloadWeek();
+      return;
+    }
+    const only = t.closest<HTMLElement>('[data-only]');
+    if (only) {
+      const id = only.dataset.only!;
+      app.hidden = new Set(id ? app.projects.filter((p) => p.id !== id).map((p) => p.id) : []);
+      localStorage.setItem('hidden-projects', JSON.stringify([...app.hidden]));
+      rerender();
       return;
     }
     const toggle = t.closest<HTMLElement>('[data-toggle-project]');
@@ -190,6 +263,21 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
         app.running = false;
         toast(String(e), 'error');
         rerender();
+      }
+      return;
+    }
+    const resend = t.closest<HTMLElement>('[data-resend-x]')?.dataset.resendX;
+    if (resend) {
+      if (resending.has(resend)) return;
+      resending.add(resend);
+      renderDrawer();
+      try {
+        toast(await api.resendX(resend));
+      } catch (e) {
+        toast(`X : ${String(e)}`, 'error');
+      } finally {
+        resending.delete(resend);
+        await refresh();
       }
       return;
     }
@@ -232,9 +320,27 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
   document.addEventListener('input', (ev) => {
     const input = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-by-hand-url]');
     if (input) byHand.set(input.dataset.byHandUrl!, input.value);
+    const x = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-x-hand-url]');
+    if (x) xHand.set(x.dataset.xHandUrl!, x.value);
   });
   document.addEventListener('submit', async (ev) => {
     const form = ev.target as HTMLFormElement;
+    const xKey = form.dataset.xHandForm;
+    if (xKey) {
+      ev.preventDefault();
+      const url = (xHand.get(xKey) ?? '').trim();
+      try {
+        await api.markXPublished(xKey, url || null);
+        xHand.delete(xKey);
+        toast(url ? 'Publié sur X : son adresse est enregistrée' : 'Publié sur X : l’app ne l’enverra plus');
+      } catch (e) {
+        toast(String(e), 'error');
+        return;
+      }
+      await refresh();
+      renderDrawer(true);
+      return;
+    }
     const key = form.dataset.byHandForm;
     if (!key) return;
     ev.preventDefault();
@@ -273,6 +379,6 @@ export function initPlanning(refresh: (withAccounts?: boolean) => Promise<void>)
     app.running = false;
     const n = ev.payload.errors.length;
     toast(n ? `Passage terminé avec ${n} problème${n > 1 ? 's' : ''} (voir le journal)` : 'Passage terminé', n ? 'error' : 'info');
-    await refresh(true);
+    await refresh();
   });
 }

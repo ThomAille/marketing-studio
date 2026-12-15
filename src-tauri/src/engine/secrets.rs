@@ -5,8 +5,6 @@ use std::fs;
 
 use super::workspace::Workspace;
 
-const API_KEY_VAR: &str = "UPLOAD_POST_API_KEY";
-
 fn read_env_file(ws: &Workspace) -> Vec<(String, String)> {
     let Ok(text) = fs::read_to_string(ws.env_file()) else {
         return Vec::new();
@@ -58,11 +56,3 @@ pub fn site_secret(game_id: &str, site_id: &str) -> String {
     format!("SITE_{}_{}_PASSWORD", env_part(game_id), env_part(site_id))
 }
 
-/// Clé API Upload-Post.
-pub fn api_key(ws: &Workspace) -> Option<String> {
-    secret(ws, API_KEY_VAR)
-}
-
-pub fn save_api_key(ws: &Workspace, key: &str) -> Result<()> {
-    save_secret(ws, API_KEY_VAR, key)
-}

@@ -204,13 +204,13 @@ pub fn json_array<T: serde::de::DeserializeOwned>(text: &str) -> Result<Vec<T>> 
     if end <= start {
         bail!("réponse JSON incohérente");
     }
-    serde_json::from_str(&text[start..=end]).context("JSON renvoyé par Claude invalide")
+    serde_json::from_str(&text[start..=end]).context("JSON renvoyé par Iris invalide")
 }
 
 /// Demande `count` posts à Claude, garde ceux qui passent la validation.
 pub async fn generate_posts(ws: &Workspace, studio: &Studio, game: &Game, posts: &[Post], count: usize, log: &mut Logger) -> Result<Vec<Post>> {
     let prompt = build_prompt(ws, studio, game, posts, count)?;
-    log.info(format!("{} : écriture de {count} nouveaux posts par Claude…", game.name));
+    log.info(format!("{} : écriture de {count} nouveaux posts par Iris…", game.name));
     let answer = ask_claude(Spend::new(ws, "posts").project(&game.id).units(count), studio, &prompt).await?;
     let candidates: Vec<Post> = json_array(&answer)?;
     let mut known: HashSet<String> = posts.iter().map(|p| p.id.clone()).collect();

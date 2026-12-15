@@ -34,7 +34,7 @@ pub struct Studio {
     /// Skills (OpenClaudia, dans ~/.claude/skills) que Claude charge avant d'écrire des posts.
     #[serde(default)]
     pub generation_skills: Vec<String>,
-    /// Profil Upload-Post du compte studio (jeux sans compte propre, coulisses).
+    /// Compte du studio (jeux sans compte propre, coulisses) : ses connexions sont rangées sous ce nom.
     #[serde(default)]
     pub studio_profile: Option<String>,
     /// Piliers publiés sur le compte studio plutôt que sur celui du jeu.
@@ -131,14 +131,14 @@ pub fn social_url(s: &Social) -> Option<String> {
     })
 }
 
-/// Réseaux publiés automatiquement (en direct pour YouTube et TikTok s'ils sont connectés, sinon via Upload-Post).
+/// Réseaux que l'app sert elle-même : par l'API du réseau quand son compte est relié, sinon à publier à la main.
 pub const AUTO_PLATFORMS: &[&str] = &["tiktok", "instagram", "youtube", "x", "facebook", "linkedin", "threads", "bluesky"];
 /// Réseaux où l'app prépare un brouillon que l'utilisateur valide.
 pub const MANUAL_PLATFORMS: &[&str] = &["discord", "reddit"];
 /// Ce que peut être un projet : un jeu, une app ou un logiciel, une marque perso, une activité, une page.
 pub const KINDS: &[&str] = &["jeu", "logiciel", "perso", "activite", "page"];
 /// Formats de posts : vidéo 9:16 montée par l'app, post texte, carrousel, photo.
-pub const FORMATS: &[&str] = &["video", "text", "carousel", "photo"];
+pub const FORMATS: &[&str] = &["video", "text", "carousel", "photo", "story"];
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Hashtags {
@@ -181,6 +181,27 @@ pub struct Brand {
     pub backgrounds: Vec<crate::engine::carousel::backdrop::Backdrop>,
     #[serde(default)]
     pub background: Option<String>,
+    /// L'identité propre aux vidéos (couleurs, polices, tailles) ; absente : celle des carrousels, images et stories.
+    #[serde(default)]
+    pub video: Option<VideoBrand>,
+}
+
+/// Les couleurs, polices et tailles des vidéos quand elles ont leur propre identité.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoBrand {
+    pub ink: String,
+    pub accent: String,
+    pub parchment: String,
+    pub gold: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shade: Option<String>,
+    pub font: String,
+    pub title_font: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_scale: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_scale: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -199,7 +220,7 @@ pub struct Game {
     pub name: String,
     pub language: String,
     pub active: bool,
-    /// Profil Upload-Post du jeu ; absent = compte studio.
+    /// Compte du jeu (ses connexions sont rangées sous ce nom ; clé gardée telle quelle dans game.json) ; absent = compte studio.
     #[serde(default)]
     pub upload_post_profile: Option<String>,
     /// « sorti », « beta », « en développement »…
@@ -250,15 +271,6 @@ pub struct Game {
     /// Règles de publication propres au jeu.
     #[serde(default)]
     pub rules: Vec<String>,
-    /// Réponses automatiques aux commentaires simples (interrupteur des Réglages ; coupé par défaut).
-    /// Elles demandent le tri (`comment_triage`).
-    #[serde(default)]
-    pub auto_replies: bool,
-    /// Iris (Claude) lit et trie les nouveaux commentaires : réponses préparées, énigmes jugées, spam
-    /// écarté, commentaires TikTok lus dans Chrome. Chaque tri se paie : coupé par défaut, chaque
-    /// commentaire arrive alors tel quel dans « À valider ».
-    #[serde(default)]
-    pub comment_triage: bool,
     /// Ce qu'est le projet (voir `KINDS`) ; absent : un jeu.
     #[serde(default)]
     pub kind: Option<String>,
@@ -304,6 +316,21 @@ pub struct Game {
 }
 
 impl Game {
+    /// Le projet tel que ses vidéos le dessinent : avec l'identité propre aux vidéos, s'il en a une.
+    pub fn for_video(&self) -> Game {
+        let Some(v) = self.brand.video.clone() else {
+            return self.clone();
+        };
+        let mut g = self.clone();
+        let b = &mut g.brand;
+        (b.ink, b.accent, b.parchment, b.gold, b.font, b.title_font) = (v.ink, v.accent, v.parchment, v.gold, v.font, v.title_font);
+        b.shade = v.shade.or(b.shade.take());
+        b.title_scale = v.title_scale.or(b.title_scale);
+        b.text_scale = v.text_scale.or(b.text_scale);
+        b.video = None;
+        g
+    }
+
     /// Ce qu'est le projet : « jeu » quand game.json ne le dit pas.
     pub fn kind(&self) -> &str {
         self.kind.as_deref().unwrap_or("jeu")
@@ -344,20 +371,15 @@ pub fn has_platform(studio: &Studio, game: &Game, platform: &str) -> bool {
     game.platforms.as_ref().unwrap_or(&studio.platforms).iter().any(|p| p == platform)
 }
 
-/// Compte où publier ce post : celui du jeu, ou le compte studio (jeu sans compte, coulisses).
-pub fn profile_for(studio: &Studio, game: &Game, post: &Post) -> Option<String> {
+/// Compte qui publie ce post (ses connexions sont rangées sous ce nom) : le compte studio pour les
+/// piliers qui y partent (coulisses), sinon celui du jeu, sinon le compte studio, sinon l'identifiant du jeu.
+pub fn account_for(studio: &Studio, game: &Game, post: &Post) -> String {
     if studio.studio_pillars.iter().any(|p| p == &post.pillar) {
         if let Some(p) = &studio.studio_profile {
-            return Some(p.clone());
+            return p.clone();
         }
     }
-    game.upload_post_profile.clone().or_else(|| studio.studio_profile.clone())
-}
-
-/// Compte qui publie ce post, pour les connexions directes (YouTube, TikTok) : le même que chez
-/// Upload-Post, sinon l'identifiant du jeu.
-pub fn account_for(studio: &Studio, game: &Game, post: &Post) -> String {
-    profile_for(studio, game, post).unwrap_or_else(|| game.id.clone())
+    game.upload_post_profile.clone().or_else(|| studio.studio_profile.clone()).unwrap_or_else(|| game.id.clone())
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
@@ -487,6 +509,7 @@ fn load_unit(ws: &Workspace, id: &str, lang: Option<&str>) -> Result<Game> {
             def.usable = Some(false);
         }
     }
+    game.images.retain(|id, def| !media.removed.contains(id) && !media.removed.contains(&def.file));
     game.cards = media.apply_cards(&mut game.images);
     game.folders = media.folders;
     // La stratégie de contenu (méthode content-calendar) fixe les piliers et les créneaux vidéo,
@@ -548,4 +571,4 @@ pub fn save_posts(ws: &Workspace, id: &str, posts: &[Post]) -> Result<()> {
 }
 
 // Secrets (.env) : voir secrets.rs.
-pub use super::secrets::{api_key, discord_secret, env_part, save_api_key, save_secret, secret, site_secret};
+pub use super::secrets::{discord_secret, env_part, save_secret, secret, site_secret};

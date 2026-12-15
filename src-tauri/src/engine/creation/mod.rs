@@ -8,6 +8,7 @@
 
 pub mod convert;
 pub mod guide;
+pub mod story;
 
 use anyhow::{bail, Result};
 use serde::Serialize;

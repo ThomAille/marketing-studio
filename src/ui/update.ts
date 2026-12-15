@@ -75,7 +75,7 @@ function follow() {
 /** Ce qui empêche de redémarrer tout de suite : il serait coupé. */
 function restartBlocker() {
   if (app.running) return 'un passage est en cours';
-  if (chat.busy) return 'Claude répond encore';
+  if (chat.busy) return 'Iris répond encore';
   if (modelsRunning().length) return 'un modèle d’IA s’installe';
   return null;
 }

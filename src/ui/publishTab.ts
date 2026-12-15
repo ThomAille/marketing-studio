@@ -80,7 +80,7 @@ function route(p: Project, d: { auto: boolean; channel: string; format: string; 
     d.format === 'text' ? (d.image ? 'avec son texte à copier et son image' : 'avec son texte à copier')
     : d.format === 'story' ? 'avec ses images' : 'avec ses images et sa légende';
   const waits = `le jour venu, il t’attend dans Aujourd’hui, ${what}`;
-  const page = `data-go-project="${esc(p.id)}|networks"`;
+  const page = `data-go-project="${esc(p.id)}|settings"`;
   if (byHand(p)) return `Tu publies toi-même ce projet : ${waits}.`;
   if (!p.active) return `Projet en pause : il ne part pas tout seul, ${waits}. <button class="link-btn" ${page}>Activer le projet</button> pour qu’il parte à son heure.`;
   return `À publier depuis ton téléphone : ${waits}. <button class="link-btn" ${page}>Relier ${esc(netName(d.channel))}</button> pour qu’il parte tout seul.`;
@@ -109,7 +109,7 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
   const text = story
     ? '<p class="muted small-text">Une story n’a pas de légende.</p>'
     : `<label>Légende ${max ? `<span class="counter ${[...caption].length > max ? 'over' : ''}">${[...caption].length}/${max}</span>` : ''}
-        <textarea data-cs-caption rows="8" placeholder="L’accroche, puis l’appel à l’action et les hashtags : Claude peut te la proposer">${esc(caption)}</textarea></label>`;
+        <textarea data-cs-caption rows="8" placeholder="L’accroche, puis l’appel à l’action et les hashtags : Iris peut te la proposer">${esc(caption)}</textarea></label>`;
   const stickers = d.design.slides.flatMap((s, i) => (s.sticker ? [[i, s.sticker] as const] : []));
   const n = d.design.slides.length;
   const list: Check[] = [
@@ -129,7 +129,7 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
   </div>`;
 }
 
-/** Publication d'un post texte (son texte est dans l'onglet Texte). */
+/** Publication d'un post texte (son texte se règle en Édition). */
 export function textPublishTab(p: Project, d: Draft, text: string, videoProject: boolean) {
   const done = d.status === 'done';
   const nets = [...new Set([d.channel, ...p.platforms.filter((x) => TEXT_NETWORKS.includes(x))])];
@@ -138,10 +138,20 @@ export function textPublishTab(p: Project, d: Draft, text: string, videoProject:
   return `<div class="side-body">
     ${group('Où', `<select data-tp-set="channel" ${done ? 'disabled' : ''}>${own.map((x) => `<option value="${esc(x)}" ${x === d.channel ? 'selected' : ''}>${esc(netName(x))}</option>`).join('')}</select>${alsoOn(d, nets, instagram)}`)}
     ${whenGroup(d, 'tp', videoProject)}
-    ${group('Texte', '<p class="muted small-text">Le texte du post est dans l’onglet Texte.</p>')}
+    ${group('Texte', '<p class="muted small-text">Le texte du post et son image se règlent en <button class="link-btn" data-tp-tab="text">Édition</button>.</p>')}
     ${howBox(d.auto, route(p, d, 0))}
     ${phoneBox(d)}
     ${d.status === 'ready' && d.error ? `<p class="hint warn-text">${icon('alert', 13)} Envoi automatique arrêté : ${esc(d.error)}</p>` : ''}
     ${checksGroup(textChecks(d.channel, text, d))}
   </div>`;
 }
+
+/** Les remarques d'Iris épinglées à côté de l'aperçu (maquette) : les points à revoir, trois au plus. */
+export const irisPins = (list: Check[], more: string) => {
+  const ko = list.filter((c) => !c.ok);
+  if (!ko.length) return '';
+  return `<div class="ed-pins" aria-label="Remarques d’Iris">${ko.slice(0, 3).map((c) => `<div class="ed-pin"><i></i><div class="pin-b">
+      <nakiros-iris bare still style="width:22px"></nakiros-iris><span><b>${esc(c.label)}</b> · ${esc(c.text)}</span>
+      ${c.go ? `<button class="small" ${c.go}>Voir</button>` : ''}</div></div>`).join('')}
+    ${ko.length > 3 ? `<button class="link-btn ed-pins-more" ${more}>+${ko.length - 3} dans Publication</button>` : ''}</div>`;
+};

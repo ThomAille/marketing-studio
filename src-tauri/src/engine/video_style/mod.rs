@@ -444,7 +444,7 @@ pub struct Catalog {
 pub fn catalog(ws: &Workspace, project: &str) -> Catalog {
     let p = load(ws, project);
     let cover_design = if p.cover_design.is_empty() { base_cover().to_vec() } else { p.cover_design.clone() };
-    let game = super::config::load_game(ws, project).ok();
+    let game = super::config::load_game(ws, project).ok().map(|g| g.for_video());
     let all: Vec<VideoStyle> = p.styles.iter().cloned().chain(base().iter().cloned()).collect();
     let mut lists: Vec<&[Element]> = all.iter().flat_map(|t| [t.hook.elements.as_slice(), t.scene.elements.as_slice(), t.end.elements.as_slice()]).collect();
     lists.push(&cover_design);

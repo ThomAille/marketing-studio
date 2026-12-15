@@ -165,7 +165,10 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("tm-rescue-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(tmp.join("config/games")).unwrap();
-        fs::copy(real.config().join("studio.json"), tmp.join("config/studio.json")).unwrap();
+        // Le vrai studio.json, sans ses projets : leurs dossiers ne sont pas copiés, le test crée les siens.
+        let mut studio: serde_json::Value = serde_json::from_str(&fs::read_to_string(real.config().join("studio.json")).unwrap()).unwrap();
+        studio["games"] = serde_json::json!([]);
+        fs::write(tmp.join("config/studio.json"), serde_json::to_string_pretty(&studio).unwrap()).unwrap();
         (Workspace::at(&tmp).unwrap(), real.root)
     }
 

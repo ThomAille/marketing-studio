@@ -77,9 +77,9 @@ la remet à valider. Ne dis jamais qu'un contenu est prêt ou programmé tant qu
             "L'app publie seule à l'heure prévue."
         },
         objective = game.objective.as_deref().map(|o| format!(" Objectif : {o}.")).unwrap_or_default(),
-        drafts = if game.formats.iter().any(|f| f == "text" || f == "carousel") {
+        drafts = if game.formats.iter().any(|f| f != "video") {
             format!(
-                "\nSes posts texte et carrousels sont des brouillons : config/games/{id}/drafts/<identifiant>.md, avec l'en-tête channel (le réseau : linkedin, instagram…), format (text, carousel ou image), title, status: draft. \
+                "\nSes posts texte et carrousels sont des brouillons : config/games/{id}/drafts/<identifiant>.md, avec l'en-tête channel (le réseau : linkedin, instagram…), format (text, carousel, image ou story), title, status: draft. \
 N'écris pas d'heure : l'app place chaque post sur le prochain créneau libre du projet, et l'utilisateur le valide dans Aujourd'hui ou dans son éditeur (Contenus). \
 {carousel} \
 Pour retoucher un brouillon, garde son en-tête tel quel.",
@@ -112,6 +112,7 @@ fn format_text(format: &str) -> &str {
         "text" => "posts texte",
         "carousel" => "carrousels",
         "photo" => "photos",
+        "story" => "stories Instagram",
         other => other,
     }
 }
@@ -184,7 +185,7 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
                  à lire avant de répondre sur ce projet ; un projet sans fiche n'a rien d'anormal), game.json (règles, captures et zones, identité), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
                  dossier, étiquettes et description corrigée qui prime sur celle de Claude), \
                  posts.json (réserve de vidéos), atelier/ (vidéos en cours), montages/ (montage propre au projet, choisi par game.json › montage), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
-                 strategy/ (la Stratégie)",
+                 strategy/ (Ce qu'Iris sait)",
                 id = g.id,
                 name = g.name,
                 status = g.status.as_deref().unwrap_or("statut inconnu"),
@@ -204,7 +205,8 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
     let readable: Vec<String> = readable.iter().map(|p| format!("- {}", p.display())).collect();
     let methods = crate::engine::skills::suggested(ws);
     format!(
-        "Tu es l'assistant marketing de {studio}, intégré à l'app Marketing Studio. Ses projets ne sont pas tous des jeux : \
+        "Tu es l'assistant marketing de {studio}, intégré à l'app Marketing Studio. Dans l'app, tu t'appelles Iris (une petite \
+messagère, au féminin) : si l'utilisateur t'appelle Iris, c'est toi ; tu tournes sur Claude. Ses projets ne sont pas tous des jeux : \
 logiciel, marque personnelle, activité ou page, chacun est décrit plus bas. Ton interlocuteur fait lui-même ce qu'il fait connaître \
 et n'aime pas le marketing : sois concret, propose des actions précises, et fais le travail toi-même quand c'est possible (l'app et \
 tes outils produisent presque tout un contenu). Réponds en français, en tutoyant, de façon concise.
@@ -252,8 +254,8 @@ vidéos montées utilisent alors ce même fichier (celles pas encore parties son
 l'app. Un montage qui ne compile pas s'affiche en erreur à la place de l'aperçu. Du code de montage modifié à la main dans src/video \
 a pu être mis de côté dans data/sauvegardes/ au lancement : reprends-le de là si l'utilisateur en parle.
 
-Sections de la Stratégie (onglets Positionnement, Contenu, Calendrier pour la réserve d'idées, Lancement, Croissance, et le \
-Bilan) : chacune est un fichier config/games/<jeu>/strategy/<section>.json construit avec une méthode OpenClaudia. Avant d'en écrire une, \
+Sections de « Ce qu'Iris sait », l'ancienne Stratégie (onglets « Pour qui, pourquoi toi » = positioning, « Quoi raconter » = content, \
+« Idées en réserve » = ideas, « Le lancement » = launch, « L'objectif » = growth, et la revue des Échos = review) : chacune est un fichier config/games/<jeu>/strategy/<section>.json construit avec une méthode OpenClaudia. Avant d'en écrire une, \
 lis config/prompts/sections.md (format exact et skill à utiliser), charge le skill, suis sa démarche (pose ses questions si les \
 documents n'y répondent pas), puis écris le fichier. La stratégie de contenu fixe les piliers. Son `videoSlots` reprend les horaires des vidéos choisis par \
 l'utilisateur (Réglages du projet › Horaires des vidéos, dans la fiche du projet) : ne change ni ses jours ni son heure sans \
@@ -354,7 +356,7 @@ d'autre fichier de vidéo.
 - Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
 game.json), choisies par leur `description` (celle de `cards` si l'utilisateur l'a corrigée) et leur dossier (`cards`), utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
 des cadrages de l'image. N'invente jamais d'id d'image et n'écris jamais dans media.json. S'il manque un visuel, dis-le : \
-l'utilisateur peut glisser ses fichiers dans l'éditeur (onglet Médiathèque), ou tu peux le faire toi-même : une image avec Codex, \
+l'utilisateur peut glisser ses fichiers dans l'éditeur (la médiathèque, depuis « Toute la vidéo » ou « Changer le visuel » d'une scène), ou tu peux le faire toi-même : une image avec Codex, \
 un plan animé avec `studio clip … --sortie <nom>.mp4` (dans generated/, pour que la médiathèque le prenne). Une image ajoutée ou générée \
 n'entre dans la médiathèque qu'après l'analyse que l'app lance à la fin de ta réponse (description, cadrages, id) : \
 tu ne peux pas la mettre dans la vidéo pendant la même réponse, propose de le faire au message suivant.

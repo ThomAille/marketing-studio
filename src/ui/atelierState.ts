@@ -58,4 +58,6 @@ export function paint(el: HTMLElement | null, html: string) {
 }
 
 export const fail = (e: unknown) => toast(String(e), 'error');
+/** L'Atelier montre la vidéo d'exemple d'un modèle : il en est l'éditeur (atelierModel.ts). */
+export const inModel = () => !!A.detail?.model;
 export const projectId = () => A.project ?? '';

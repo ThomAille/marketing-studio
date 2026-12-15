@@ -116,7 +116,7 @@ pub async fn translate(ws: &Workspace, studio: &Studio, unit: &Game, sources: &[
     if todo.is_empty() {
         return Ok(0);
     }
-    log.info(format!("{} : transcréation de {} post(s) en {} par Claude…", unit.name, todo.len(), language_name(&lang)));
+    log.info(format!("{} : transcréation de {} post(s) en {} par Iris…", unit.name, todo.len(), language_name(&lang)));
     let spend = Spend::new(ws, "translation").project(&unit.id).units(todo.len());
     let answer = ask_claude(spend, studio, &build_prompt(ws, studio, unit, &todo)?).await?;
     let replies: Vec<Reply> = json_array(&answer)?;

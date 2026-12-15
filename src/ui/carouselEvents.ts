@@ -12,6 +12,7 @@ import { free } from './carouselFree';
 import { freeKey } from './carouselFreeActs';
 import { groupKey } from './carouselFreeGroup';
 import { onFreeChange, onFreeClick, onFreeInput, onFreeSubmit } from './carouselFreeEvents';
+import { onModelChange, onModelClick, onModelInput, onModelSubmit } from './carouselModelEvents';
 import { beforeFormatChange } from './formatSwitch';
 import { refreshWaiting } from './media';
 import { emptyChat, layoutOf } from './carouselView';
@@ -53,6 +54,18 @@ function onClick(t: HTMLElement, shift = false) {
       await hooks.refresh();
     }).catch(fail);
   }
+  // Le niveau du panneau : tout le contenu, ou une diapositive (« data-cs-scope »). Un clic sur l'image y revient.
+  const scope = data('data-cs-scope');
+  if (scope) {
+    Object.assign(C, { whole: scope === 'whole', el: null, block: null, editing: null, shapes: false, naming: false, tab: 'slide', group: { at: '', ids: [] } });
+    const to = Number(data('data-cs-go') ?? C.slide);
+    if (to >= 0 && to < d.design.slides.length) C.slide = to;
+    return renderCarousel();
+  }
+  if (C.whole && t.closest('#cs-box, #cs-strip')) {
+    C.whole = false;
+    renderCarousel();
+  }
   if (t.closest('[data-cs-play]')) return playSlide();
   if (t.closest('[data-cs-undo]')) return undoRedo(true);
   if (t.closest('[data-cs-redo]')) return undoRedo(false);
@@ -92,6 +105,7 @@ function onClick(t: HTMLElement, shift = false) {
     C.mediaFor = 'image';
     return renderCarousel();
   }
+  if (onModelClick(t, d)) return;
   if (onFreeClick(t, shift)) return;
   return onSlideClick(t, data, d);
 }
@@ -174,7 +188,12 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
   const move = data('data-cs-move');
   if (move) return moveSlide(C.slide, C.slide + Number(move));
   if (t.closest('[data-cs-dup]') && d.format !== 'image' && !(isStory(d) && d.design.slides.length >= MAX_SCREENS)) {
-    change((design) => design.slides.splice(C.slide + 1, 0, structuredClone(design.slides[C.slide])), { label: 'diapositive dupliquée' });
+    change((design) => {
+      const copy = structuredClone(design.slides[C.slide]);
+      // Dans un modèle, la copie est un nouveau type.
+      if (d.editing && copy.part) copy.part = { name: `${copy.part.name} (2)`, min: copy.part.min, max: copy.part.max };
+      design.slides.splice(C.slide + 1, 0, copy);
+    }, { label: 'diapositive dupliquée' });
     C.slide += 1;
     return renderCarousel();
   }
@@ -218,7 +237,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
     const d = C.detail;
-    if (!d || !t.closest('.cs-work') || onFreeInput(t)) return;
+    if (!d || !t.closest('.cs-work') || onModelInput(t, d) || onFreeInput(t)) return;
     const field = t.dataset.csField;
     if (field) return changeSlide((s) => void ((s as Record<string, unknown>)[field] = t.value), undefined, `field-${C.slide}-${field}`);
     const part = t.dataset.csSticker;
@@ -264,7 +283,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;
-    if (!C.detail || !t.closest('.cs-work') || onFreeChange(t)) return;
+    if (!C.detail || !t.closest('.cs-work') || onModelChange(t, C.detail) || onFreeChange(t)) return;
     if (t.matches('[data-cs-version]')) {
       const d = C.detail;
       return void carouselApi.restore(d.gameId, d.id, Number(t.value)).then((x) => (take(x, true), renderCarousel(true))).catch(fail);
@@ -294,6 +313,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   });
   root.addEventListener('submit', (ev) => {
     const form = ev.target as HTMLFormElement;
+    if (C.detail && onModelSubmit(form, C.detail)) return ev.preventDefault();
     if (onFreeSubmit(form)) return ev.preventDefault();
     if (onMusicSubmit(form, C.detail ? musicOf(C.detail) : null, () => void load())) return ev.preventDefault();
     if (form.matches('[data-cs-validate-at]')) {
@@ -355,7 +375,12 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
     if (groupKey(ev) || freeKey(ev)) return;
     if (cmd) return;
     if (ev.key === 'Escape') {
-      Object.assign(C, { block: null, commenting: false, pin: null, el: null, shapes: false });
+      // Échap remonte d'un niveau : une feuille (médiathèque, mises en page) se ferme, un bloc ou un mode se
+      // quitte, puis la diapositive laisse la place au contenu entier.
+      const several = (C.detail?.design.slides.length ?? 0) > 1;
+      if (C.tab === 'media' || C.tab === 'layouts') C.tab = 'slide';
+      else if (C.block || C.commenting || C.pin || C.shapes || C.tab === 'post' || !several) Object.assign(C, { block: null, commenting: false, pin: null, el: null, shapes: false });
+      else C.whole = true;
       return renderCarousel(true);
     }
     const step = ev.shiftKey ? 2 : 0.5;

@@ -213,14 +213,14 @@ impl<'a> Spend<'a> {
 
 fn source_label(source: &str) -> &str {
     match source {
-        "conversation" => "Conversations avec Claude",
+        "conversation" => "Conversations avec Iris",
         "posts" => "Posts écrits chaque jour",
         "translation" => "Traductions",
         "language" => "Textes d'une nouvelle langue",
         "comments" => "Commentaires classés",
         "media" => "Médias décrits (médiathèque)",
         "music" => "Musique proposée",
-        "chrome" => "Claude dans Chrome (X, TikTok)",
+        "chrome" => "Iris dans Chrome (X, TikTok)",
         other => other,
     }
 }
@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(usd, vec![1.5, 3.5, 3.75, 7.75]);
         // Les mêmes 1000 jetons écrits par Sonnet 5.5 : 0,01 $ par appel.
         assert!((s.periods[3].sonnet - 0.05).abs() < 1e-9);
-        assert_eq!(s.sources[0].label, "Conversations avec Claude");
+        assert_eq!(s.sources[0].label, "Conversations avec Iris");
         assert_eq!((s.sources[1].calls, s.sources[1].units), (1, 5));
         // Brouillon et vidéo disparus : comptés quand même, sous leur sorte.
         let a = s.contents.iter().find(|c| c.context == "jeu/post/a").unwrap();

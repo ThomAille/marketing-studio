@@ -33,8 +33,8 @@
 
   --healthy: #5cd69b;
   --healthy-soft: rgb(92 214 155 / 0.14);
-  --watch: #f2b84b;
-  --watch-soft: rgb(242 184 75 / 0.12);
+  --watch: #f5b64c;
+  --watch-soft: rgb(245 182 76 / 0.13);
   --critical: #ff6e6e;
   --critical-soft: rgb(255 110 110 / 0.14);
   --info: #6ea8ff;
@@ -48,17 +48,36 @@
   --r-md: 8px;
   --r-lg: 12px;
   --r-xl: 14px;
+  /* Cartes de la maquette « La messagère ». */
+  --r-card: 20px;
 
   --shadow-card: none;
   --shadow-pop: 0 16px 40px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
   --ring: 0 0 0 2px var(--accent-line);
 
-  /* Statuts, partout les mêmes : Prévu, Programmé, À publier, Publié, Échec */
+  /* Iris, la messagère, aux couleurs de Nakiros (nakiros.com) : l'accent bleu-vert pour la marque (Iris, ses
+     boutons, ce qui est choisi), son dégradé, et le texte posé dessus. */
+  --iris: oklch(78% 0.1 195);
+  --iris-soft: oklch(78% 0.1 195 / 0.14);
+  --iris-line: oklch(78% 0.1 195 / 0.38);
+  --iris-grad: linear-gradient(135deg, oklch(70% 0.11 222), oklch(78% 0.1 195) 50%, oklch(87% 0.1 180));
+  --iris-ink: oklch(14% 0.012 240);
+  --iris-glow: oklch(78% 0.1 195 / 0.5);
+  /* Le code « à qui le tour » (toi · Iris · fait) : Iris y prend le violet de Nakiros. Son bleu-vert se
+     confondrait avec « Publié » (--healthy) et « Prévu » (--planned). */
+  --iris-code: oklch(74% 0.13 295);
+  --iris-code-soft: oklch(74% 0.13 295 / 0.16);
+  --you: var(--watch);
+  --you-soft: var(--watch-soft);
+
+  /* Statuts, partout les mêmes : Prévu, Programmé (Iris s'en charge), À toi, Publié, Échec */
   --planned: #a3a8b4;
-  --scheduled: var(--info);
+  --scheduled: var(--iris-code);
   --published: var(--healthy);
   --failed: var(--critical);
   --warn: var(--watch);
+  /* Réseaux dans les graphiques (Échos) : trois teintes validées pour un nuage de points, le reste en gris. */
+  --net-yt: #338ced; --net-ig: #e76624; --net-tt: #00a888; --net-other: #8a8a93;
 }
 
 @media (prefers-color-scheme: light) {
@@ -90,7 +109,13 @@
     --watch: oklch(0.62 0.14 70);
     --critical: oklch(0.56 0.18 25);
     --info: oklch(0.55 0.13 250);
+    --iris: oklch(0.52 0.09 205);
+    --iris-soft: oklch(0.52 0.09 205 / 0.1);
+    --iris-line: oklch(0.52 0.09 205 / 0.35);
+    --iris-code: oklch(0.55 0.19 293);
+    --iris-code-soft: oklch(0.55 0.19 293 / 0.1);
     --shadow-card: 0 1px 2px oklch(0.2 0.02 270 / 0.08);
     --shadow-pop: 0 16px 40px oklch(0.2 0.02 270 / 0.18), 0 2px 6px oklch(0.2 0.02 270 / 0.1);
+    --net-yt: #257de0; --net-ig: #f47230; --net-tt: #00b894; --net-other: #8d8d96;
   }
 }

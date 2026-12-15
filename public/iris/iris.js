@@ -6,18 +6,20 @@
   const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const palettes = {
     iris:    ['#5f4bfb', '#bf72f1', '#ff897e', '#ffce80'],
+    // L'accent de nakiros.com (oklch 78 % 0,1 195) : la couleur de Marketing Studio, outil Nakiros.
+    nakiros: ['#007494', '#5ecbcb', '#72e9da', '#c5fcec'],
     lagoon:  ['#413aea', '#498afa', '#52dcea', '#b4ffed'],
     mint:    ['#167cb6', '#18bbad', '#77edb2', '#e3fc99'],
     sunset:  ['#db317a', '#fe6669', '#ffad5c', '#ffe8a6'],
     orchid:  ['#7340e8', '#be63ed', '#fa83bd', '#ffbdd9'],
     mono:    ['#e1e2eb', '#f3f4f8', '#ffffff', '#ffffff'],
     ink:     ['#0d0e12', '#13141b', '#1d1d25', '#23232d'],
-    muted:   ['#525476', '#706c91', '#9d8eb2', '#dbcaea'],
+    muted:   ['#4a5560', '#66737f', '#95a3ad', '#d5dee4'],
   };
 
   function palette(key) {
     if (Object.hasOwn(palettes, key)) return palettes[key];
-    if (!/^#[a-f\d]{6}$/i.test(key)) return palettes.iris;
+    if (!/^#[a-f\d]{6}$/i.test(key)) return palettes.nakiros;
 
     const rgb = key.slice(1).match(/../g).map(hex => parseInt(hex, 16));
     const format = values => '#' + values.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
@@ -57,16 +59,16 @@
     g.addColorStop(1, gold);
     wash(g);
     if (!mono) {
-      pool(137, 147, 161, grey ? '#393b5a' : '#2c144e', grey ? .72 : .48);
+      pool(137, 147, 161, grey ? '#2c3640' : '#14202a', grey ? .72 : .48);
       pool(63, 165, 109, deep, .98);
       pool(79, 55, 96, base, .94);
       pool(263, 57, 140, warm, .8);
       pool(278, 17, 99, gold, 1);
       pool(212, 229, 98, warm, .55);
       pool(145, 255, 81, base, .92);
-      pool(116, -7, 88, '#ffe4fa', .48);
-      pool(22, 225, 75, grey ? '#d9dbff' : '#b6dfff', .89);
-      pool(202, 180, 119, '#311944', grey ? .22 : .27);
+      pool(116, -7, 88, '#f2fbff', .48);
+      pool(22, 225, 75, grey ? '#d8e6ee' : '#b6dfff', .89);
+      pool(202, 180, 119, '#152129', grey ? .22 : .27);
       pool(282, 176, 90, warm, .42);
 
       // Un grain fin évite les bandes visibles dans les grands dégradés.
@@ -118,10 +120,10 @@
     }
     if (!mono) {
       const rim = c.createLinearGradient(0, 190, 262, 64);
-      rim.addColorStop(0, '#e1ecff');
-      rim.addColorStop(.34, '#d9bbff');
-      rim.addColorStop(.65, '#ffcdf4');
-      rim.addColorStop(1, '#fff3ce');
+      rim.addColorStop(0, '#e1f1ff');
+      rim.addColorStop(.34, '#c8efe6');
+      rim.addColorStop(.65, '#e2f9d8');
+      rim.addColorStop(1, '#fbffe0');
       c.strokeStyle = rim;
       c.lineJoin = 'round';
       for (const [width, alpha] of [[60,.022], [42,.035], [28,.045], [17,.06], [9,.08], [4,.12], [2.4,.48]]) {
@@ -247,7 +249,8 @@
       return names.includes(key) ? key : 'awake';
     }
     set state(value) { this.setAttribute('state', value) }
-    get color() { return this.getAttribute('color') || 'iris' }
+    // Dans Marketing Studio, Iris prend la couleur de Nakiros (Nakiros Studio garde « iris »).
+    get color() { return this.getAttribute('color') || 'nakiros' }
     set color(value) { this.setAttribute('color', value) }
     get still() { return this.hasAttribute('still') }
     get motion() { return !this.still && !stillMotion.matches }
@@ -387,7 +390,7 @@
       const small = this.still;
       const fade = motion ? clamp(since * 3) : 1;
       if (state === 'thinking') {
-        c.fillStyle = '#b2a5da';
+        c.fillStyle = '#a9d3d6';
         for (let i = 0; i < 3; i++) {
           const wave = motion ? Math.sin(t * 5 - i * .9) : 0;
           c.globalAlpha = fade * (.74 + wave * .25);
@@ -398,7 +401,7 @@
       }
       if (sleep) {
         c.lineCap = c.lineJoin = 'round';
-        c.strokeStyle = '#b6abda';
+        c.strokeStyle = '#abd2d6';
         for (let i = 0; i < 2; i++) {
           c.save();
           const wave = motion ? Math.sin(t * 2.1 - i * .8) : 0;

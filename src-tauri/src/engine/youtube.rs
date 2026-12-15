@@ -139,7 +139,7 @@ impl Client {
         let v: Value = resp.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
             if v["error"].as_str() == Some("invalid_grant") {
-                bail!("La connexion YouTube du compte « {account} » a expiré : reconnecte la chaîne (projet › Réseaux)");
+                bail!("La connexion YouTube du compte « {account} » a expiré : reconnecte la chaîne (Réglages du projet)");
             }
             bail!("Google HTTP {} : {}", status.as_u16(), oauth::error_message(&v));
         }
@@ -251,7 +251,7 @@ impl Client {
             if reason == "commentsDisabled" {
                 return Ok(Vec::new());
             }
-            bail!("YouTube refuse la lecture des commentaires ({}) : reconnecte la chaîne (projet › Réseaux)", oauth::error_message(&v));
+            bail!("YouTube refuse la lecture des commentaires ({}) : reconnecte la chaîne (Réglages du projet)", oauth::error_message(&v));
         }
         let v = oauth::json_or_error(resp, "YouTube").await?;
         Ok(parse_threads(&v, channel))

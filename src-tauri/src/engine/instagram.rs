@@ -192,7 +192,7 @@ fn insight_counts(v: &Value) -> Counts {
 fn token_hint(e: anyhow::Error) -> anyhow::Error {
     let m = format!("{e:#}");
     if m.to_lowercase().contains("access token") {
-        anyhow!("{m} — reconnecte le compte Instagram (Réglages › Publication directe)")
+        anyhow!("{m} — reconnecte le compte Instagram (Réglages du projet)")
     } else {
         e
     }
@@ -223,10 +223,10 @@ impl Client {
     pub async fn for_account(ws: &Workspace, account: &str) -> Result<Self> {
         let conn = connections::get(ws, "instagram", account).ok_or_else(|| anyhow!("Compte Instagram « {account} » non connecté"))?;
         if conn.scopes.iter().any(|s| s.starts_with("instagram_business_")) {
-            bail!("La connexion Instagram du compte « {account} » date d'avant la connexion unifiée de Meta : reconnecte-la (Réglages › Publication directe)");
+            bail!("La connexion Instagram du compte « {account} » date d'avant la connexion unifiée de Meta : reconnecte-la (Réglages du projet)");
         }
         if conn.expires.is_some_and(|e| e <= Utc::now()) {
-            bail!("Connexion Instagram du compte « {account} » expirée : reconnecte-la (Réglages › Publication directe)");
+            bail!("Connexion Instagram du compte « {account} » expirée : reconnecte-la (Réglages du projet)");
         }
         let (_, secret) = connections::app_credentials(ws, "instagram").ok_or_else(|| anyhow!("App Meta absente des Réglages"))?;
         let token = config::secret(ws, &connections::token_var("instagram", account)).ok_or_else(|| anyhow!("Compte Instagram « {account} » non connecté"))?;

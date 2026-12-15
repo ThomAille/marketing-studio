@@ -120,7 +120,7 @@ function popover(s: Setup) {
     <p class="ed-pop-label">Sur ce Mac</p>
     ${s.claude
       ? line('ok', 'Claude Code', 'Il écrit les posts et la stratégie.')
-      : line('todo', 'Claude Code', 'Sans lui, Claude ne peut rien écrire. Colle cette commande dans le Terminal, puis tape <code>claude</code> pour te connecter :', `<code class="su-cmd">${esc(CLAUDE_INSTALL)}</code><span class="ip-acts">${copyButton(CLAUDE_INSTALL)}</span>`)}
+      : line('todo', 'Claude Code', 'Sans lui, Iris ne peut rien écrire. Colle cette commande dans le Terminal, puis tape <code>claude</code> pour te connecter :', `<code class="su-cmd">${esc(CLAUDE_INSTALL)}</code><span class="ip-acts">${copyButton(CLAUDE_INSTALL)}</span>`)}
     ${line(methodsReady(s) ? 'ok' : 'todo', 'Méthodes marketing', methodsText(s))}
     ${s.node
       ? line('ok', 'Node.js', 'Il fait tourner le moteur vidéo.')
@@ -202,14 +202,14 @@ export function setupView() {
   if (!s) return S.error ? `<p class="error-box">${esc(S.error)}</p>` : '<p class="muted">Vérification du Mac…</p>';
   const rows = [
     s.claude
-      ? row('ok', 'Claude Code', '<p>Il écrit les posts, construit la stratégie et répond dans la page Claude.</p>')
+      ? row('ok', 'Claude Code', '<p>Il écrit les posts, construit la stratégie et répond dans Discuter.</p>')
       : row(
           'todo',
           'Claude Code',
-          `<p>Il écrit les posts, construit la stratégie et répond dans la page Claude. Colle cette commande dans le Terminal, puis tape <code>claude</code> pour te connecter à ton compte Claude :</p><code class="su-cmd">${esc(CLAUDE_INSTALL)}</code>`,
+          `<p>Il écrit les posts, construit la stratégie et répond dans Discuter. Colle cette commande dans le Terminal, puis tape <code>claude</code> pour te connecter à ton compte Claude :</p><code class="su-cmd">${esc(CLAUDE_INSTALL)}</code>`,
           copyButton(CLAUDE_INSTALL),
         ),
-    row(methodsReady(s) ? 'ok' : 'todo', 'Méthodes marketing', `<p>Claude s’en sert pour la stratégie et les posts. ${methodsText(s)}</p>`),
+    row(methodsReady(s) ? 'ok' : 'todo', 'Méthodes marketing', `<p>Iris s’en sert pour la stratégie et les posts. ${methodsText(s)}</p>`),
     s.node
       ? row('ok', 'Node.js', '<p>Il fait tourner le moteur vidéo.</p>')
       : row('todo', 'Node.js', '<p>Il fait tourner le moteur vidéo. Installe la version LTS depuis nodejs.org (le fichier pour Mac), puis reviens ici.</p>', `<button class="small" data-setup-open="https://nodejs.org/fr/download">${icon('external', 13)} Ouvrir nodejs.org</button>`),

@@ -1,0 +1,108 @@
+/* Le panneau des éditeurs à niveaux (docs/maquette/editeur, editorScope.ts) : Édition ou Publication, puis ce que tu
+   touches — le contenu entier, une diapositive (blanc), un calque (bleu) —, la même couleur que son cadre sur l'image. */
+:root { --sel: #3b82f6; --sel-soft: rgb(59 130 246 / 0.13); --unit: var(--fg); --unit-soft: color-mix(in oklab, var(--fg) 7%, transparent); }
+
+.atelier-side .ed-modes { align-self: flex-start; margin: 12px 12px 0; flex: none; }
+.atelier-side .ed-modes button { height: 28px; }
+.ed-top { position: sticky; top: 0; z-index: 2; padding: 10px 12px 6px; background: var(--bg-canvas); }
+.ed-scope { display: grid; gap: 4px; padding: 10px 12px 11px; border-radius: 14px; background: var(--bg-surface); box-shadow: inset 3px 0 0 var(--border-strong), inset 0 0 0 1px var(--border-subtle); }
+.ed-scope.s-unit { background: var(--unit-soft); box-shadow: inset 3px 0 0 var(--unit), inset 0 0 0 1px var(--border-subtle); }
+.ed-scope.s-layer { background: var(--sel-soft); box-shadow: inset 3px 0 0 var(--sel), inset 0 0 0 1px color-mix(in oklab, var(--sel) 35%, transparent); }
+.ed-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 11.5px; color: var(--fg-faint); }
+.ed-crumbs > button, .ed-crumbs > span { display: inline-flex; align-items: center; gap: 4px; padding: 1px 5px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
+.ed-crumbs > button:hover { background: var(--bg-raised); color: var(--fg); }
+.ed-scope-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ed-scope-row h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+.ed-scope-row h3 .muted { font-weight: 500; }
+.ed-scope-row h3 q { font-weight: 500; color: var(--fg-muted); quotes: '« ' ' »'; }
+.ed-scope-ic { flex: none; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--bg-raised); color: var(--fg-muted); }
+.s-unit .ed-scope-ic { background: var(--unit); color: var(--bg-canvas); }
+.s-layer .ed-scope-ic { background: var(--sel); color: #fff; }
+.ed-scope-row .fr-role, .ed-scope-row select { height: 26px; max-width: 120px; padding: 0 6px; font-size: 12px; }
+.ed-scope-row .icon-btn { flex: none; }
+.ed-scope-says { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-muted); }
+.ed-scope-says b { color: var(--fg); font-weight: 600; }
+
+/* Les sections : un titre simple, un filet entre elles. Les anciens groupes (« cs-group ») prennent le même air. */
+.atelier-side .side-body { padding-top: 4px; }
+.ed-sec { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); min-width: 0; }
+.ed-sec:last-child { border-bottom: 0; padding-bottom: 0; }
+.ed-sec > header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ed-sec h4 { margin: 0; font-size: 13.5px; font-weight: 650; color: var(--fg); }
+.ed-sec h4 .muted { font-weight: 400; }
+.atelier-side .cs-label { font-size: 13.5px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--fg); }
+.atelier-side .cs-label .muted { font-weight: 400; }
+
+/* Le pied : ce qu'on fait de la diapositive ou du calque, toujours visible. */
+.ed-foot { position: sticky; bottom: 0; z-index: 2; margin-top: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--border-subtle); background: var(--bg-canvas); }
+.ed-foot > .muted { margin-right: 2px; }
+.ed-foot > [data-cs-dup] { margin-left: auto; }
+.ed-foot .bar-spacer { flex: 1; }
+.ed-foot .danger { color: var(--critical); }
+.ed-foot .magic, .ed-foot button.on { flex: none; }
+.ed-foot button.on { border-color: var(--watch); color: var(--watch); }
+
+/* Les feuilles posées sur le panneau : la médiathèque et les mises en page disent pour quoi on choisit. */
+.ed-sheet-h { display: flex; align-items: center; gap: 8px; }
+.ed-sheet-for { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--unit-soft); box-shadow: inset 3px 0 0 var(--unit); font-size: 12.5px; }
+.ed-sheet-for b { font-size: 15px; font-weight: 650; color: var(--fg); }
+
+/* Le contenu entier : ses diapositives dans l'ordre. */
+.ed-srows { display: grid; gap: 2px; }
+.ed-srow { display: flex; align-items: center; justify-content: flex-start; width: 100%; height: auto; gap: 10px; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: var(--fg); text-align: left; font-weight: 400; }
+.ed-srow:hover { background: var(--bg-raised); }
+.ed-srow.on { background: var(--unit-soft); box-shadow: inset 0 0 0 1px var(--border-default); }
+.ed-srow .cs-mini { flex: none; border-radius: 4px; }
+.ed-srow-t { display: grid; gap: 1px; min-width: 0; font-size: 12.5px; }
+.ed-srow-t b { font-weight: 600; }
+.ed-srow-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-subtle); font-size: 11.5px; }
+.ed-srow-t small.warn { display: flex; align-items: center; gap: 4px; color: var(--watch); white-space: normal; }
+
+/* Le carrousel : ajouter, la mise en page en cours. */
+.fr-addrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fr-addrow > .muted { margin-right: 2px; }
+.fr-curlay b { font-weight: 600; font-size: 13px; }
+.fr-lyr.on { background: var(--sel-soft); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--sel) 45%, transparent); }
+.fr-lyr .rl { flex: none; font: 600 12.5px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--fg); }
+.fr-lyr .nm { color: var(--fg-subtle); }
+
+/* Sur l'image : la diapositive réglée (cadre blanc et son nom), ou toute la pellicule. */
+.cs-stage .stage-box { position: relative; }
+.cs-scope-tag { position: absolute; z-index: 3; top: 2px; left: 50%; transform: translateX(-50%); height: 20px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 999px; background: var(--unit); color: var(--bg-canvas); font-size: 11.5px; font-weight: 600; pointer-events: none; }
+#cs-box[data-scope='whole'] .cs-scope-tag { background: var(--bg-raised); color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-default); }
+#cs-box[data-scope='unit'] .cs-frame { outline: 2px solid var(--unit); outline-offset: 5px; }
+#cs-box[data-scope='layer'] .cs-frame { outline: 1px dashed var(--border-strong); outline-offset: 5px; }
+#cs-strip[data-scope='whole'] .cs-thumb .cs-mini { box-shadow: 0 0 0 2px var(--unit); }
+
+/* Publication : les mêmes titres simples et le même filet que l'Édition. */
+.atelier-side .pub-group { padding-bottom: 12px; border-bottom: 1px solid var(--border-subtle); }
+.atelier-side .pub-group:last-child { border-bottom: 0; }
+.atelier-side .pub-group > .new-label { margin-bottom: 0; font: 650 13.5px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--fg); }
+.ed-sheet .tp-picker .pick-grid { max-height: none; }
+.atelier-side .pick-grid > p.muted { grid-column: 1 / -1; }
+
+/* La vidéo : ses scènes en vignettes 9:16, la scène réglée encadrée sur l'aperçu. */
+.ed-vthumb { position: relative; flex: none; width: 30px; height: 46px; border-radius: 5px; overflow: hidden; display: grid; place-items: center; background: var(--bg-raised); color: var(--fg-subtle); }
+.ed-vthumb img { width: 100%; height: 100%; object-fit: cover; }
+.ed-vthumb .thumb-empty svg { width: 14px; height: 14px; }
+.ed-vthumb .clip-mark { display: none; }
+.ed-vaut-box { padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); }
+.ed-vaut .vs-seg { flex-wrap: wrap; }
+.atelier-side .ed-sec .vs-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.atelier-side .ed-sec .scene-top { margin: 0; }
+#atelier-stage-box { position: relative; }
+#atelier-stage-box[data-scope='whole'] .cs-scope-tag { background: var(--bg-raised); color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-default); }
+#atelier-stage-box[data-scope='unit'] .stage-frame { outline: 2px solid var(--unit); outline-offset: 5px; }
+#atelier-stage-box[data-scope='layer'] .stage-frame { outline: 1px dashed var(--border-strong); outline-offset: 5px; }
+.transport .seg[data-ve-go] { cursor: pointer; }
+.atelier-side .vs-layers { grid-template-columns: minmax(0, 1fr); }
+.atelier-side .vs-sub > .new-label { font: 600 12.5px var(--font-sans); letter-spacing: 0; text-transform: none; color: var(--fg-muted); }
+.atelier-side label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-muted); }
+.atelier-side label.check input { width: auto; margin: 0; }
+.ed-sec > .vs-sub:first-of-type { margin-top: 0; padding-top: 0; border-top: 0; }
+
+/* La barre « Demande une retouche à Iris » dit sur quoi porte la demande. */
+.ed-about { flex: none; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 24px; padding: 0 9px; display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; background: var(--unit-soft); box-shadow: inset 0 0 0 1px var(--border-default); font-size: 12px; font-weight: 600; color: var(--fg); }
+.ed-about[hidden] { display: none; }
+.ed-about .muted { font-weight: 400; }
+.ed-ask:has(.ed-about:not([hidden])) .ed-chips .chip-btn:nth-child(n+3) { display: none; }

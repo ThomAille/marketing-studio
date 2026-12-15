@@ -8,6 +8,7 @@ import { icon } from './icons';
 import { cleanTitle, howChip, postStep, stepChip, whenOf, type Step } from './lexicon';
 import { netName } from './posts';
 import { currentProject } from './state';
+import { netAbbr } from './turn';
 
 /**
  * Contenus : le tableau d'un projet, de l'idée à la publication, tous formats confondus.
@@ -15,13 +16,20 @@ import { currentProject } from './state';
  */
 
 type Col = Exclude<Step, 'echec'>;
-const COLS: { id: Col; label: string; help: string }[] = [
-  { id: 'idee', label: 'Idées', help: 'La réserve d’idées de la stratégie : choisis-en une, Claude l’écrit.' },
-  { id: 'brouillon', label: 'Brouillons', help: 'Claude ou toi êtes en train de l’écrire.' },
-  { id: 'valider', label: 'À valider', help: 'Prêt pour ton coup d’œil : rien ne part sans ton clic.' },
-  { id: 'programme', label: 'Programmés', help: 'Validé, avec sa date. ⚡ part tout seul, 📱 se publie depuis ton téléphone.' },
-  { id: 'publie', label: 'Publiés', help: 'Parti : les chiffres arrivent dans le Bilan.' },
+const COLS: { id: Col; label: string; help: string; own: 'iris' | 'you' | 'mix' | 'done' }[] = [
+  { id: 'idee', label: 'Idées', help: 'En réserve. Choisis-en une, Iris l’écrit.', own: 'iris' },
+  { id: 'brouillon', label: 'Iris écrit', help: 'Texte, visuels et son en préparation.', own: 'iris' },
+  { id: 'valider', label: 'À valider', help: 'Rien ne part sans ton accord.', own: 'you' },
+  { id: 'programme', label: 'Prêts', help: 'Validés et datés. Chacun dit qui publie.', own: 'mix' },
+  { id: 'publie', label: 'Publiés', help: 'Partis. Les chiffres arrivent dans Échos.', own: 'done' },
 ];
+/** Qui a la main dans une colonne : Iris, toi, l'un ou l'autre, ou c'est fait. */
+const OWNER = {
+  iris: '<span class="who-chip iris"><span class="blob"></span>Iris</span>',
+  you: `<span class="who-chip you">${icon('hand', 11)}Toi</span>`,
+  mix: '<span class="who-chip iris"><span class="blob"></span>Iris ou toi</span>',
+  done: `<span class="who-chip done">${icon('check', 11)}Fait</span>`,
+};
 const FORMATS = ['video', 'carousel', 'story', 'image', 'text'] as const;
 const PLURAL: Record<string, string> = { video: 'Vidéos', carousel: 'Carrousels', story: 'Stories', image: 'Images', text: 'Posts texte' };
 
@@ -30,6 +38,15 @@ export const B = { q: '' };
 export const filterOf = (p: string) => localStorage.getItem(`contenus-filter:${p}`) ?? 'tous';
 
 type Card = { col: Col; format: string; title: string; sort: string; html: string };
+
+/** Pastille de réseau (maquette) : point violet quand Iris publie, ambre quand c'est toi. */
+const net = (key: string, auto: boolean) => `<span class="net ${auto ? '' : 'you'}" title="${esc(netName(key))}"><i></i>${esc(netAbbr(key))}</span>`;
+const IRIS_WRITES = '<span class="how auto"><span class="blob"></span> Iris écrit</span>';
+/** Une fiche : vignette, format, titre et date ; en bas, les réseaux et où elle en est. */
+const cardHtml = (open: string, thumb: string, format: string, title: string, when: string, foot: string, extra = '') =>
+  `<button class="kc" ${open}${extra}>
+      <span class="kc-r">${thumb}<span class="kc-main">${fmt(format)}<span class="kc-tt">${title}</span>${when ? `<small class="kc-when">${when}</small>` : ''}</span></span>
+      ${foot ? `<span class="kc-f">${foot}</span>` : ''}</button>`;
 
 const fmt = (format: string) => {
   const [ic, label] = FORMAT_CHIP[format] ?? ['file', format];
@@ -43,18 +60,15 @@ function postCard(p: Project, d: Draft): Card {
   const thumb = d.format === 'text'
     ? d.imageSrc ? `<span class="kc-thumb"><img src="${fileUrl(d.imageSrc)}" alt="" loading="lazy" /></span>` : `<span class="kc-thumb text">${icon('file', 14)}</span>`
     : `<span class="kc-thumb" style="--project:${esc(p.color)}">${first?.imageSrc ? `<img src="${fileUrl(first.imageSrc)}" alt="" loading="lazy" />` : icon(FORMAT_CHIP[d.format]?.[0] ?? 'image', 14)}</span>`;
-  const foot =
-    step === 'publie' ? `<span class="mono">${esc(whenOf(d))}</span>`
-    : step === 'programme' || step === 'echec' ? `${step === 'echec' ? stepChip('echec') : ''}<span class="mono">${esc(whenOf(d))}</span>${howChip(d.auto)}`
-    : step === 'valider' ? `<span>${d.localDate ? `${d.planned ? 'prochain créneau' : 'prévu'} ${esc(whenOf(d))}` : 'pas encore de date'}</span>`
-    : '<span>pas encore écrit</span>';
+  const when =
+    step === 'publie' || step === 'programme' || step === 'echec' ? esc(whenOf(d))
+    : step === 'valider' ? (d.localDate ? `${d.planned ? 'prochain créneau' : 'prévu'} ${esc(whenOf(d))}` : 'pas encore de date')
+    : 'pas encore écrit';
+  const status = step === 'echec' ? stepChip('echec') : step === 'programme' ? howChip(d.auto) : step === 'brouillon' ? IRIS_WRITES : '';
   const title = cleanTitle(d.title, d.format);
   return {
     col, format: d.format, title, sort: d.slot ?? d.modified ?? '',
-    html: `<button class="kc" data-cs-open="${esc(d.id)}">
-      <span class="kc-r">${thumb}<span class="kc-tt">${esc(title)}</span></span>
-      <span class="kc-m">${fmt(d.format)}<span>${esc(netName(d.channel))}</span></span>
-      <span class="kc-m">${foot}</span></button>`,
+    html: cardHtml(`data-cs-open="${esc(d.id)}"`, thumb, d.format, esc(title), when, `${net(d.channel, d.auto)}${status}`),
   };
 }
 
@@ -65,10 +79,10 @@ function videoDraftCard(p: Project, d: DraftSummary): Card | null {
   const title = d.hook ? plainHook(d.hook) : 'Nouvelle vidéo';
   return {
     col, format: 'video', title, sort: d.updatedAt ?? '',
-    html: `<button class="kc" data-atelier-open="${esc(d.id)}">
-      <span class="kc-r"><span class="kc-thumb video">${thumbOf(p, d.image)}</span><span class="kc-tt">${d.hook ? hookHtml(d.hook) : '<span class="muted">Pas encore écrite</span>'}</span></span>
-      <span class="kc-m">${fmt('video')}<span>${d.scenes} scène${d.scenes > 1 ? 's' : ''}</span></span>
-      <span class="kc-m">${d.postId ? '<span class="warn-text">modifiée depuis le calendrier</span>' : `<span>${esc(dateShort(d.updatedAt))}</span>`}${d.openNotes ? `<span>${d.openNotes} retour${d.openNotes > 1 ? 's' : ''}</span>` : ''}</span></button>`,
+    html: cardHtml(`data-atelier-open="${esc(d.id)}"`, `<span class="kc-thumb video">${thumbOf(p, d.image)}</span>`, 'video',
+      d.hook ? hookHtml(d.hook) : '<span class="muted">Pas encore écrite</span>',
+      `${d.postId ? '<span class="warn-text">modifiée depuis le calendrier</span>' : esc(dateShort(d.updatedAt))} · ${d.scenes} scène${d.scenes > 1 ? 's' : ''}`,
+      `${col === 'brouillon' ? IRIS_WRITES : ''}${d.openNotes ? `<span class="how">${d.openNotes} retour${d.openNotes > 1 ? 's' : ''}</span>` : ''}`),
   };
 }
 
@@ -83,19 +97,16 @@ function videoCard(p: Project, c: CalendarPost, editing: Set<string>): Card | nu
   if (c.status === 'pending')
     return {
       col: 'valider', format: 'video', title: plainHook(c.hook), sort: '',
-      html: `<button class="kc" ${videoOpen(c)} title="Proposée : ouvre-la pour la relire, la retoucher et la valider">
-      <span class="kc-r"><span class="kc-thumb video">${thumbOf(p, c.image)}</span><span class="kc-tt">${hookHtml(c.hook)}</span></span>
-      <span class="kc-m">${fmt('video')}</span>
-      <span class="kc-m"><span>proposée, pas encore validée</span></span></button>`,
+      html: cardHtml(videoOpen(c), `<span class="kc-thumb video">${thumbOf(p, c.image)}</span>`, 'video', hookHtml(c.hook), 'proposée par Iris, pas encore validée',
+        `<span class="how main">${icon('hand', 12)} à valider</span>`, ' title="Proposée : ouvre-la pour la relire, la retoucher et la valider"'),
     };
   const col: Col = c.status === 'published' ? 'publie' : 'programme';
   const when = c.slot ? dateShort(c.slot) : '';
   return {
     col, format: 'video', title: plainHook(c.hook), sort: c.slot ?? '',
-    html: `<button class="kc" ${videoOpen(c)} title="${c.draft ? 'Ouvrir dans l’éditeur' : c.status === 'published' ? 'Déjà partie : ouvrir sa copie à retoucher' : c.status === 'scheduled' ? 'Déjà programmée : ouvrir sa copie à retoucher' : 'Ouvrir dans l’éditeur'}">
-      <span class="kc-r"><span class="kc-thumb video">${thumbOf(p, c.image)}</span><span class="kc-tt">${hookHtml(c.hook)}</span></span>
-      <span class="kc-m">${fmt('video')}</span>
-      <span class="kc-m">${c.status === 'failed' ? stepChip('echec') : ''}<span class="mono">${esc(when)}</span>${c.status === 'published' ? '' : howChip(true)}</span></button>`,
+    html: cardHtml(videoOpen(c), `<span class="kc-thumb video">${thumbOf(p, c.image)}</span>`, 'video', hookHtml(c.hook), esc(when),
+      c.status === 'failed' ? stepChip('echec') : c.status === 'published' ? '' : howChip(true),
+      ` title="${c.draft ? 'Ouvrir dans l’éditeur' : c.status === 'published' ? 'Déjà partie : ouvrir sa copie à retoucher' : c.status === 'scheduled' ? 'Déjà programmée : ouvrir sa copie à retoucher' : 'Ouvrir dans l’éditeur'}"`),
   };
 }
 
@@ -120,7 +131,8 @@ function ideaCards(s: Strategy | null, videos: boolean) {
         col: 'idee', format: kind, title: i.title, sort: '',
         html: `<div class="kc idea"><span class="kc-m">${fmt(kind)}${i.platform ? `<span>${esc(netName(i.platform))}</span>` : ''}${i.status === 'retenue' ? `<span title="Retenue">${icon('star', 11)}</span>` : ''}</span>
           <span class="kc-tt">${esc(i.title)}</span>
-          <span class="kc-m"><span>${esc(pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar ?? '')}</span><button class="link-btn kc-go" data-create-idea="${esc(i.id)}">${icon('sparkles', 12)} Créer ${esc(kindOf(kind)?.a ?? '')}</button></span></div>`,
+          <small class="kc-when">${esc(pillars.find((x) => x.id === i.pillar)?.name ?? i.pillar ?? '')}</small>
+          <button class="magic small kc-go" data-create-idea="${esc(i.id)}" title="Créer ${esc(kindOf(kind)?.a ?? '')} à partir de cette idée">${icon('sparkles', 12)} Écrire</button></div>`,
       };
     });
 }
@@ -154,19 +166,19 @@ export function boardView(p: Project, drafts: Draft[], listing: Listing | null, 
     const cap = col.id === 'publie' || col.id === 'idee' ? 6 : items.length;
     const list = items.slice(0, cap).map((c) => c.html).join('');
     const extra =
-      col.id === 'idee' ? `${items.length > cap ? `<button class="ghost small kc-more" data-page="calendar">${icon('idea', 13)} Les ${items.length} idées</button>` : ''}<button class="ghost small kc-more" data-create-open="${esc(p.id)}">${icon('sparkles', 13)} D’autres idées avec Claude</button>`
+      col.id === 'idee' ? `${items.length > cap ? `<button class="ghost small kc-more" data-page="calendar">${icon('idea', 13)} Les ${items.length} idées</button>` : ''}<button class="ghost small kc-more" data-create-open="${esc(p.id)}">${icon('sparkles', 13)} Iris, propose-m’en d’autres</button>`
       : col.id === 'programme' && withQueue ? queueCard(p, queue)
-      : col.id === 'publie' ? `<button class="ghost small kc-more" data-page="review">${icon('chart', 13)} ${more ? `${more} de plus : tout le bilan` : 'Tout le bilan'}</button>`
+      : col.id === 'publie' ? `<button class="ghost small kc-more" data-page="review">${icon('chart', 13)} ${more ? `${more} de plus : tous les échos` : 'Tous les échos'}</button>`
       : '';
     const n = items.length + (col.id === 'programme' && withQueue ? queue.length : 0);
-    return `<div class="kcol st-${col.id}"><div class="kcol-head"><i class="kcol-bar"></i><span class="kcol-row">${col.label} <span class="mono">${n}</span></span><p>${col.help}</p></div>
+    return `<div class="kcol st-${col.id} own-${col.own}"><div class="kcol-head"><span class="kcol-row">${col.label} <span class="mono">${n}</span>${OWNER[col.own]}</span><p>${col.help}</p></div>
       ${list || (extra ? '' : '<p class="kcol-empty">Rien ici.</p>')}${extra}</div>`;
   }).join('');
   return `<div class="page board-page" style="--project:${esc(p.color)}">
     <header class="page-head">
-      <div><p class="eyebrow">${esc(p.name)}</p><h1>Contenus</h1>
-        <p class="lead">Chaque contenu avance de gauche à droite, quel que soit son format : Claude prépare, tu valides, il part.</p></div>
-      <div class="page-actions">${createButton(p)}</div>
+      <div><h1>Contenus</h1>
+        <p class="lead">De l’idée au post publié, tous formats confondus. Chaque colonne dit qui a la main.</p></div>
+      <div class="page-actions">${createButton(p, 'magic')}</div>
     </header>
     <div class="board-filters">${chips}<span class="bar-spacer"></span>
       <label class="board-search">${icon('search', 14)}<input type="search" data-board-search placeholder="Chercher un titre" value="${esc(B.q)}" /></label></div>

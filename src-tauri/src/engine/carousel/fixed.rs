@@ -97,6 +97,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign) -> String {
         };
     }
     let foot = if ctx.story { String::new() } else { foot(ctx, d.slides.len(), i) };
+    blocks += &super::story::video_tag(ctx, s);
     if ctx.story && app {
         if let Some(k) = &s.sticker {
             blocks += &super::story::html(k, edit("sticker"));

@@ -89,7 +89,7 @@ function sheetView(p: Project, m: MediaItem, o: Opts) {
     ${clip ? momentsBlock(clip, o.moment) : ''}
     ${use}
     <label class="toggle"><input type="checkbox" data-usable="${esc(p.id)}|${esc(m.id)}" ${m.usable ? 'checked' : ''} ${zones.length ? '' : 'disabled'} /> Utilisable en vidéo</label>
-    <div class="row"><button class="ghost small" data-media-cite="${esc(m.id)}">${icon('message', 13)} Citer à Claude</button>${downloadButton(p.id, m.id)}</div>`;
+    <div class="row"><button class="ghost small" data-media-cite="${esc(m.id)}">${icon('message', 13)} Citer à Iris</button>${downloadButton(p.id, m.id)}</div>`;
 }
 
 export function mediaTab(p: Project, o: Opts) {
@@ -117,5 +117,5 @@ export function mediaTab(p: Project, o: Opts) {
     <div class="media-search">${icon('search', 14)}<input type="search" placeholder="Chercher dans les descriptions" value="${esc(o.filter)}" data-media-filter /></div>
     <div class="pick-grid">${shown.map(card).join('') || '<p class="muted">Pas encore de visuel utilisable : ajoute des fichiers ci-dessus.</p>'}</div>
     ${hidden || o.all ? `<button class="ghost small" data-media-all>${o.all ? 'Masquer les visuels exclus' : `Voir aussi les ${hidden} visuel${hidden > 1 ? 's' : ''} exclu${hidden > 1 ? 's' : ''} des vidéos`}</button>` : ''}
-    <div class="row"><button class="ghost small" data-page="media">${icon('folder', 13)} Page Médiathèque</button><button class="ghost small" data-atelier-ask-visual>${icon('sparkles', 13)} Demander un visuel à Claude</button></div>`;
+    <div class="row"><button class="ghost small" data-page="media">${icon('folder', 13)} Page Médiathèque</button><button class="ghost small" data-atelier-ask-visual>${icon('sparkles', 13)} Demander un visuel à Iris</button></div>`;
 }

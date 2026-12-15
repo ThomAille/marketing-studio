@@ -1,16 +1,16 @@
 //! Suivi des posts dont l'heure est passée : publiés, en échec ou encore en cours, réseau par
-//! réseau (Upload-Post, YouTube en direct, brouillons TikTok, Instagram et X publiés par due.rs).
+//! réseau (YouTube en direct, brouillons TikTok, Instagram, LinkedIn et X publiés par due.rs).
 
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use super::captions;
 use super::config::{Game, Post};
 use super::journal::Logger;
 use super::publish::{label, local, Publishers};
-use super::state::{self, Direct, DirectState, PlatformResult, PostState, Status};
+use super::state::{self, Direct, DirectState, PlatformResult, Status};
 use super::{tiktok, youtube};
 
 /// Ce que l'interface montre pour un réseau publié en direct, une fois son sort connu.
@@ -168,39 +168,6 @@ async fn settle_tiktok(pubs: &mut Publishers<'_>, d: &mut Direct, handle: Option
     }
 }
 
-/// Réseaux passés par Upload-Post : résultats, ou `None` s'il faut encore attendre.
-async fn settle_upload(pubs: &Publishers<'_>, entry: &PostState, stale: bool, log: &mut Logger) -> Option<BTreeMap<String, PlatformResult>> {
-    let Some(job) = &entry.job_id else {
-        return Some(BTreeMap::new());
-    };
-    let mine: Vec<&String> = entry.platforms.iter().filter(|p| !entry.direct.contains_key(*p)).collect();
-    let fail_all = |msg: String| -> BTreeMap<String, PlatformResult> {
-        mine.iter().map(|p| ((*p).clone(), PlatformResult { success: false, url: None, message: Some(msg.clone()) })).collect()
-    };
-    let Some(client) = &pubs.upload else {
-        return stale.then(|| fail_all("clé Upload-Post retirée : statut inconnu".into()));
-    };
-    let status = match client.status(job).await {
-        Ok(s) => s,
-        Err(e) => {
-            log.error(format!("Statut Upload-Post : {e:#}"));
-            return stale.then(|| fail_all(format!("{e:#}")));
-        }
-    };
-    let failed = matches!(status.status.as_str(), "failed" | "error");
-    let done = failed || matches!(status.status.as_str(), "completed" | "success" | "done" | "finished");
-    if !done {
-        return stale.then(|| fail_all(format!("statut « {} » deux jours après l'heure prévue", status.status)));
-    }
-    let mut results: BTreeMap<String, PlatformResult> = status.results.into_iter().collect();
-    if results.is_empty() {
-        for p in mine {
-            results.insert(p.clone(), PlatformResult { success: !failed, url: None, message: failed.then(|| "échec".into()) });
-        }
-    }
-    Some(results)
-}
-
 /// Jours pendant lesquels on regarde si un brouillon a été publié depuis l'app du réseau.
 pub const FOLLOW_DAYS: i64 = 7;
 
@@ -226,7 +193,6 @@ pub async fn settle(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: 
         if !(scheduled || follow) || slot > now - Duration::minutes(GRACE_MINUTES) {
             continue;
         }
-        let stale = slot < now - Duration::days(2);
         let handle = k.split_once('/').and_then(|(unit, _)| handles.get(unit).copied());
         let instagram_caption = k.split_once('/').and_then(|(unit, post_id)| {
             let (game, posts) = games.iter().find(|(g, _)| g.unit() == unit)?;
@@ -249,12 +215,7 @@ pub async fn settle(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: 
                 _ => {}
             }
         }
-        let upload = if scheduled { settle_upload(pubs, entry, stale, log).await } else { Some(BTreeMap::new()) };
         let mut results = entry.results.clone();
-        match upload {
-            Some(r) => results.extend(r),
-            None => pending = true,
-        }
         for (net, d) in &direct {
             if let Some(r) = result_of(net, d) {
                 results.insert(net.clone(), r);

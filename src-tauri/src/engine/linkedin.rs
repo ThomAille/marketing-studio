@@ -193,7 +193,7 @@ impl Client {
     pub fn for_account(ws: &Workspace, account: &str) -> Result<Self> {
         let conn = connections::get(ws, "linkedin", account).ok_or_else(|| anyhow!("LinkedIn n'est pas connecté pour le compte « {account} »"))?;
         if conn.expires.is_some_and(|e| e <= Utc::now()) {
-            bail!("La connexion LinkedIn a expiré (60 jours) : reconnecte-la (projet › Réseaux)");
+            bail!("La connexion LinkedIn a expiré (60 jours) : reconnecte-la (Réglages du projet)");
         }
         let token = config::secret(ws, &connections::token_var("linkedin", account)).ok_or_else(|| anyhow!("Jeton LinkedIn absent : reconnecte le compte"))?;
         let id = conn.id.ok_or_else(|| anyhow!("Identifiant du membre LinkedIn absent : reconnecte le compte"))?;

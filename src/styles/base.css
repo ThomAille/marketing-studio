@@ -16,7 +16,8 @@ code { font: 12px var(--font-mono); color: var(--fg-muted); }
 .muted { color: var(--fg-subtle); }
 .warn-text { color: var(--warn); }
 .error-text { color: var(--critical); }
-.eyebrow { font: 500 11px var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-subtle); }
+/* Petite ligne au-dessus d’un titre : en texte simple, comme les « kicker » de la maquette. */
+.eyebrow { font-size: 12.5px; font-weight: 400; color: var(--fg-subtle); }
 svg.lucide { flex: none; }
 
 /* Boutons */
@@ -39,11 +40,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 button.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+/* Le geste qui appelle Iris : son dégradé. */
+button.magic { background: linear-gradient(var(--bg-raised), var(--bg-raised)) padding-box, var(--iris-grad) border-box; border: 1px solid transparent; color: var(--fg); }
+button.magic:hover:not(:disabled) { box-shadow: 0 0 24px -6px var(--iris-glow); border-color: transparent; }
+button.primary.magic { background: var(--iris-grad); color: var(--iris-ink); border: 0; }
+button.primary.magic:hover:not(:disabled) { background: var(--iris-grad); filter: brightness(1.08); }
 button.ghost { background: transparent; border-color: transparent; color: var(--fg-muted); }
 button.ghost:hover:not(:disabled) { background: var(--bg-raised); color: var(--fg); }
 button.danger { color: var(--critical); background: transparent; border-color: var(--critical-soft); }
 button.danger:hover:not(:disabled) { background: var(--critical-soft); }
 button.small { padding: 4px 10px; font-size: 12.5px; }
+/* Boutons d'action en pilule, comme la maquette « La messagère » (les tuiles et onglets gardent leur forme). */
+button:is(:not([class]), .small, .primary, .ghost, .magic, .danger, .icon-btn) { border-radius: 999px; }
+button:is(:not([class]), .small):not(.ghost, .primary, .magic, .danger) { background: var(--bg-raised); border-color: var(--border-default); }
+button:is(:not([class]), .small):not(.ghost, .primary, .magic, .danger):hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 9%, var(--bg-raised)); }
+button:is(:not([class]), .primary, .magic, .danger):not(.small, .icon-btn) { padding: 8px 16px; }
 button.icon-btn { padding: 5px; width: 30px; height: 30px; }
 
 /* Champs */
@@ -57,6 +68,39 @@ input, select, textarea {
   min-width: 0;
 }
 textarea { resize: vertical; line-height: 1.5; width: 100%; }
+
+/* Listes déroulantes : le champ fermé est dessiné par l'app (plus de flèches du système), la liste ouverte aussi (selectMenu.ts). */
+select {
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  padding-right: 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.6 6 7.6 9 4.6' fill='none' stroke='%238a8f9c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 9px center; background-size: 13px;
+  transition: border-color 0.12s, background-color 0.12s, box-shadow 0.12s;
+}
+select:hover:not(:disabled) { border-color: var(--border-strong); background-color: color-mix(in srgb, var(--fg) 3%, var(--bg-field)); }
+select:disabled { cursor: default; opacity: 0.55; }
+select.sel-open { border-color: color-mix(in srgb, var(--iris) 60%, var(--border-field)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--iris) 18%, transparent); }
+
+.sel-pop {
+  position: fixed; z-index: 300; overflow-y: auto; overscroll-behavior: contain; padding: 5px; box-sizing: border-box;
+  background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: 12px;
+  box-shadow: 0 18px 44px -14px rgb(0 0 0 / 0.55), 0 2px 8px -2px rgb(0 0 0 / 0.25);
+  font: 13px var(--font-sans); color: var(--fg);
+  animation: sel-in 0.12s ease-out; transform-origin: top center;
+}
+.sel-pop.up { transform-origin: bottom center; }
+@keyframes sel-in { from { opacity: 0; transform: translateY(-3px) scale(0.985); } }
+.sel-pop.up { animation-name: sel-in-up; }
+@keyframes sel-in-up { from { opacity: 0; transform: translateY(3px) scale(0.985); } }
+@media (prefers-reduced-motion: reduce) { .sel-pop { animation: none; } }
+.sel-item { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px 0 6px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.sel-item.active { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+.sel-item[aria-selected='true'] { font-weight: 550; }
+.sel-item[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+.sel-check { width: 18px; flex: none; display: grid; place-items: center; color: var(--iris); }
+.sel-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sel-group { padding: 9px 10px 4px 30px; font: 500 10.5px var(--font-mono); letter-spacing: 0.07em; text-transform: uppercase; color: var(--fg-subtle); }
+.sel-group:first-child { padding-top: 5px; }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width: auto; padding: 0; }
 input[type='color'] { padding: 2px; height: 34px; width: 100%; }
 
@@ -81,7 +125,7 @@ input[type='color'] { padding: 2px; height: 34px; width: 100%; }
 .project-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--project, var(--fg-subtle)); flex: none; }
 
 /* Cartes et tableaux */
-.card { background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--r-xl); box-shadow: var(--shadow-card); }
+.card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--r-card); box-shadow: var(--shadow-card); }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table td, .table th { border-bottom: 1px solid var(--border-subtle); padding: 8px 10px; text-align: left; vertical-align: top; }
 .table th { color: var(--fg-subtle); font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }

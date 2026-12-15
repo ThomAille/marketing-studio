@@ -4,7 +4,7 @@ import { icon } from './icons';
 /**
  * Le vocabulaire commun à tous les écrans : un contenu passe par les mêmes étapes, quel que soit
  * son format (Idée · Brouillon · À valider · Programmé · Publié, ou Échec). « À la main » n'est pas
- * une étape : c'est la façon dont il part (⚡ tout seul, 📱 depuis ton téléphone).
+ * une étape : c'est qui le publie (Iris, ou toi).
  */
 
 export type Step = 'idee' | 'brouillon' | 'valider' | 'programme' | 'publie' | 'echec';
@@ -16,11 +16,11 @@ export const STEP_LABEL: Record<Step, string> = {
 /** Pastille d'étape : « Programmé · mar. 8 18:00 ». */
 export const stepChip = (s: Step, detail = '') => `<span class="stchip st-${s}">${STEP_LABEL[s]}${detail ? ` · ${esc(detail)}` : ''}</span>`;
 
-/** Comment il part : tout seul, ou depuis ton téléphone. */
+/** Qui le publie : Iris (violet), ou toi (ambre). */
 export const howChip = (auto: boolean, short = true) =>
   auto
-    ? `<span class="how auto">${icon('zap', 12)} part tout seul</span>`
-    : `<span class="how main">${icon('phone', 12)} ${short ? 'à la main' : 'à publier depuis ton téléphone'}</span>`;
+    ? `<span class="how auto"><span class="blob"></span> part seule</span>`
+    : `<span class="how main">${icon('hand', 12)} ${short ? 'à poster toi-même' : 'à publier toi-même'}</span>`;
 
 type PostLike = { status: string; error?: string | null; format: string; body?: string; slides?: unknown[] };
 

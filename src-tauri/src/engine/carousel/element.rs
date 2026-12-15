@@ -160,6 +160,43 @@ pub struct Element {
     /// Son apparition, quand la diapositive devient une vidéo (anim.rs).
     #[serde(skip_serializing_if = "Option::is_none", alias = "animation", deserialize_with = "super::anim::lenient")]
     pub anim: Option<Anim>,
+
+    /// Dans un modèle : ce que ce champ attend (son nom, sa limite, la consigne pour Iris). Un calque est un champ
+    /// quand il a un rôle de contenu (FIELD_ROLES) ; sans rôle, il est fixe : le même sur chaque contenu.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "field_of")]
+    pub field: Option<Field>,
+}
+
+/// Les rôles qu'un contenu remplit : un calque qui en a un est un champ de son modèle.
+pub const FIELD_ROLES: &[&str] = &["title", "text", "kicker", "number", "note", "image", "illustration"];
+
+/// Un champ d'un modèle : son nom (« Déposition »), sa limite en mots, la consigne pour Iris.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Field {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<u32>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub hint: String,
+}
+
+/// Un champ écrit comme un objet, ou seulement son nom.
+fn field_of<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Field>, D::Error> {
+    use serde_json::Value;
+    Ok(match Value::deserialize(d)? {
+        Value::String(name) => Some(Field { name, ..Default::default() }),
+        v @ Value::Object(_) => serde_json::from_value(v).ok(),
+        _ => None,
+    })
+}
+
+impl Element {
+    /// Un champ du modèle : chaque contenu y met son texte ou son image.
+    pub fn is_field(&self) -> bool {
+        self.role.as_deref().is_some_and(|r| FIELD_ROLES.contains(&r))
+    }
 }
 
 // ------------------------------------------------------------------ noms que Claude pourrait employer
@@ -362,6 +399,13 @@ fn tidy(e: &mut Element) {
     }
     e.shape = (t == "shape").then(|| shape_id(e.shape.as_deref().unwrap_or("")).to_string());
     anim::normalize(e);
+    // Seul un calque qu'un contenu remplit garde la description de son champ.
+    let field = e.is_field();
+    e.field = e.field.take().filter(|_| field).map(|f| Field {
+        name: f.name.trim().chars().take(40).collect(),
+        max: f.max.filter(|m| (1..=500).contains(m)),
+        hint: f.hint.trim().chars().take(240).collect(),
+    }).filter(|f| *f != Field::default());
 }
 
 // ------------------------------------------------------------------ lecture

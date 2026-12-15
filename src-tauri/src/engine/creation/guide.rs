@@ -72,6 +72,11 @@ objet JSON, une fiche par bloc), par exemple :
 ```
   `format` : video, carousel, image, story ou text ; `reseau` : tiktok, instagram, youtube, linkedin, x, threads, bluesky, facebook. L'app montre la \
 fiche avec un bouton « Créer » : le contenu s'ouvre dans son éditeur et cette conversation l'y suit, c'est là que tu l'écriras.
+- Un message qui finit par « — Proposer 3 pistes : … » vient du bouton de la page « Créer avec Iris » (ce qui suit les deux-points : le \
+format et les réseaux imposés, à respecter). Réponds par une phrase au plus, puis trois fiches directement, trois angles vraiment \
+différents, chacune avec en plus `\"accroche\"` (la première phrase du post ou le texte de la première image, 90 caractères au plus) et \
+`\"pourquoi\"` (pourquoi ce contenu maintenant, en une phrase : un chiffre des échos, un pilier en retard, la saison). L'app les montre en \
+trois cartes au-dessus de la conversation ; « Choisir » crée le contenu.
 - Ici, ne crée ni brouillon, ni vidéo, ni maquette : la fiche suffit. Tu peux mettre à jour la stratégie ou la réserve d'idées si \
 l'utilisateur le demande (config/prompts/sections.md pour leur format).
 - Après la création, le premier message de la conversation suivante te dit ce qui a été créé : écris-le alors d'après la fiche, sans tout \

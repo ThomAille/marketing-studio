@@ -108,21 +108,31 @@ textarea.req-input { resize: none; }
 .chip-btn { padding: 3px 9px; font-size: 12px; border-radius: 999px; font-weight: 450; }
 .chip-btn.on { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent-strong); }
 
-/* Menu latéral de l'assistant */
-.conv-item .project-dot { margin-left: 1px; }
-.conv-threads { display: grid; gap: 1px; margin: 2px 0 6px 17px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
-.conv-thread { display: flex; align-items: center; gap: 2px; border-radius: 7px; }
-.conv-thread:hover, .conv-thread.active { background: var(--bg-raised); }
-.conv-open { flex: 1; min-width: 0; display: grid; gap: 1px; padding: 5px 8px; background: transparent; border: none; border-radius: 7px; text-align: left; justify-content: stretch; }
-.conv-open .label { font-size: 12.5px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.conv-thread.active .conv-open .label { color: var(--fg); }
-.conv-open .when { font: 450 10.5px var(--font-mono); color: var(--fg-faint); }
-.conv-del { width: 22px; height: 22px; padding: 4px; flex: none; opacity: 0; }
+/* Menu latéral de l'assistant : les conversations de chaque projet sous son nom (maquette « La messagère ») */
+.conv-groups { display: grid; grid-template-columns: minmax(0, 1fr); padding: 0 2px 12px; }
+.conv-label { display: flex; align-items: center; gap: 2px; padding: 12px 0 2px; }
+.s-label { flex: 1; min-width: 0; justify-content: flex-start; gap: 7px; padding: 4px 8px; border: none; background: transparent; border-radius: 8px; font-size: 11.5px; font-weight: 500; color: var(--fg-subtle); }
+.s-label > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-label .project-dot { border-radius: 50%; }
+.s-label:hover:not(:disabled) { color: var(--fg); background: transparent; }
+.conv-group.current .s-label { color: var(--fg-muted); }
+.conv-add { width: 24px; height: 24px; padding: 5px; flex: none; opacity: 0; }
+.conv-label:hover .conv-add, .conv-add:focus-visible { opacity: 1; }
+.conv-threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.conv-thread { position: relative; display: flex; align-items: center; border-radius: 10px; }
+.conv-thread:hover { background: color-mix(in srgb, var(--bg-raised) 70%, transparent); }
+.conv-thread.active { background: var(--bg-raised); }
+.conv-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 14px; background: transparent; border: none; border-radius: 10px; text-align: left; justify-content: flex-start; font-weight: 400; }
+.conv-open:hover:not(:disabled) { background: transparent; }
+.conv-open .label { flex: 1; min-width: 0; font-size: 13px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-thread:hover .conv-open .label, .conv-thread.active .conv-open .label { color: var(--fg); }
+.conv-open .when { font-size: 12px; font-weight: 500; color: var(--fg-subtle); font-variant-numeric: tabular-nums; flex: none; }
+.conv-wait { flex: none; font-size: 11px; font-weight: 500; color: var(--you); background: var(--you-soft); border-radius: 999px; padding: 1px 8px; }
+.conv-del { position: absolute; right: 6px; width: 24px; height: 24px; padding: 5px; opacity: 0; background: var(--bg-raised); }
 .conv-thread:hover .conv-del, .conv-del:focus-visible { opacity: 1; }
-.conv-thread.confirm { flex-wrap: wrap; gap: 6px; padding: 6px 8px; background: var(--bg-raised); }
+.conv-thread:hover:has(.conv-del:not(:disabled)) .conv-open .when { visibility: hidden; }
+.conv-thread.confirm { flex-wrap: wrap; gap: 6px; padding: 8px 10px; background: var(--bg-raised); }
 .conv-thread.confirm .label { flex: 1 1 100%; font-size: 12px; color: var(--fg-muted); line-height: 1.4; }
-.state-badge { font: 500 10.5px var(--font-mono); color: var(--fg-subtle); border: 1px solid var(--border-subtle); border-radius: 999px; padding: 1px 7px; flex: none; }
-.state-badge.waiting { color: var(--watch); border-color: color-mix(in oklch, var(--watch) 45%, transparent); background: var(--watch-soft); }
 .agreement { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 10px 2px 16px; }
 .agreement code { font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agreement .icon-btn { width: 24px; height: 24px; padding: 4px; }
@@ -158,3 +168,71 @@ textarea.req-input { resize: none; }
 .file-chip button:not(.file-open) { padding: 2px; height: auto; color: var(--fg-subtle); flex: none; }
 .msg.human .file-chip { background: var(--bg-surface); }
 .composer.dropping { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Discuter, d'après la maquette « La messagère » : Iris et le titre de la conversation en tête, une
+   saisie sur une ligne (trombone, texte, envoi), la note sur ce qu'Iris fait sans demander dessous. */
+.chat-head { justify-content: flex-start; align-items: center; gap: 14px; padding-bottom: 6px; }
+.chat-head > button.iris-face { width: 46px; }
+.chat-head h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; margin-top: 0; }
+.chat-sub { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-subtle); margin-top: 2px; }
+.chat-sub .project-dot { border-radius: 50%; }
+.composer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; column-gap: 6px; row-gap: 6px; border-radius: 24px; padding: 8px 8px 8px 10px; }
+.composer > #chat-menu, .composer > #chat-skill-chip, .composer > #chat-files { grid-column: 1 / -1; }
+.composer > #chat-skill-chip:empty, .composer > #chat-files:empty { display: none; }
+.composer > textarea { grid-column: 2; grid-row: -2; align-self: center; padding: 7px 4px; }
+.composer-bar { display: contents; }
+.composer-tools { grid-column: 1; grid-row: -2; flex-wrap: nowrap; gap: 2px; align-self: end; padding-bottom: 2px; }
+.composer-tools .tool-btn { width: 32px; height: 32px; padding: 0; border-radius: 50%; }
+.composer-send { grid-column: 3; grid-row: -2; align-self: end; }
+.send-btn { width: 36px; height: 36px; }
+.composer-hint { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 12px; padding: 2px 12px; }
+.composer-hint svg { flex: none; }
+.composer-hint .link-btn { color: var(--fg-muted); font-size: inherit; }
+.composer-hint .link-btn:hover { color: var(--fg); }
+.conv-new { margin: 0 8px 10px; width: calc(100% - 16px); justify-content: center; }
+
+/* Le fil, d'après la maquette : Iris en vignette à gauche de ses tours, tes messages en bulles à
+   droite, les demandes d'accord en cartes, la saisie arrondie. */
+.assistant-inner { max-width: 860px; padding: 0 24px; gap: 0; }
+.chat-head { padding: 20px 4px 14px; border-bottom: 1px solid var(--border-subtle); }
+.chat-log { padding: 22px 4px; gap: 18px; }
+.chat-items, .chat-requests { gap: 18px; }
+.chat-log .msg { animation: msg-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes msg-rise { from { opacity: 0; transform: translateY(6px); } }
+.msg.human .bubble { max-width: 82%; background: var(--bg-raised); border: none; border-radius: 18px 18px 6px 18px; padding: 9px 14px; font-size: 15px; line-height: 1.55; }
+.turn.msg { flex-direction: row; align-items: flex-start; gap: 10px; border-left: none; padding-left: 0; max-width: none; }
+.msg-iris { width: 30px; flex: none; margin-top: -2px; pointer-events: none; }
+.turn-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.turn .md { font-size: 15px; line-height: 1.55; }
+.turn .md p + p { margin-top: 8px; }
+.thinking { font-size: 14px; padding-top: 3px; }
+.ai-steps > summary { font: 12.5px var(--font-sans); padding: 2px 6px 2px 0; gap: 4px; }
+.ai-steps > summary:hover { background: transparent; color: var(--fg-muted); }
+.steps-body { margin-left: 5px; }
+
+.req, .card.asked { border: none; border-radius: 16px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--border-default); padding: 12px 14px; font-size: 13px; }
+.req.perm { background: var(--you-soft); box-shadow: inset 0 0 0 1px var(--you); }
+.req.question, .req.plan { box-shadow: inset 0 0 0 1px var(--accent-line); }
+.req-title { font-weight: 600; font-size: 13.5px; }
+.req-title svg { color: var(--you); }
+.card.asked { color: var(--fg-muted); }
+.card.asked .req-title { font-weight: 500; color: var(--fg); }
+.turn-body > .card.asked { align-self: stretch; }
+
+.composer { background: var(--bg-raised); border: none; box-shadow: inset 0 0 0 1px var(--border-default); border-radius: 20px; padding: 10px 10px 10px 8px; }
+.composer:focus-within { box-shadow: inset 0 0 0 1px var(--accent-line), 0 0 0 4px color-mix(in srgb, var(--accent-line) 25%, transparent); }
+.composer > textarea { font-size: 15px; }
+.composer.dropping { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 4px var(--accent-soft); }
+.composer-hint { padding: 8px 6px 16px; }
+
+/* Dans un éditeur et sur « Créer avec Iris », la colonne est étroite : Iris plus petite, texte à 14. */
+.atelier-chat .assistant-inner { padding: 12px 14px 10px; }
+.atelier-chat .chat-log { padding: 6px 2px 10px; gap: 14px; }
+.atelier-chat .msg-iris { width: 24px; }
+.atelier-chat .turn .md, .atelier-chat .msg.human .bubble, .atelier-chat .composer > textarea { font-size: 14px; }
+.atelier-chat .composer-hint { padding: 6px 4px 0; }
+.conv-add:disabled, .conv-del:disabled { visibility: hidden; }
+/* Le tour en cours et la réponse qui s'écrit ne font qu'un : une seule Iris, celle qui s'anime. */
+.chat-log:has(#chat-live > .live) #chat-items > .turn:last-child .msg-iris { visibility: hidden; }
+#chat-items:has(> .turn:last-child) + #chat-live > .live { margin-top: -10px; }
+.chat-menu { border-radius: 16px; }

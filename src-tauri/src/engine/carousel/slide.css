@@ -119,3 +119,6 @@
 .cs .safe { position: absolute; left: 0; right: 0; z-index: 4; pointer-events: none; background: repeating-linear-gradient(-45deg, rgba(128, 128, 128, 0.14) 0 14px, transparent 14px 28px); }
 .cs .safe.top { top: 0; height: 250px; border-bottom: 3px dashed rgba(128, 128, 128, 0.45); }
 .cs .safe.bottom { bottom: 0; height: 340px; border-top: 3px dashed rgba(128, 128, 128, 0.45); }
+
+/* Écran de story fait d'une vidéo du projet : elle joue par-dessus son affiche, dans l'Atelier seulement. */
+.cs .story-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 2; pointer-events: none; }

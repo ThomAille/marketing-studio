@@ -80,7 +80,7 @@
     });
   });
 
-  let selectedColor = 'iris';
+  let selectedColor = 'nakiros';
   function colorize(key) {
     selectedColor = key;
     const [deep, , warm] = key === 'mono' ? ['#85859e', null, '#bcbcc9'] : palette(key);
@@ -105,7 +105,7 @@
   if (/^#[0-9a-f]{6}$/i.test(projectColor)) {
     picker.value = projectColor;
     colorize(projectColor);
-  }
+  } else colorize('nakiros');
   $('#theme').addEventListener('click', event => {
     const light = root.dataset.theme === 'dark';
     root.dataset.theme = light ? 'light' : 'dark';

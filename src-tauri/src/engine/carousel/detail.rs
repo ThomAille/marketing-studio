@@ -75,6 +75,12 @@ pub struct Detail {
     pub phone: Option<String>,
     pub phone_error: Option<String>,
     pub versions: Vec<history::Info>,
+    /// Le modèle que suit le contenu (blueprint) : le type de chaque diapositive, les calques retouchés ; et ceux
+    /// qu'il pourrait prendre.
+    pub model: Option<crate::engine::blueprint::view::Following>,
+    pub models: Vec<crate::engine::blueprint::view::Choice>,
+    /// Brouillon d'édition d'un modèle : l'id du modèle retouché.
+    pub editing: Option<String>,
     pub context: String,
     /// La maquette écrite ne se lit pas : l'aperçu montre la dernière version gardée.
     pub error: Option<String>,
@@ -107,7 +113,11 @@ pub fn swatches(look: &render::Look, urls: &render::Urls, image: &dyn Fn(&str) -
 /// Tout ce que l'Atelier montre d'un carrousel. `asset_base` : le préfixe des fichiers dans l'app.
 pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Result<Detail> {
     check(ws, project, id)?;
-    let draft = drafts::list(ws)?.into_iter().find(|d| d.game_id == project && d.id == id).ok_or_else(|| anyhow!("Carrousel introuvable : {project}/{id}"))?;
+    // Un brouillon d'édition de modèle n'est pas dans la liste des brouillons : il se lit tel quel.
+    let draft = match drafts::list(ws)?.into_iter().find(|d| d.game_id == project && d.id == id) {
+        Some(d) => d,
+        None => drafts::one(ws, project, id).map_err(|_| anyhow!("Carrousel introuvable : {project}/{id}"))?,
+    };
     let game = config::load_game(ws, project)?;
     let (design, error) = match load(ws, project, id) {
         Ok((d, _)) => (d, None),
@@ -137,6 +147,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         nets.insert(0, draft.channel.clone());
     }
     let durations = design.slides.iter().map(|s| s.elements.as_deref().and_then(anim::timeline).map(|t| t.total)).collect();
+    let (following, models) = crate::engine::blueprint::view::following(ws, project, &design, &draft.format);
     Ok(Detail {
         game_id: project.into(),
         id: id.into(),
@@ -188,6 +199,9 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         phone: draft.phone,
         phone_error: draft.phone_error,
         versions: history::list(ws, project, id),
+        model: following,
+        models,
+        editing: draft.model,
         context: context(project, id),
         error,
         files,

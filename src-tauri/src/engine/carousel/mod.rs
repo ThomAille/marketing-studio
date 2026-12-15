@@ -229,6 +229,28 @@ pub fn layout_draft(ws: &Workspace, project: &str, from: &str) -> Result<String>
 }
 
 fn make(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str, layout: Option<&layouts::Template>) -> Result<String> {
+    let channel = channel_for(ws, project, channel, kind)?;
+    let (base, title) = match kind {
+        "image" => ("image", "Nouvelle image"),
+        "story" => ("story", "Nouvelle story"),
+        _ if layout.is_some() => ("mise-en-page", "Mise en page à composer"),
+        _ => ("carrousel", "Nouveau carrousel"),
+    };
+    // Un post image part avec sa diapositive, en photo seule : il reste à choisir l'image (ou à changer de mise en page).
+    let slides = match layout {
+        Some(t) => {
+            let handle = render::look(ws, &config::load_game(ws, project)?, &channel).handle;
+            vec![layouts::apply(&model::SlideDesign { layout: t.id.clone(), ..Default::default() }, t, &handle).0]
+        }
+        None if kind == "image" => vec![photo_slide(None)],
+        None => Vec::new(),
+    };
+    let design = Design { ratio: ratio_for(&channel, kind).into(), slides, model: None };
+    draft_with(ws, project, kind, &channel, base, title, &[], &design)
+}
+
+/// Le réseau d'un nouveau contenu : celui demandé s'il est relié, sinon le premier du projet (une story : Instagram).
+pub fn channel_for(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str) -> Result<String> {
     if !KINDS.contains(&kind) {
         bail!("Sorte de maquette inconnue : {kind}");
     }
@@ -236,34 +258,26 @@ fn make(ws: &Workspace, project: &str, channel: Option<&str>, kind: &str, layout
         bail!("Projet inconnu : {project}");
     }
     let nets = networks(ws, project);
-    let channel = match kind {
+    Ok(match kind {
         "story" => "instagram".to_string(),
         _ => channel.filter(|c| NETWORKS.contains(c)).map(String::from).unwrap_or_else(|| nets[0].clone()),
-    };
-    let image = kind == "image";
-    let (base, title) = match kind {
-        "image" => ("image", "Nouvelle image"),
-        "story" => ("story", "Nouvelle story"),
-        _ if layout.is_some() => ("mise-en-page", "Mise en page à composer"),
-        _ => ("carrousel", "Nouveau carrousel"),
-    };
+    })
+}
+
+pub fn ratio_for(channel: &str, kind: &str) -> &'static str {
+    if channel == "tiktok" || kind == "story" { "9:16" } else { "4:5" }
+}
+
+/// Écrit un nouveau brouillon (`<base>-AAAAMMJJ`) avec cette maquette ; `extra` s'ajoute à son en-tête.
+#[allow(clippy::too_many_arguments)]
+pub fn draft_with(ws: &Workspace, project: &str, kind: &str, channel: &str, base: &str, title: &str, extra: &[(&str, &str)], design: &Design) -> Result<String> {
     let id = drafts::free_id(ws, project, base);
-    let header = [("channel", channel.as_str()), ("format", kind), ("title", title), ("status", "draft")];
+    let mut header = vec![("channel", channel), ("format", kind), ("title", title), ("status", "draft")];
+    header.extend_from_slice(extra);
     drafts::create(ws, project, &id, &header, "")?;
-    let ratio = if channel == "tiktok" || kind == "story" { "9:16" } else { "4:5" };
-    // Un post image part avec sa diapositive, en photo seule : il reste à choisir l'image (ou à changer de mise en page).
-    let slides = match layout {
-        Some(t) => {
-            let handle = render::look(ws, &config::load_game(ws, project)?, &channel).handle;
-            vec![layouts::apply(&model::SlideDesign { layout: t.id.clone(), ..Default::default() }, t, &handle).0]
-        }
-        None if image => vec![photo_slide(None)],
-        None => Vec::new(),
-    };
-    let design = Design { ratio: ratio.into(), slides };
-    let text = serde_json::to_string_pretty(&design)? + "\n";
+    let text = serde_json::to_string_pretty(design)? + "\n";
     fs::write(design_file(ws, project, &id), text)?;
-    history::push(ws, project, &id, "toi", Some("création".into()), &design, "")?;
+    history::push(ws, project, &id, "toi", Some("création".into()), design, "")?;
     Ok(id)
 }
 

@@ -1,39 +1,28 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { open as chooseFile } from '@tauri-apps/plugin-dialog';
-import type { VideoProps } from '../video/types';
-import type { Preview } from './atelierApi';
-import { montageOf, mountPlayer, playerProps, type PlayerHandle } from './atelierPlayer';
 import { paint, painted } from './atelierState';
 import { ensureCss } from './carouselCanvas';
-import { esc } from './format';
-import { boardHead, boardTiles, stick } from './identityBoard';
+import { initBlueprints, loadBlueprints, renderBlueprints, repaintBlueprints } from './identityBlueprints';
+import { boardHead, boardTiles, initBoard, paintBoardTabs } from './identityBoard';
 import { styleCard, toneCard } from './identityCharter';
-import { initLayouts, layoutsCard, resetLayouts } from './identityLayouts';
+import {
+  ADD_LABEL, addFormat, addFormatsCard, famTabs, familyOf, onFamiliesClick, onFamiliesInput, publishes, setFamily, videoLink, videoSizes, type Family,
+} from './identityFamilies';
+import { destroyPlayer, initStage, onStageClick, previewProps, renderMoments, renderStage, resetStage } from './identityStage';
 import { initVideoStyles, loadVideoStyles } from './identityVideoStyles';
 import { makesVideos } from './kinds';
 import { backdropsCard, initSlides, onSlidesClick, onSlidesInput, paintBackdropThumbs, resetSlides, sizesBlock } from './identitySlides';
 import {
-  colorOf, leftColumn, momentsView, ROLES, skeleton, videoColumn,
-  type Charter, type ColorKey, type EndSlot, type FontChoice, type FontRole, type Identity, type Look, type Palette, type Picker, type Samples,
+  api, cardsTiles, colorOf, colorsAndFonts, family, logoCard, ROLES, skeleton, videoColumn,
+  type Charter, type ColorKey, type Colors, type EndSlot, type FontRole, type Identity, type Look, type Picker, type Samples,
 } from './identityView';
-import { app, currentProject, toast } from './state';
+import { app, currentProject, loadCore, rerender, toast } from './state';
 
 /**
- * Page Identité d'un projet : la charte de tout ce qu'il publie. Chaque réglage s'enregistre tout seul
- * (couleurs, polices et écran de fin dans `identity_save`, le reste dans `identity_save_charter`) ;
- * l'aperçu des formats et la vidéo d'exemple suivent, les couleurs avant même l'enregistrement.
+ * Page Identité d'un projet : la charte de tout ce qu'il publie, par famille de formats (identityFamilies.ts),
+ * avec la galerie de ses modèles. Chaque réglage s'enregistre tout seul (couleurs, polices et écran de fin dans
+ * `identity_save`, le reste dans `identity_save_charter`) ; l'aperçu des formats et la vidéo d'exemple suivent,
+ * les couleurs avant même l'enregistrement.
  */
-
-type Saved = { look: Look; preview: Preview | null; previewError: string | null };
-
-const api = {
-  load: (gameId: string) => invoke<Identity>('identity_load', { gameId }),
-  save: (gameId: string, look: Look) => invoke<Saved>('identity_save', { gameId, look }),
-  saveCharter: (gameId: string, charter: Charter) => invoke<Charter>('identity_save_charter', { gameId, charter }),
-  samples: (gameId: string, look: Look, charter: Charter) => invoke<Samples>('identity_samples', { gameId, look, charter, assetBase: convertFileSrc('') }),
-  palette: (gameId: string, image: string) => invoke<Palette>('identity_palette', { gameId, image }),
-  addFont: (gameId: string, path: string) => invoke<string>('identity_add_font', { gameId, path }),
-};
 
 const I = {
   project: null as string | null,
@@ -43,14 +32,10 @@ const I = {
   charter: null as Charter | null,
   samples: null as Samples | null,
   mounted: null as string | null,
-  player: null as PlayerHandle | null,
-  playerKey: '',
-  playing: false,
-  moment: 'hook' as string,
   allFonts: new Set<FontRole>(),
   picker: null as Picker | null,
   /** Les couleurs d'avant « Tirer les couleurs d'une image », et le nom de l'image. */
-  undo: null as { label: string; look: Look } | null,
+  undo: null as { label: string; look: Colors } | null,
   timer: 0,
   charterTimer: 0,
   samplesTimer: 0,
@@ -58,25 +43,23 @@ const I = {
   /** Un changement attend d'être enregistré (la réponse d'un enregistrement précédent ne doit pas l'effacer). */
   pending: false,
   charterPending: false,
+  /** Un format est en train d'être ajouté au projet. */
+  adding: false,
+  /** Relit les projets et leurs contenus (donné par initIdentity). */
+  reload: async () => {},
 };
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T | null;
 const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
-// ---------------------------------------------------------------- polices montrées dans la page
-
-const families = new Map<string, string>();
-function family(f: FontChoice) {
-  let name = families.get(f.path);
-  if (!name) {
-    name = `identity-font-${families.size}`;
-    families.set(f.path, name);
-    const face = new FontFace(name, `url("${convertFileSrc(f.path)}")`);
-    document.fonts.add(face);
-    void face.load().catch(() => {});
-  }
-  return name;
-}
+const famNow = (): Family => {
+  const p = currentProject();
+  return p ? familyOf(p) : 'slides';
+};
+/** Ce que règlent Couleurs et Polices : dans l'onglet Vidéos, l'identité des vidéos quand elles ont la leur. */
+const target = (): Colors | null => (I.look?.video && famNow() === 'video' ? I.look.video : I.look);
+const COLOR_KEYS = ['gold', 'accent', 'ink', 'parchment', 'shade'] as const;
+const colorsOf = (c: Colors) => Object.fromEntries(COLOR_KEYS.map((k) => [k, c[k]])) as Pick<Colors, (typeof COLOR_KEYS)[number]>;
 
 // ---------------------------------------------------------------- chargement, enregistrement, aperçu
 
@@ -104,7 +87,7 @@ async function refreshSamples() {
     ensureCss(s.css);
     renderBoard();
     paintBackdropThumbs(s.backdrops);
-    paint($('#identity-layouts'), layoutsCard(s.layouts, s.freedom));
+    repaintBlueprints();
   } catch (e) {
     if (seq === I.samplesSeq) toast(String(e), 'error');
   }
@@ -125,8 +108,11 @@ async function save() {
   if (!project || !look) return;
   window.clearTimeout(I.timer);
   I.pending = false;
+  const logoBefore = I.data?.look.icon ?? null;
   try {
     const r = await api.save(project, structuredClone(look));
+    // Un nouveau logo : le rail et les en-têtes le montrent tout de suite.
+    if ((r.look.icon ?? null) !== logoBefore) void loadCore().then(rerender).catch(() => {});
     if (I.project !== project || !I.data) return;
     I.data = { ...I.data, look: r.look, preview: r.preview, previewError: r.previewError };
     if (!I.pending) I.look = structuredClone(r.look);
@@ -137,6 +123,7 @@ async function save() {
   }
   renderIdentity();
   void refreshSamples();
+  void loadBlueprints(true);
 }
 
 const later = (ms = 400) => {
@@ -167,6 +154,7 @@ async function saveCharter() {
   }
   renderIdentity();
   void refreshSamples();
+  void loadBlueprints(true);
 }
 
 /** Un réglage de la charte : la page et l'aperçu suivent, l'enregistrement part après `ms`. */
@@ -180,80 +168,12 @@ function charterChange(mutate: (c: Charter) => void, ms = 0) {
   refreshSoon();
 }
 
-// ---------------------------------------------------------------- vidéo d'exemple
-
-/** Les props de l'aperçu, avec les couleurs en cours de réglage. */
-function previewProps(pv: Preview): VideoProps {
-  const p = playerProps(pv);
-  const l = I.look!;
-  p.brand = { ...p.brand, gold: l.gold, accent: l.accent, ink: l.ink, parchment: l.parchment, cardStyle: l.cardStyle };
-  if (l.shade) p.brand.shade = l.shade;
-  else delete p.brand.shade;
-  const c = I.charter;
-  if (c) p.endCard = { ...p.endCard, title: c.endTitle.trim() || p.endCard.title, lines: c.endLines };
-  return p;
-}
-
-const sceneStart = (pv: Preview, i: number) => pv.scenes.slice(0, i).reduce((a, b) => a + b, 0);
-const momentFrame = (pv: Preview, id: string) => (id === 'top' ? sceneStart(pv, 1) + 24 : id === 'end' ? sceneStart(pv, pv.scenes.length) + 50 : 12);
-const momentAt = (pv: Preview, frame: number) => (frame >= sceneStart(pv, pv.scenes.length) ? 'end' : frame >= sceneStart(pv, 1) ? 'top' : 'hook');
-
-function destroyPlayer() {
-  I.player?.destroy();
-  I.player = null;
-  I.playerKey = '';
-  I.playing = false;
-}
-
-const renderMoments = () => paint($('#identity-moments'), I.data?.preview ? momentsView(I.playing, I.moment) : '');
-
-function renderStage() {
-  const el = $('#identity-player');
-  const pv = I.data?.preview;
-  const message = $('#identity-message');
-  if (!el) return;
-  if (!pv || !I.look) {
-    destroyPlayer();
-    paint(message, `<p>${I.data?.previewError ? `Aperçu impossible : ${esc(I.data.previewError)}` : 'Chargement…'}</p>`);
-    return;
-  }
-  let montage;
-  try {
-    montage = montageOf(pv);
-  } catch (e) {
-    destroyPlayer();
-    paint(message, `<p>Aperçu impossible : ${esc(String(e))}</p>`);
-    return;
-  }
-  paint(message, '');
-  const props = previewProps(pv);
-  const key = JSON.stringify(props) + pv.frames + (pv.montage?.signature ?? '');
-  if (!I.player) {
-    I.player = mountPlayer(el, props, pv.frames, pv.fps, {
-      frame: (f) => {
-        const m = momentAt(pv, f);
-        if (m !== I.moment) {
-          I.moment = m;
-          renderMoments();
-        }
-      },
-      state: (playing) => {
-        I.playing = playing;
-        renderMoments();
-      },
-      error: (msg) => paint($('#identity-message'), `<p>Aperçu impossible : ${esc(msg)}</p>`),
-    }, montage);
-  } else if (key !== I.playerKey) {
-    I.player.update(props, pv.frames, montage);
-  }
-  I.playerKey = key;
-}
-
 /** Les couleurs pendant qu'on les règle : la palette, les champs et l'aperçu suivent sans redessiner le formulaire. */
 function liveColor(key: ColorKey, value: string) {
-  if (!I.look || !I.data) return;
-  if (key === 'shade') I.look.shade = value;
-  else I.look[key] = value;
+  const t = target();
+  if (!t || !I.data) return;
+  if (key === 'shade') t.shade = value;
+  else t[key] = value;
   const swatch = document.querySelectorAll<HTMLElement>('#identity-form .palette span')[ROLES.findIndex((r) => r.key === key)];
   if (swatch) swatch.style.background = value;
   document.querySelectorAll<HTMLInputElement>(`[data-hex="${key}"], [data-color="${key}"]`).forEach((el) => {
@@ -271,7 +191,7 @@ function renderBoard() {
   if (!p || I.mounted !== p.id) return;
   paint($('#identity-board-head'), boardHead(p));
   paint($('#identity-tiles'), boardTiles(p, I.samples));
-  stick();
+  paintBoardTabs(p, I.samples);
 }
 
 /** Page Identité du projet affiché (appelée à chaque rendu de l'app). */
@@ -280,10 +200,9 @@ export function renderIdentity() {
   const p = currentProject();
   if (!root || !p) return;
   if (I.project !== p.id) {
-    destroyPlayer();
-    Object.assign(I, { project: p.id, data: null, look: null, charter: null, samples: null, mounted: null, picker: null, undo: null, moment: 'hook' });
+    resetStage();
+    Object.assign(I, { project: p.id, data: null, look: null, charter: null, samples: null, mounted: null, picker: null, undo: null });
     resetSlides();
-    resetLayouts();
     void load(p.id);
   }
   if (I.mounted !== p.id) {
@@ -297,16 +216,22 @@ export function renderIdentity() {
   // Un champ en cours de saisie (ou un sélecteur de couleur ouvert) disparaîtrait s'il était redessiné.
   const editing = document.activeElement?.matches?.('#identity-form input, #identity-form textarea');
   const o = { family, allFonts: I.allFonts, picker: I.picker, undo: I.undo?.label ?? null };
+  const fam = familyOf(p);
+  const shown = publishes(p, fam);
   if (!editing) {
-    const l = I.look;
+    const [l, c, d] = [I.look, I.charter, I.data];
+    const cols = (left: string, right: string) => `<div class="id-cols"><div class="id-col">${left}</div><div class="id-col">${right}</div></div>`;
     const named = { clair: l.parchment, sombre: l.shade ?? l.ink, vive: l.gold, accent: l.accent };
-    const slides = { sizes: sizesBlock(I.charter), backdrops: backdropsCard(p, I.charter, I.samples?.backdrops, named) };
-    paint($('#identity-form'), `<div class="id-cols">
-      <div class="id-col">${leftColumn(p, I.data, I.look, I.charter, o, slides)}</div>
-      <div class="id-col">${styleCard(p, I.charter, I.picker)}${toneCard(I.charter)}${videoColumn(p, I.data, I.look, I.charter, I.picker)}</div></div>
-      <div id="identity-layouts">${layoutsCard(I.samples?.layouts, I.samples?.freedom)}</div>
-      <div id="identity-vstyles"></div>`);
+    const body = fam !== 'commun' && !shown
+      ? addFormatsCard(p, fam, I.adding)
+      : fam === 'slides'
+      ? cols(colorsAndFonts(p, d, l, o, sizesBlock(c)), backdropsCard(p, c, I.samples?.backdrops, named))
+      : fam === 'video'
+      ? `${videoLink(l)}${cols(l.video ? colorsAndFonts(p, d, l.video, o, videoSizes(l.video)) : colorsAndFonts(p, d, l, { ...o, picker: null, undo: null }, '', true), videoColumn(p, l, c, I.picker, cardsTiles(l, d.defaultShade)))}`
+      : cols(logoCard(p, l, c, d.defaultHandle, I.picker), `${styleCard(p, c, I.picker)}${toneCard(c)}`);
+    paint($('#identity-form'), `${famTabs(p, fam)}${body}<div id="identity-blueprints"></div>`);
   }
+  renderBlueprints(fam === 'commun' || !shown ? null : fam);
   if (makesVideos(p.formats)) void loadVideoStyles();
   renderStage();
   renderMoments();
@@ -331,8 +256,9 @@ async function addFont(role: FontRole) {
   if (!project || typeof path !== 'string') return;
   try {
     const source = await api.addFont(project, path);
-    if (!I.look) return;
-    I.look[role] = source;
+    const t = target();
+    if (!t) return;
+    t[role] = source;
     await save();
     await load(project);
   } catch (e) {
@@ -347,31 +273,58 @@ async function extractPalette(image: string) {
     const c = await api.palette(project, image);
     if (I.project !== project || !I.look) return;
     const label = currentProject()?.media.find((m) => m.id === image)?.description.split(/[.,;:]/)[0]?.trim() || image;
-    I.undo = { label: label.length > 40 ? `${label.slice(0, 40)}…` : label, look: structuredClone(I.look) };
+    const t = target();
+    if (!t) return;
+    I.undo = { label: label.length > 40 ? `${label.slice(0, 40)}…` : label, look: structuredClone(t) };
     I.picker = null;
-    change((l) => Object.assign(l, { gold: c.gold, accent: c.accent, ink: c.ink, parchment: c.parchment, shade: c.shade }));
+    change(() => Object.assign(t, { gold: c.gold, accent: c.accent, ink: c.ink, parchment: c.parchment, shade: c.shade }));
   } catch (e) {
     toast(String(e), 'error');
   }
 }
 
+/** Les onglets des familles et l'identité des vidéos (identityFamilies.ts). */
+const families = {
+  formatsChanged: async (format: string) => {
+    const p = currentProject();
+    if (!p || I.adding) return;
+    I.adding = true;
+    renderIdentity();
+    try {
+      await addFormat(p.id, format);
+      await I.reload();
+      toast(`${ADD_LABEL[format]?.[1] ?? format} le projet.`);
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+    I.adding = false;
+    // L'aperçu (la vidéo d'exemple, les formats montrés) dépend des formats : la page se remonte.
+    I.mounted = null;
+    void load(p.id);
+  },
+  look: () => I.look,
+  charter: () => I.charter,
+  change: (mutate: (l: Look) => void) => change(mutate),
+  show: (f: Family) => {
+    const p = currentProject();
+    if (!p) return;
+    setFamily(p.id, f);
+    Object.assign(I, { picker: null, undo: null });
+    renderIdentity();
+  },
+};
+
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 function onClick(t: HTMLElement) {
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
-  if (t.closest('[data-identity-play]')) return I.player?.toggle();
-  const moment = data('data-moment');
-  if (moment && I.data?.preview) {
-    I.player?.pause();
-    I.moment = moment;
-    I.player?.seek(momentFrame(I.data.preview, moment));
-    return renderMoments();
-  }
-  if (t.closest('[data-shade-reset]')) return change((l) => (l.shade = null));
+  if (onStageClick(t) || onFamiliesClick(t, families)) return null;
+  const into = target();
+  if (t.closest('[data-shade-reset]')) return change(() => into && (into.shade = null));
   const font = data('data-font');
   if (font) {
     const [role, source] = [font.slice(0, font.indexOf('|')), font.slice(font.indexOf('|') + 1)] as [FontRole, string];
-    return change((l) => (l[role] = source));
+    return change(() => into && (into[role] = source));
   }
   const all = data('data-fonts-all') as FontRole | null;
   if (all) {
@@ -396,10 +349,10 @@ function onClick(t: HTMLElement) {
   }
   const from = data('data-palette-from');
   if (from) return void extractPalette(from);
-  if (t.closest('[data-palette-undo]') && I.undo) {
+  if (t.closest('[data-palette-undo]') && I.undo && into) {
     const before = I.undo.look;
     I.undo = null;
-    return change((l) => Object.assign(l, { gold: before.gold, accent: before.accent, ink: before.ink, parchment: before.parchment, shade: before.shade }));
+    return change(() => Object.assign(into, colorsOf(before)));
   }
   const p = currentProject();
   if (p && onSlidesClick(p, t)) return null;
@@ -447,17 +400,24 @@ function charterLive(mutate: (c: Charter) => void) {
 /** `refresh` : relit les projets et leurs contenus (un brouillon vient d'être créé). */
 export function initIdentity(refresh: () => Promise<void>) {
   const root = $('#view-identity')!;
+  I.reload = refresh;
+  initStage({ preview: () => I.data?.preview ?? null, error: () => I.data?.previewError ?? null, look: () => I.look, charter: () => I.charter });
+  initBlueprints(root, {
+    reload: refresh,
+    freedom: () => I.samples?.freedom,
+    refresh: () => void refreshSamples(),
+    // Le style des nouvelles vidéos change la vidéo d'exemple de la page.
+    restyled: () => void (I.project ? load(I.project) : undefined),
+  });
   initSlides({ charter: () => I.charter, change: charterChange, live: charterLive, rerender: renderIdentity });
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
-  initLayouts(root, { refresh: () => void refreshSamples(), reload: refresh, tiles: () => I.samples?.layouts, freedom: () => I.samples?.freedom });
   initVideoStyles(root, {
     preview: () => (I.data?.preview && I.look ? { pv: I.data.preview, props: previewProps(I.data.preview) } : null),
-    // Le style par défaut change la vidéo d'exemple de la page.
-    reload: () => void (I.project ? load(I.project) : undefined),
+    repaint: repaintBlueprints,
   });
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
-    if (onSlidesInput(t, false)) return;
+    if (onFamiliesInput(t, false, families) || onSlidesInput(t, false)) return;
     if (t.dataset.color) liveColor(t.dataset.color as ColorKey, t.value);
     else if (t.dataset.charterHandle !== undefined && I.charter) {
       I.charter.handle = t.value;
@@ -469,14 +429,15 @@ export function initIdentity(refresh: () => Promise<void>) {
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;
-    if (onSlidesInput(t, true)) return;
+    if (onFamiliesInput(t, true, families) || onSlidesInput(t, true)) return;
     if (t.dataset.charter) return charterField(t);
     const key = (t.dataset.color ?? t.dataset.hex) as ColorKey | undefined;
-    if (!key || !I.look || !I.data) return;
+    const into = target();
+    if (!key || !into || !I.data) return;
     const value = t.value.trim();
     if (!HEX.test(value)) {
       toast('Couleur au format #rrggbb, par exemple #e3a83a', 'error');
-      t.value = colorOf(I.look, key, I.data.defaultShade);
+      t.value = colorOf(into, key, I.data.defaultShade);
       t.blur();
       return;
     }
@@ -502,6 +463,5 @@ export function initIdentity(refresh: () => Promise<void>) {
   root.addEventListener('focusout', (ev) => {
     if ((ev.target as HTMLElement).matches('input, textarea')) window.setTimeout(renderIdentity, 0);
   });
-  // Dans le défilement de la page (capturé : `.main` défile, pas le document).
-  document.addEventListener('scroll', () => stick(), true);
+  initBoard(root, renderBoard);
 }

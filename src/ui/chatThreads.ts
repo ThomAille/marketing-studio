@@ -14,13 +14,14 @@ export const projectOf = (context: string) => context.split('#')[0];
 /** Une conversation de l'assistant, pas celle d'un contenu (« projet/… »). */
 const isAssistant = (context: string) => !context.includes('/');
 
+const listOf = (project: string) => invoke<Conversation[]>('chat_conversations', { project }).catch(() => [] as Conversation[]);
+
+/** Les conversations du projet ouvert, et celles des autres projets pour le menu latéral. */
 export async function loadConversations() {
-  if (!isAssistant(chat.context)) return;
-  try {
-    chat.conversations = await invoke<Conversation[]>('chat_conversations', { project: projectOf(chat.context) });
-  } catch {
-    chat.conversations = [];
-  }
+  const ids = ['studio', ...hooks.projects().map((p) => p.id)];
+  const lists = await Promise.all(ids.map(listOf));
+  chat.everywhere = Object.fromEntries(ids.map((id, i) => [id, lists[i]]));
+  if (isAssistant(chat.context)) chat.conversations = chat.everywhere[projectOf(chat.context)] ?? (await listOf(projectOf(chat.context)));
 }
 
 const newContext = (project: string) => invoke<string>('chat_new', { project });
@@ -33,8 +34,7 @@ export async function freshContext(project: string) {
 
 /** Ouvrir un projet : sa conversation la plus récente, ou une nouvelle s'il n'en a pas. */
 async function latestOf(project: string) {
-  const list = await invoke<Conversation[]>('chat_conversations', { project }).catch(() => [] as Conversation[]);
-  return list[0]?.context ?? newContext(project);
+  return (await listOf(project))[0]?.context ?? newContext(project);
 }
 
 async function remove(context: string, open: (context: string) => Promise<void>) {
@@ -60,7 +60,8 @@ export function initConversations(open: (context: string) => Promise<void>) {
       if (projectOf(chat.context) !== project || !isAssistant(chat.context)) await open(await latestOf(project));
       return;
     }
-    if (t.closest('[data-chat-new]')) return void open(await freshContext(projectOf(chat.context)));
+    const fresh = t.closest<HTMLElement>('[data-chat-new]');
+    if (fresh) return void open(await freshContext(fresh.dataset.chatNew || projectOf(chat.context)));
     const ask = t.closest<HTMLElement>('[data-chat-delete]')?.dataset.chatDelete;
     if (ask !== undefined) {
       ui.deleting = ask || null;

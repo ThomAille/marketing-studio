@@ -1,4 +1,4 @@
-//! Instagram sans compte connecté (ni Upload-Post qui le couvre) : l'app programme quand même le
+//! Instagram sans compte connecté : l'app programme quand même le
 //! Reel, « à la main ». Le jour J, la vidéo part dans Photos (manual.rs) et Planning › À publier
 //! aujourd'hui propose de télécharger la vidéo, de copier la légende et de dire « C'est publié ».
 //! L'app n'appelle pas l'API Instagram pour ces posts (due.rs, settle.rs, commentaires) tant que
@@ -38,17 +38,9 @@ pub fn possible(studio: &Studio, games: &[(Game, Vec<Post>)]) -> bool {
     games.iter().any(|(g, _)| config::auto_platforms(studio, g).iter().any(|p| p == NETWORK))
 }
 
-/// Le projet publie sur Instagram, mais ni une connexion directe ni Upload-Post ne s'en charge.
-/// `None` : impossible de le savoir (Upload-Post ne répond pas), on réessaiera.
-pub async fn needed(pubs: &mut Publishers<'_>, studio: &Studio, game: &Game, post: &Post) -> Option<bool> {
-    if !config::auto_platforms(studio, game).iter().any(|p| p == NETWORK) {
-        return Some(false);
-    }
-    if connections::get(pubs.ws, NETWORK, &config::account_for(studio, game, post)).is_some() {
-        return Some(false);
-    }
-    let profile = config::profile_for(studio, game, post);
-    pubs.upload_covers(profile.as_deref(), NETWORK).await.map(|covered| !covered)
+/// Le projet publie sur Instagram, mais son compte n'est pas connecté.
+pub fn needed(ws: &Workspace, studio: &Studio, game: &Game, post: &Post) -> bool {
+    config::auto_platforms(studio, game).iter().any(|p| p == NETWORK) && connections::get(ws, NETWORK, &config::account_for(studio, game, post)).is_none()
 }
 
 fn find<'a>(games: &'a [(Game, Vec<Post>)], k: &str) -> Option<(&'a Game, &'a Post)> {
@@ -58,8 +50,8 @@ fn find<'a>(games: &'a [(Game, Vec<Post>)], k: &str) -> Option<(&'a Game, &'a Po
 }
 
 /// Posts déjà programmés (créneau à venir) sans Instagram alors que leur projet en a un : ils
-/// reçoivent leur Reel à publier à la main. Leurs autres réseaux, leur créneau et leur
-/// programmation Upload-Post ne bougent pas, et rien n'est envoyé. Renvoie le nombre de posts complétés.
+/// reçoivent leur Reel à publier à la main. Leurs autres réseaux et leur créneau ne bougent
+/// pas, et rien n'est envoyé. Renvoie le nombre de posts complétés.
 pub async fn catch_up(pubs: &mut Publishers<'_>, studio: &Studio, tz: Tz, games: &[(Game, Vec<Post>)], log: &mut Logger) -> Result<usize> {
     let ws = pubs.ws;
     let snapshot = state::load(ws)?;
@@ -69,14 +61,14 @@ pub async fn catch_up(pubs: &mut Publishers<'_>, studio: &Studio, tz: Tz, games:
         let Some(slot) = e.slot.filter(|t| *t > now) else {
             continue;
         };
-        // Déjà sur Instagram, en direct ou par Upload-Post : rien à faire.
+        // Déjà sur Instagram : rien à faire.
         if e.status != Some(Status::Scheduled) || e.direct.contains_key(NETWORK) || e.platforms.iter().any(|p| p == NETWORK) {
             continue;
         }
         let Some((game, post)) = find(games, k) else {
             continue;
         };
-        if needed(pubs, studio, game, post).await != Some(true) {
+        if !needed(ws, studio, game, post) {
             continue;
         }
         let account = config::account_for(studio, game, post);
@@ -212,8 +204,6 @@ mod tests {
         let video = ws.data().join("reel.mp4");
         fs::write(&video, b"mp4").unwrap();
         let mut pubs = Publishers::new(ws).unwrap();
-        // Une clé Upload-Post de l'environnement du développeur ne doit pas compter ici.
-        pubs.upload = None;
         let mut log = Logger::new(ws);
         let slot = Utc::now() + Duration::days(2);
         publish::schedule(&mut pubs, studio, chrono_tz::Europe::Paris, game, post, slot, &video, &mut log).await.unwrap();
@@ -251,7 +241,7 @@ mod tests {
         let (studio, game, _) = instagram_only();
         let mut game = game;
         game.platforms = Some(vec!["tiktok".into(), "youtube".into(), "instagram".into()]);
-        let games = vec![(game.clone(), vec![post("a"), post("past"), post("upload")])];
+        let games = vec![(game.clone(), vec![post("a"), post("past"), post("deja")])];
         let soon = Utc::now() + Duration::days(1);
         let state = json!({ "posts": {
             "jeu/a": { "status": "scheduled", "slot": soon, "platforms": ["tiktok", "youtube"], "direct": {
@@ -259,12 +249,11 @@ mod tests {
                 "youtube": { "state": "scheduled", "account": "jeu", "id": "yt1" } } },
             "jeu/past": { "status": "scheduled", "slot": Utc::now() - Duration::hours(1), "platforms": ["tiktok"],
                 "direct": { "tiktok": { "state": "draft", "account": "jeu", "id": "t1" } } },
-            "jeu/upload": { "status": "scheduled", "slot": soon, "jobId": "job", "platforms": ["instagram"] },
+            "jeu/deja": { "status": "scheduled", "slot": soon, "platforms": ["instagram"] },
         }});
         fs::write(ws.state_file(), state.to_string()).unwrap();
         let before = state::load(&ws).unwrap();
         let mut pubs = Publishers::new(&ws).unwrap();
-        pubs.upload = None;
         let mut log = Logger::new(&ws);
         let tz = chrono_tz::Europe::Paris;
         assert_eq!(catch_up(&mut pubs, &studio, tz, &games, &mut log).await.unwrap(), 1);
@@ -276,7 +265,7 @@ mod tests {
         assert_eq!(a.direct["instagram"], entry(&config::account_for(&studio, &game, &post("a"))));
         assert_eq!(a.platforms, vec!["tiktok", "youtube", "instagram"]);
         assert!(!after.posts["jeu/past"].direct.contains_key("instagram"));
-        assert!(after.posts["jeu/upload"].direct.is_empty());
+        assert!(after.posts["jeu/deja"].direct.is_empty());
         // Deuxième passage : rien de plus, rien d'envoyé deux fois.
         assert_eq!(catch_up(&mut pubs, &studio, tz, &games, &mut log).await.unwrap(), 0);
         assert_eq!(state::load(&ws).unwrap().posts["jeu/a"].direct, a.direct);

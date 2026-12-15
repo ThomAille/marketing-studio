@@ -1,16 +1,22 @@
-/* Identité : l'aperçu des formats en haut (il rapetisse et reste en haut quand on descend), la charte dessous en deux colonnes. */
+/* Identité : la charte en colonne à gauche, l'aperçu en direct collé à droite, un format à la fois. */
 
 .link-btn { display: inline; padding: 0; border: none; background: none; color: var(--accent-strong); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
-/* ---------- aperçu */
-.idb {
-  --pv: 214;
-  position: sticky; top: var(--topbar-h); z-index: 4;
-  margin: -8px -32px 0; padding: 10px 32px 14px;
-  background: var(--bg-canvas); border-bottom: 1px solid var(--border-subtle);
-}
-.idb.stuck { --pv: 118; padding-top: 8px; padding-bottom: 8px; box-shadow: 0 8px 18px -12px oklch(0 0 0 / 0.5); }
-.idb.stuck .idb-head, .idb.stuck figcaption { display: none; }
+/* ---------- aperçu en direct, collé à droite (maquette : .id-layout / .id-prev) */
+.id-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 18px; align-items: start; }
+.id-layout .id-cols { grid-template-columns: 1fr; }
+.idb { --pv: 420; position: sticky; top: calc(var(--topbar-h, 0px) + 12px); z-index: 2; padding: 18px; display: grid; gap: 12px; min-width: 0; }
+.idb .eyebrow { margin: 0; }
+.idb[data-show] .idb-tile { display: none; }
+.idb[data-show='video'] .idb-tile[data-kind='video'], .idb[data-show='carousel'] .idb-tile[data-kind='carousel'],
+.idb[data-show='image'] .idb-tile[data-kind='image'], .idb[data-show='story'] .idb-tile[data-kind='story'],
+.idb[data-show='text'] .idb-tile[data-kind='text'] { display: flex; }
+.idb .idb-row { justify-content: safe center; scroll-snap-type: x mandatory; }
+.idb .idb-tile { scroll-snap-align: center; }
+.idb .idb-post { --pv: 300; width: 100%; height: auto; min-height: 220px; font-size: 14px; padding: 14px 16px; }
+.idb-tile.text { flex: 1; min-width: 0; }
+.idb-tabs { justify-self: center; flex-wrap: wrap; }
+@media (max-width: 1200px) { .id-layout { grid-template-columns: 1fr; } .idb { position: static; --pv: 320; } }
 .idb-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; font-size: 13px; }
 .idb-row { display: flex; gap: 14px; align-items: flex-start; overflow-x: auto; padding-bottom: 4px; }
 .idb-tiles { display: contents; }
@@ -25,7 +31,6 @@
 .idb-scale { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(calc(var(--pv) / var(--h))); pointer-events: none; }
 .idb-caption { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--fg-muted); line-height: 1.4; }
 .idb .stage-message { padding: 12px; font-size: 12px; }
-.idb.stuck .stage-message { padding: 4px; font-size: 9px; }
 .idb-tile.video figcaption { flex-direction: row; align-items: center; justify-content: space-between; }
 .idb-moments { display: flex; gap: 1px; }
 .idb-moments button { padding: 1px 5px; font-size: 11px; color: var(--fg-subtle); }
@@ -46,14 +51,17 @@
 
 /* ---------- sections */
 .id-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.id-col { display: grid; gap: 16px; min-width: 0; }
+.id-col, .id-stack { display: grid; gap: 16px; min-width: 0; }
 @media (max-width: 1100px) { .id-cols { grid-template-columns: 1fr; } }
 .identity-card { padding: 16px 18px; display: grid; gap: 12px; }
 .id-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
-.id-sec-h h3 {
-  display: flex; align-items: center; gap: 8px;
-  font: 500 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-subtle);
-}
+.id-sec-h h3 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.015em; color: var(--fg); }
+.id-sec-h h3 svg { color: var(--fg-subtle); }
+.identity-card h4, .id-sub { margin: 0; font-size: 13.5px; font-weight: 650; color: var(--fg); }
+.identity-card h4 .muted { font-weight: 400; }
+.id-sub { margin-top: 2px; }
+
+/* ---------- petits morceaux communs de la page */
 .id-new { font: 600 9.5px var(--font-mono); letter-spacing: 0.08em; padding: 2px 6px; border-radius: 5px; color: var(--healthy); background: color-mix(in oklab, var(--healthy) 15%, transparent); }
 .id-field { display: grid; gap: 6px; }
 .id-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

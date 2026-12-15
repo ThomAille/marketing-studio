@@ -3,7 +3,7 @@ import { esc } from './format';
 import { icon } from './icons';
 
 /**
- * Publication sans Upload-Post : YouTube (programmé chez YouTube), TikTok (brouillon le jour J),
+ * Publication par l'API de chaque réseau : YouTube (programmé chez YouTube), TikTok (brouillon le jour J),
  * Instagram (publié par l'app à l'heure prévue), LinkedIn (posts validés, publiés par l'app à leur
  * heure) et X (publié par Claude dans Chrome).
  */
@@ -17,7 +17,7 @@ const NEEDS_REDIRECT = new Set<DirectNetwork>(['instagram', 'linkedin']);
 /** LinkedIn : la connexion dure 60 jours ; l'app prévient une semaine avant. */
 const RENEW_MS = 7 * 86_400_000;
 
-/** Compte qui publie pour ce projet : le même identifiant que chez Upload-Post, sinon celui du jeu. */
+/** Compte qui publie pour ce projet (ses connexions sont rangées sous ce nom), sinon l'identifiant du projet. */
 export const accountOf = (p: Pick<Project, 'id' | 'profile'>) => p.profile || p.id;
 
 export const connectionOf = (h: Health | null, network: string, account: string): Connection | null =>
@@ -63,7 +63,7 @@ export function connectControl(h: Health | null, network: DirectNetwork, account
         : '';
     const test =
       network === 'x'
-        ? `<button type="button" class="ghost small" data-check-x="${esc(account)}" ${checking === account ? 'disabled' : ''}>${checking === account ? 'Claude regarde…' : 'Tester'}</button>`
+        ? `<button type="button" class="ghost small" data-check-x="${esc(account)}" ${checking === account ? 'disabled' : ''}>${checking === account ? 'Iris regarde…' : 'Tester'}</button>`
         : '';
     return `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>${warn}${expiry}${renew}${test}
       <button type="button" class="ghost small" data-disconnect-direct="${ref}">${network === 'x' ? 'Désactiver' : 'Déconnecter'}</button>`;
@@ -109,7 +109,7 @@ const X_STEPS = `<ol class="steps">
   <li>Installe l’extension <a href="https://claude.ai/chrome" data-link>Claude in Chrome</a> et connecte-la au même compte Claude que Claude Code.</li>
   <li>Dans le navigateur où l’extension est installée, connecte-toi à X avec le compte du projet (ou ajoute-le au sélecteur de comptes de X).</li>
   <li>Dans les réglages de l’extension, autorise <code>x.com</code> : à l’heure du post, personne ne sera là pour cliquer « Autoriser ».</li>
-  <li>Active ci-dessous avec l’@ du compte, puis <strong>Tester</strong> : Claude ouvre X et dit quel compte il voit, sans rien publier.</li>
+  <li>Dans les Réglages du projet, active X avec l’@ du compte, puis <strong>Tester</strong> : Iris ouvre X et dit quel compte elle voit, sans rien publier.</li>
 </ol>
 <p class="hint warn-text">X interdit d’automatiser son site en dehors de son API payante : le compte peut être limité ou suspendu. Un post par jour à heure fixe reste discret, sans que le risque soit nul.</p>`;
 
@@ -118,7 +118,7 @@ const LI_STEPS = `<ol class="steps">
   <li>Onglet <em>Products</em> : ajoute <strong>Share on LinkedIn</strong> (publier en ton nom) et <strong>Sign In with LinkedIn using OpenID Connect</strong> (savoir qui publie). Les deux sont en libre-service.</li>
   <li>Onglet <em>Auth</em>, <em>Authorized redirect URLs for your app</em> : l’adresse https où tu héberges la page <code>site/connexion/index.html</code> du dépôt, la même que pour Instagram (par exemple <code>https://ton-site.fr/connexion/</code>). LinkedIn exige le https et l’adresse exacte.</li>
   <li>Colle ci-dessous le <em>Client ID</em> et le <em>Primary Client Secret</em> (onglet Auth), et l’adresse de retour si elle diffère de celle d’Instagram.</li>
-  <li>Clique <strong>Connecter LinkedIn</strong> sur la ligne du compte. La connexion dure 60 jours : l’app te prévient une semaine avant, et reconnecter ne demande qu’un clic.</li>
+  <li>Puis, dans les Réglages du projet, clique <strong>Connecter LinkedIn</strong>. La connexion dure 60 jours : l’app te prévient une semaine avant, et reconnecter ne demande qu’un clic.</li>
 </ol>
 <p class="hint">L’app publie au moment du créneau, une fois le post validé : LinkedIn ne programme pas les posts lui-même. Un carrousel part comme un document PDF, une page par diapositive.</p>`;
 
@@ -200,53 +200,15 @@ export function appForm(h: Health, network: DirectNetwork) {
     : `${saved}${form}`;
 }
 
-/** Un compte qui publie sur un réseau, et les projets (ou les coulisses) qui le font publier. */
-export type NetworkUse = { account: string; users: { id?: string; name: string; color: string }[] };
-
-/**
- * Comptes qui publient sur ce réseau : chaque langue active d'un projet actif qui a ce réseau, puis
- * les coulisses (compte choisi pour les posts « coulisses »), puis les connexions qu'aucun projet n'utilise.
- */
-export function networkUses(
-  network: DirectNetwork,
-  h: Health,
-  projects: Project[],
-  coulisses: string | null,
-): NetworkUse[] {
-  const out: NetworkUse[] = [];
-  const add = (account: string, user: NetworkUse['users'][number] | null) => {
-    let row = out.find((a) => a.account === account);
-    if (!row) out.push((row = { account, users: [] }));
-    if (user && !row.users.some((u) => u.name === user.name)) row.users.push(user);
-  };
-  // Les posts LinkedIn se valident un par un : un projet en pause peut déjà relier son compte.
-  const posts = network === 'linkedin';
-  for (const p of projects.filter((x) => x.active || posts)) {
-    // Un projet en pause n'a pas de langue active : on prend sa langue principale.
-    const langs = p.languages.length ? (p.active ? p.languages.filter((l) => l.active) : p.languages.slice(0, 1)) : [null];
-    for (const l of langs) {
-      const nets = l?.platforms.length ? l.platforms : p.platforms;
-      if (!nets.includes(network)) continue;
-      const many = p.languages.filter((x) => x.active).length > 1;
-      const name = many && l ? `${p.name} (${l.lang.toUpperCase()})` : p.name;
-      add(l?.account || accountOf(p), { id: p.id, name: p.active ? name : `${name} · en pause`, color: p.color });
-    }
-  }
-  // Les coulisses sont des vidéos : pas sur LinkedIn.
-  if (coulisses && out.length && !posts) add(coulisses, { name: 'coulisses', color: '#868b98' });
-  for (const account of Object.keys(h.direct.connections[network] ?? {})) add(account, null);
-  return out;
-}
-
 type Mode = { id: string; label: string; locked?: string };
 
-/** Ce que l'app sait faire sur chaque réseau. Le mode se choisit dans chaque projet (page Réseaux). */
+/** Ce que l'app sait faire sur chaque réseau. Le mode se choisit dans chaque projet (Réglages du projet). */
 export const MODES: Record<DirectNetwork, Mode[]> = {
-  youtube: [{ id: 'auto', label: 'Publie seule' }, { id: 'draft', label: 'Brouillon' }],
-  instagram: [{ id: 'auto', label: 'Publie seule' }, { id: 'draft', label: 'Brouillon' }],
-  linkedin: [{ id: 'auto', label: 'Publie seule' }],
-  tiktok: [{ id: 'auto', label: 'Publie seule', locked: 'Possible quand TikTok aura audité ton app' }, { id: 'draft', label: 'Brouillon' }],
-  x: [{ id: 'browser', label: 'Navigateur' }],
+  youtube: [{ id: 'auto', label: 'Iris publie seule' }, { id: 'draft', label: 'Iris prépare, tu finis dans l’app' }],
+  instagram: [{ id: 'auto', label: 'Iris publie seule' }, { id: 'draft', label: 'Iris prépare, tu finis dans l’app' }],
+  linkedin: [{ id: 'auto', label: 'Iris publie seule' }],
+  tiktok: [{ id: 'auto', label: 'Iris publie seule', locked: 'Possible quand TikTok aura audité ton app' }, { id: 'draft', label: 'Iris prépare, tu finis dans l’app' }],
+  x: [{ id: 'browser', label: 'Iris publie dans ton navigateur' }],
 };
 
 export const MODE_NOTE: Record<DirectNetwork, Record<string, string>> = {
@@ -260,7 +222,7 @@ export const MODE_NOTE: Record<DirectNetwork, Record<string, string>> = {
   },
   tiktok: { draft: 'Le matin du jour J, le brouillon arrive dans ta boîte de réception TikTok : tu le publies depuis l’app.' },
   linkedin: { auto: 'Publié par l’app à l’heure du créneau, une fois le post validé : le Mac doit être allumé (un créneau manqué de plus de 6 h n’est pas rattrapé).' },
-  x: { browser: 'Publié par Claude dans ton navigateur à l’heure prévue (Mac allumé, extension Claude in Chrome).' },
+  x: { browser: 'Publié par Iris dans ton navigateur à l’heure prévue (Mac allumé, extension Claude in Chrome).' },
 };
 
 export const ROUTE: Record<DirectNetwork, string> = {
@@ -268,7 +230,7 @@ export const ROUTE: Record<DirectNetwork, string> = {
   tiktok: 'Content Posting API · brouillons',
   instagram: 'API Instagram · compte professionnel',
   linkedin: 'API LinkedIn · posts et carrousels PDF',
-  x: 'Claude dans ton navigateur · sans l’API de X',
+  x: 'Iris dans ton navigateur · sans l’API de X',
 };
 
 export const KEY: Record<DirectNetwork, string> = { youtube: 'YT', tiktok: 'TT', instagram: 'IG', linkedin: 'IN', x: 'X' };
@@ -277,63 +239,20 @@ export const KEY: Record<DirectNetwork, string> = { youtube: 'YT', tiktok: 'TT',
 export const modeOf = (network: DirectNetwork, publishModes: Record<string, string>) =>
   network === 'tiktok' ? 'draft' : network === 'x' ? 'browser' : network === 'linkedin' ? 'auto' : (publishModes[network] ?? 'auto');
 
-/** Ce qui arrive aux posts d'un compte pas encore connecté. */
-export const notLinked = (network: DirectNetwork, uploadPost: boolean) =>
-  network === 'instagram'
-    ? 'Pas connecté : ses Reels sont à publier toi-même, l’app prépare la vidéo et la légende. À la connexion, coche chez Meta tous les comptes Instagram de tes projets : l’app prend le bon, et un compte décoché est coupé.'
-    : network === 'linkedin'
-      ? 'Pas connecté : les posts validés sont à coller toi-même sur LinkedIn.'
-      : network === 'x'
-        ? 'Pas activé : rien ne part sur X pour ce compte.'
-        : uploadPost
-          ? 'Pas connecté : ses vidéos passent par Upload-Post, s’il a ce réseau.'
-          : 'Pas connecté : ses vidéos ne partent pas sur ce réseau.';
-
-export type NetworkState = { connected: number; missing: number };
-
-/** Comptes connectés et à connecter d'un réseau (les connexions inutilisées ne comptent pas). */
-export function networkState(network: DirectNetwork, h: Health, uses: NetworkUse[]): NetworkState {
-  const used = uses.filter((u) => u.users.length);
-  const connected = used.filter((u) => connectionOf(h, network, u.account)).length;
-  return { connected, missing: used.length - connected };
-}
-
-/** Carte d'un réseau dans Réglages › Apps des réseaux : l'app du réseau sur ce Mac, et les comptes qui s'en servent. */
-export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[]) {
+/**
+ * Carte d'un réseau dans Réglages › Apps des réseaux : l'app du réseau sur ce Mac, rien d'autre. Les comptes
+ * se relient dans les Réglages de chaque projet.
+ */
+export function networkCard(network: DirectNetwork, h: Health) {
   const ready = appReady(h, network);
-  const { connected, missing } = networkState(network, h, uses);
-  const used = uses.some((u) => u.users.length);
   const app = savedApp(h, network);
   // LinkedIn reprend l'adresse de retour d'Instagram : elle seule ne veut pas dire que l'app est commencée.
   const partial = network !== 'x' && !ready && !!(app.id || app.secret || (network === 'instagram' && (app.redirect || app.config)));
-  const [state, tone] = !ready
-    ? [partial ? 'App à compléter' : 'App à configurer', 'warn']
-    : !used
-      ? ['Aucun projet', 'off']
-      : missing
-        ? [missing > 1 ? `${missing} à connecter` : 'À connecter', 'warn']
-        : [network === 'x' ? 'Activé' : 'Connecté', 'ok'];
-  const rows = uses
-    .map((u) => {
-      const c = connectionOf(h, network, u.account);
-      const who = u.users.length
-        ? u.users.map((x) => (x.id ? `<button type="button" class="link-btn" data-go-project="${esc(x.id)}|networks">${esc(x.name)}</button>` : esc(x.name))).join(' · ')
-        : 'aucun projet ne publie avec ce compte';
-      const status = c
-        ? `<span class="chip ok">${icon('check', 12)} ${esc(c.name)}</span>`
-        : u.users.length
-          ? `<span class="chip ${ready ? 'warn' : ''}">${network === 'x' ? 'pas activé' : 'pas connecté'}</span>`
-          : '';
-      // Une connexion qu'aucun projet n'utilise se retire ici ; les autres se gèrent dans leur projet.
-      const drop = c && !u.users.length ? `<button type="button" class="ghost small" data-disconnect-direct="${network}|${esc(u.account)}">${network === 'x' ? 'Désactiver' : 'Déconnecter'}</button>` : '';
-      return `<div class="acct ${u.users.length ? '' : 'unused'}">
-        <span class="acct-dots">${(u.users.length ? u.users : [{ color: '#4a4e5b' }]).map((x) => `<i style="background:${esc(x.color)}"></i>`).join('')}</span>
-        <span class="acct-text"><span class="acct-name">${esc(u.account)}</span><span class="acct-who">${who}</span></span>
-        <span class="acct-ctl">${status}${drop}</span>
-      </div>`;
-    })
-    .join('');
-  const setupOpen = !ready;
+  const [state, tone] = ready ? [network === 'x' ? 'Prête' : 'Branchée', 'ok'] : partial ? ['À compléter', 'warn'] : ['Pas branchée', 'off'];
+  // Instagram télécharge la vidéo par ce tunnel : un outil du Mac, pas un compte.
+  const tunnel = network === 'instagram' && ready && !h.direct.cloudflared
+    ? '<p class="hint net-empty"><span class="chip warn">cloudflared manquant</span> Instagram télécharge la vidéo par ce tunnel : <code>brew install cloudflared</code></p>'
+    : '';
   return `
   <section class="net-card" aria-label="${LABEL[network]}">
     <div class="net-head">
@@ -341,9 +260,8 @@ export function networkCard(network: DirectNetwork, h: Health, uses: NetworkUse[
       <span class="net-title"><strong>${LABEL[network]}</strong><span>${ROUTE[network]}</span></span>
       <span class="net-state ${tone}"><i></i>${state}</span>
     </div>
-    ${rows ? `<div class="accts">${rows}</div>` : `<p class="muted net-empty">Aucun projet ne publie sur ${LABEL[network]} : ajoute-le sur la page Réseaux d’un projet.</p>`}
-    ${connected || missing ? '<p class="hint net-empty">Connexion et mode de chaque compte : sur la page Réseaux de son projet.</p>' : ''}
-    <details class="net-setup" data-open-key="${network}-steps" ${setupOpen ? 'open' : ''}>
+    ${tunnel}
+    <details class="net-setup" data-open-key="${network}-steps" ${ready ? '' : 'open'}>
       <summary>${ready ? (network === 'x' ? 'Mise en place dans le navigateur' : 'Identifiants de l’app et mise en place') : 'Mise en place (une fois, une dizaine de minutes)'}</summary>
       ${STEPS[network]}
       ${network === 'x' ? '' : `<div class="net-app">${appForm(h, network)}</div>`}
@@ -361,7 +279,7 @@ export function initDirect(notify: (msg: string, kind?: 'info' | 'error') => voi
       const account = check.dataset.checkX!;
       checking = account;
       rerender();
-      notify('Claude ouvre X dans ton navigateur pour voir quel compte est connecté (sans rien publier)…');
+      notify('Iris ouvre X dans ton navigateur pour voir quel compte est connecté (sans rien publier)…');
       try {
         notify(await api.checkX(account));
       } catch (e) {
@@ -385,7 +303,7 @@ export function initDirect(notify: (msg: string, kind?: 'info' | 'error') => voi
       } else if (network === 'x') {
         const box = connect!.parentElement?.querySelector<HTMLInputElement>('[data-x-handle]');
         const c = await api.connectX(account, handleOf(box?.value));
-        notify(`X activé : Claude publiera sur ${c.name}. Clique « Tester » pour vérifier qu’il voit le compte dans Chrome.`);
+        notify(`X activé : Iris publiera sur ${c.name}. Clique « Tester » pour vérifier qu’il voit le compte dans Chrome.`);
       } else {
         waiting = `${network}|${account}`;
         rerender();

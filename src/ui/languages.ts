@@ -1,6 +1,4 @@
-import { ALL_NETWORKS } from './kinds';
 import { api, SITE_KINDS, type LanguageForm, type LanguageOption, type Project, type Site, type Slot } from './api';
-import { connectionOf, isDirect } from './direct';
 import { esc, languageLabel } from './format';
 import { icon } from './icons';
 import { app, rerender } from './state';
@@ -17,6 +15,10 @@ const l = {
   options: new Map<string, LanguageOption[]>(),
   /** Langues dont Claude écrit les textes : « jeu@lang ». */
   preparing: new Set<string>(),
+  /** Le choix d'une langue à ajouter est ouvert. */
+  adding: false,
+  /** Le détail de la langue (nom, liens, textes, captures) est déplié. */
+  detail: false,
 };
 
 /** La page Réseaux a changé les réseaux ou le compte d'une langue : relire le formulaire à la prochaine visite. */
@@ -49,6 +51,8 @@ const tabOf = (p: Project) => {
   const t = l.tab.get(p.id);
   return t && p.languages.some((x) => x.lang === t) ? t : p.language;
 };
+/** La langue dont les Réglages du projet montrent les réseaux, le rythme et le détail. */
+export const currentLanguage = tabOf;
 
 async function ensure(id: string, lang: string) {
   const k = keyOf(id, lang);
@@ -65,22 +69,6 @@ async function ensure(id: string, lang: string) {
 const slotText = (slots: Slot[]) =>
   slots.map((s) => `${s.days.length === 7 ? 'chaque jour' : s.days.map((d) => SHORT[d]).join(', ')} à ${s.time}`).join(' · ');
 
-const slotRow = (s: Slot, i: number) => `
-  <div class="rhythm slot-row" data-slot="${i}">
-    ${DAYS.map((d, j) => `<label class="day-check"><input type="checkbox" data-slot-day value="${j + 1}" ${s.days.includes(j + 1) ? 'checked' : ''} /><span>${d}</span></label>`).join('')}
-    <span>à</span><input type="time" data-slot-time value="${esc(s.time)}" />
-    <button type="button" class="ghost icon-btn" data-slot-remove="${i}" aria-label="Retirer">${icon('x', 14)}</button>
-  </div>`;
-
-function slotsBlock(f: LanguageForm) {
-  const own = f.slots;
-  const toggle = f.main
-    ? `<p class="muted">Les jours et l’heure où partent les vidéos. ${f.strategySlots.length ? 'La stratégie de contenu les reprend : ' : ''}Iris ne les change pas sans toi.</p>`
-    : `<label class="check"><input type="checkbox" data-lang-own-slots ${own ? 'checked' : ''} /> Horaires propres à cette langue</label>
-       ${own ? '' : `<p class="muted">Comme la langue principale : ${esc(slotText(f.inheritedSlots) || 'aucun horaire')}</p>`}`;
-  return `${toggle}${own ? `<div class="slot-list">${own.map(slotRow).join('')}</div><button type="button" class="small" data-slot-add>${icon('plus', 14)} Ajouter un horaire</button>` : ''}`;
-}
-
 const opt = (value: string, label: string, current: string) => `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`;
 
 const siteRow = (s: Site, i: number, passwordSet: boolean) => `
@@ -92,24 +80,6 @@ const siteRow = (s: Site, i: number, passwordSet: boolean) => `
     ${s.kind === 'blog' ? `<div class="site-wp"><input data-field="user" placeholder="Identifiant WordPress" value="${esc(s.user ?? '')}" /><input data-field="password" type="password" autocomplete="off" placeholder="${passwordSet ? 'Mot de passe d’application enregistré ✓' : 'Mot de passe d’application'}" /></div>` : ''}
   </div>`;
 
-/** Résumé des réseaux de la langue : ils se règlent sur la page Réseaux du projet. */
-function networksBlock(p: Project, f: LanguageForm) {
-  const account = (f.ownAccount ? f.profile : f.studioProfile) || p.id;
-  const label = (id: string) => ALL_NETWORKS.find((n) => n.id === id)?.label ?? id;
-  const list = f.platforms
-    .filter((id) => id !== 'discord' && id !== 'reddit')
-    .map((id) => {
-      const c = isDirect(id) ? connectionOf(app.health, id, account) : null;
-      return `<span class="chip ${c ? 'ok' : ''}">${c ? icon('check', 12) : ''} ${esc(label(id))}${isDirect(id) && !c ? ' · pas connecté' : ''}</span>`;
-    })
-    .join('');
-  return `<section class="card fieldset"><h3>Réseaux</h3>
-    <div class="chips">${list || '<span class="muted">Aucun réseau pour l’instant.</span>'}</div>
-    <p class="hint">Les réseaux de ${f.main ? 'ce projet' : 'cette langue'}, leur connexion et leur mode se règlent sur la page Réseaux.</p>
-    <button type="button" class="small" data-page="networks" style="justify-self:start">${icon('share', 14)} Ouvrir Réseaux</button>
-  </section>`;
-}
-
 function translationsBlock(p: Project, f: LanguageForm) {
   if (f.main) return '';
   const c = p.languages.find((x) => x.lang === f.lang)?.coverage;
@@ -118,56 +88,83 @@ function translationsBlock(p: Project, f: LanguageForm) {
   const busy = app.translating.has(`${p.id}@${f.lang}`);
   return `<section class="card fieldset"><h3>Traductions</h3>
     <p>${c.ready} post${c.ready > 1 ? 's' : ''} prêt${c.ready > 1 ? 's' : ''} en ${esc(languageLabel(f.lang))}${c.missing.length ? ` · <strong>${c.missing.length} manquant${c.missing.length > 1 ? 's' : ''}</strong>` : ''}${c.stale.length ? ` · ${c.stale.length} à refaire` : ''}${c.invalid.length ? ` · ${c.invalid.length} refusé${c.invalid.length > 1 ? 's' : ''}` : ''}${c.waiting.length ? ` · ${c.waiting.length} en attente de leur énigme ou solution` : ''}.</p>
-    <p class="hint">Les posts s’écrivent en ${esc(languageLabel(p.language))} ; Claude les adapte pour cette langue chaque jour tant qu’elle est active. Le détail est sur la vue d’ensemble du projet.</p>
+    <p class="hint">Les posts s’écrivent en ${esc(languageLabel(p.language))} ; Iris les adapte pour cette langue chaque jour tant qu’elle est active. Le détail est sur la vue d’ensemble du projet.</p>
     <button type="button" class="small" data-translate="${esc(p.id)}|${esc(f.lang)}" ${busy || !todo ? 'disabled' : ''}>${icon('sparkles', 14)} ${busy ? 'Traduction…' : 'Traduire maintenant'}</button>
   </section>`;
 }
 
-function tabs(p: Project, current: string) {
-  void loadOptions(p.id);
-  const options = l.options.get(p.id) ?? [];
-  const option = (o: LanguageOption) =>
-    `<option value="${esc(o.code)}">${esc(languageLabel(o.code))} · ${o.captures}/${o.total} captures${o.storeName ? ` · « ${esc(o.storeName)} »` : ''}</option>`;
-  return `<div class="lang-tabs">
-    ${p.languages.map((x) => `<button type="button" class="lang-tab ${x.lang === current ? 'active' : ''}" data-lang-tab="${esc(x.lang)}">
-      <span class="lang-badge">${esc(x.lang.toUpperCase())}</span> ${esc(languageLabel(x.lang))}${x.main ? ' · principale' : ''}${x.active ? '' : ' · <span class="muted">en pause</span>'}${l.preparing.has(`${p.id}@${x.lang}`) ? ' · <span class="muted">Claude écrit ses textes…</span>' : ''}</button>`).join('')}
-    <span class="lang-add">
-      <select data-lang-new>${options.map(option).join('')}<option value="">Autre code…</option></select>
-      <input data-lang-custom placeholder="code, ex. ja" size="7" />
-      <button type="button" class="small" data-lang-add>${icon('plus', 14)} Ajouter une langue</button>
-    </span>
+/** Le rythme, la langue choisie : ses jours et son heure, enregistrés à chaque clic. */
+const strip = (s: Slot, i: number | null, removable: boolean) => `
+  <div class="rs-strip">
+    ${DAYS.map((d, j) => `<button type="button" class="${s.days.includes(j + 1) ? 'on' : ''}" ${i == null ? 'disabled' : `data-rs-day="${i}|${j + 1}"`} aria-pressed="${s.days.includes(j + 1)}" aria-label="${SHORT[j + 1]}"><b>${d}</b></button>`).join('')}
+    <span class="rs-time">${icon('clock', 14)}<input type="time" value="${esc(s.time)}" ${i == null ? 'disabled' : `data-rs-time="${i}"`} aria-label="Heure" /></span>
+    ${i != null && removable ? `<button type="button" class="ghost icon-btn" data-rs-remove="${i}" aria-label="Retirer cet horaire">${icon('x', 14)}</button>` : ''}
   </div>`;
-}
 
-/** Section « Langues » de Réglages du projet : une langue à la fois (onglets). */
-export function languagesSection(p: Project) {
+export function rhythmSection(p: Project) {
   const lang = tabOf(p);
-  const title = `<h2 class="settings-title">Langues, horaires et liens</h2>
-    <p class="hint">Chaque langue publie de son côté, avec son nom, ses horaires et ses liens (son compte et ses réseaux : page Réseaux). Les posts s’écrivent une fois en ${esc(languageLabel(p.language))} ; Claude les adapte pour les autres langues.</p>`;
+  const head = (sub: string) => `<div class="sec-head"><h2>Rythme</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div>`;
   if (l.formFor !== keyOf(p.id, lang) || !l.form) {
     void ensure(p.id, lang);
-    return `${title}${tabs(p, lang)}<p class="muted">Chargement…</p>`;
+    return `<section class="rsec">${head('')}<p class="muted">Chargement…</p></section>`;
+  }
+  const f = l.form;
+  const iris = `<p class="rs-note"><nakiros-iris still bare style="width:22px"></nakiros-iris>${f.main && f.strategySlots.length ? 'La stratégie de contenu reprend ces horaires. ' : ''}Iris ne les change pas sans toi : elle te propose d’ajuster quand les échos le demandent.</p>`;
+  let body: string;
+  let sub: string;
+  // Les horaires sont les tiens (0.5.2) : la stratégie de contenu les reprend, Iris ne les change pas sans toi.
+  if (!f.main && !f.slots) {
+    sub = `comme la langue principale : ${slotText(f.inheritedSlots) || 'aucun horaire'}`;
+    body = `${f.inheritedSlots.map((x) => strip(x, null, false)).join('')}<button type="button" class="small" data-rs-own>${icon('clock', 13)} Des horaires propres à ${esc(languageLabel(f.lang))}</button>`;
+  } else {
+    const slots = f.slots ?? [];
+    sub = slots.length ? slotText(slots) : 'aucun horaire : les vidéos attendent';
+    body = `${slots.map((x, i) => strip(x, i, slots.length > 1)).join('')}
+      <div class="row"><button type="button" class="ghost small" data-rs-add>${icon('plus', 13)} Ajouter un horaire</button>
+      ${f.main ? '' : `<button type="button" class="ghost small" data-rs-inherit>Reprendre ceux de la langue principale</button>`}</div>`;
+  }
+  return `<section class="rsec">${head(sub)}<div class="card pad rs-card">${body}${iris}</div></section>`;
+}
+
+/** Section « Langues » : une pastille par langue (celle choisie règle les sections du dessus), l'ajout, puis son détail replié. */
+export function languagesBlock(p: Project) {
+  const lang = tabOf(p);
+  void loadOptions(p.id);
+  const options = l.options.get(p.id) ?? [];
+  const langs = p.languages.length ? p.languages : [{ lang: p.language, main: true, active: p.active }];
+  const chips = langs.map((x) => `<button type="button" class="lchip ${x.lang === lang ? 'on' : ''}" data-lang-tab="${esc(x.lang)}" aria-pressed="${x.lang === lang}">
+      ${esc(languageLabel(x.lang))}${x.main ? ' · principale' : ''}${x.active ? '' : ' · en pause'}${l.preparing.has(`${p.id}@${x.lang}`) ? ' · Iris écrit ses textes…' : ''}</button>`).join('');
+  const option = (o: LanguageOption) =>
+    `<option value="${esc(o.code)}">${esc(languageLabel(o.code))} · ${o.captures}/${o.total} captures${o.storeName ? ` · « ${esc(o.storeName)} »` : ''}</option>`;
+  const add = l.adding
+    ? `<span class="lang-add"><select data-lang-new>${options.map(option).join('')}<option value="">Autre code…</option></select>
+        <input data-lang-custom placeholder="code, ex. ja" size="7" />
+        <button type="button" class="small" data-lang-add>${icon('plus', 14)} Ajouter</button><button type="button" class="ghost small" data-lang-adding="off">Annuler</button></span>`
+    : `<button type="button" class="lchip add" data-lang-adding="on">${icon('plus', 13)} Ajouter une langue</button>`;
+  const head = `<div class="sec-head"><h2>Langues</h2>${langs.length > 1 ? '<p>Celle choisie règle les réseaux et le rythme du dessus.</p>' : `<p>Les posts s’écrivent une fois en ${esc(languageLabel(p.language))} ; Iris les adapte pour les autres langues.</p>`}</div>`;
+  const top = `<section class="rsec">${head}<div class="row lchips">${chips}${add}</div>`;
+  if (l.formFor !== keyOf(p.id, lang) || !l.form) {
+    void ensure(p.id, lang);
+    return `${top}<p class="muted">Chargement…</p></section>`;
   }
   const f = l.form;
   const removing = l.confirmRemove === keyOf(p.id, lang);
-  return `${title}${tabs(p, lang)}
+  return `${top}
+  <details class="card lang-detail" ${l.detail || l.preparing.has(`${p.id}@${f.lang}`) ? 'open' : ''} data-lang-detail><summary>${icon('right', 14)}<span>Nom, liens, textes des vidéos et captures${langs.length > 1 ? ` en ${esc(languageLabel(f.lang))}` : ''}</span><span class="${f.active ? 'who-chip done' : 'who-chip you'}">${f.active ? 'Active' : 'En pause'}</span></summary>
   <form class="form" data-lang-form>
-    <section class="card fieldset lang-head">
+    <section class="fieldset lang-head">
       <div class="row"><h3>${esc(languageLabel(f.lang))}${f.main ? ' · langue principale' : ''}</h3>
-        <span class="${f.active ? 'chip ok' : 'chip'}">${f.active ? 'Active' : 'En pause'}</span>
         <button type="button" class="${f.active ? 'ghost' : 'primary'} small" data-lang-active="${f.active ? 'off' : 'on'}">${f.active ? 'Mettre en pause' : 'Activer'}</button></div>
       ${f.main && !f.active ? '<p class="hint">La langue principale en pause : tout le projet est en pause.</p>' : ''}
       <label>Nom affiché (titres, écran de fin)<input data-lang="name" value="${esc(f.name)}" required /></label>
     </section>
-    ${networksBlock(p, f)}
-    <section class="card fieldset"><h3>Horaires des vidéos</h3>${slotsBlock(f)}</section>
-    <section class="card fieldset"><h3>Liens</h3>
+    <section class="fieldset"><h3>Liens</h3>
       <p class="hint">Dans les légendes et l’écran de fin : la fiche store de ce pays, le site dans cette langue…</p>
       <div class="sites-list">${f.sites.map((s, i) => siteRow(s, i, f.sitePasswordsSet.includes(s.id))).join('') || '<p class="hint">Aucun lien.</p>'}</div>
       <button type="button" class="small" data-site-add style="justify-self:start">${icon('plus', 14)} Ajouter un lien</button>
     </section>
-    <details class="card fieldset lang-texts" ${l.preparing.has(`${p.id}@${f.lang}`) ? 'open' : ''}><summary><h3>Textes des vidéos et règles de cette langue</h3><span class="muted">écrits par Claude à l’ajout de la langue</span></summary>
-      ${f.main ? '' : `<p><button type="button" class="small" data-lang-prepare ${l.preparing.has(`${p.id}@${f.lang}`) ? 'disabled' : ''}>${icon('sparkles', 14)} ${l.preparing.has(`${p.id}@${f.lang}`) ? 'Claude écrit les textes…' : 'Faire écrire les textes par Claude'}</button> <span class="muted">nom du jeu dans cette langue, phrases d’appel, écran de fin, hashtags, règles (remplace ce qui est écrit ci-dessous)</span></p>`}
+    <section class="fieldset lang-texts"><h3>Textes des vidéos et règles de cette langue</h3>
+      ${f.main ? '' : `<p><button type="button" class="small" data-lang-prepare ${l.preparing.has(`${p.id}@${f.lang}`) ? 'disabled' : ''}>${icon('sparkles', 14)} ${l.preparing.has(`${p.id}@${f.lang}`) ? 'Iris écrit les textes…' : 'Faire écrire les textes par Iris'}</button> <span class="muted">nom du jeu dans cette langue, phrases d’appel, écran de fin, hashtags, règles (remplace ce qui est écrit ci-dessous)</span></p>`}
       <div class="grid2">
         <label>Phrase Instagram<input data-lang="ctaInstagram" value="${esc(f.ctaInstagram)}" /></label>
         <label>Phrase avant les liens<input data-lang="ctaLinks" value="${esc(f.ctaLinks)}" /></label>
@@ -176,17 +173,70 @@ export function languagesSection(p: Project) {
       </div>
       <label>Hashtags (${f.fixedTags > 1 ? `les ${f.fixedTags} premiers sont toujours mis` : 'le premier est toujours mis'})<input data-lang-words="hashtags" value="${esc(f.hashtags.join(' '))}" /></label>
       <label>Règles propres à cette langue (une par ligne) : mots du jeu, ce qu’on ne dit jamais…<textarea data-lang-lines="rules" rows="5">${esc(f.rules.join('\n'))}</textarea></label>
-    </details>
+    </section>
     ${translationsBlock(p, f)}
-    <section class="card fieldset"><h3>Captures</h3>
+    <section class="fieldset"><h3>Captures</h3>
       <p>${f.captures} capture${f.captures > 1 ? 's' : ''} trouvée${f.captures > 1 ? 's' : ''}${f.missing.length ? ` · <span class="warn-text">${f.missing.length} manquante${f.missing.length > 1 ? 's' : ''}</span>` : ' · rien ne manque'}.</p>
       ${f.missing.length ? `<ul>${f.missing.map((m) => `<li><code>${esc(m)}</code></li>`).join('')}</ul><p class="hint">Un fichier peut contenir <code>{lang}</code> (captures/…-{lang}.png) : chaque langue prend le sien.</p>` : ''}
     </section>
-    ${f.main ? '' : `<section class="card fieldset"><h3>Retirer cette langue</h3>
-      <p class="hint">Plus rien ne part dans cette langue. Ses traductions restent dans posts.json, au cas où tu la remettrais.</p>
-      <button type="button" class="danger" data-lang-remove style="justify-self:start">${icon('trash', 14)} ${removing ? `Confirmer : retirer ${esc(languageLabel(f.lang))}` : 'Retirer la langue'}</button></section>`}
-    <div class="form-actions"><button class="primary" type="submit">Enregistrer ${esc(languageLabel(f.lang))}</button></div>
-  </form>`;
+    <div class="form-actions">${f.main ? '' : `<button type="button" class="danger small" data-lang-remove>${icon('trash', 14)} ${removing ? `Confirmer : retirer ${esc(languageLabel(f.lang))}` : 'Retirer la langue'}</button>`}
+      <button class="primary" type="submit">Enregistrer ${esc(languageLabel(f.lang))}</button></div>
+  </form></details></section>`;
+}
+
+/** Enregistre les horaires d'une langue tout de suite (relue avant, pour ne rien écraser). */
+async function saveSlots(p: Project, lang: string, slots: Slot[] | null) {
+  try {
+    const f = await api.languageForm(p.id, lang);
+    f.slots = slots;
+    await api.languageSave(p.id, f);
+    if (l.form && l.formFor === keyOf(p.id, lang)) l.form.slots = slots;
+    notify(slots ? `Rythme enregistré : ${slotText(slots) || 'aucun horaire'}` : `${languageLabel(lang)} reprend les horaires de la langue principale`);
+    await refreshApp();
+  } catch (e) {
+    notify(String(e), 'error');
+  }
+}
+
+/** Clic dans le Rythme : un jour, un horaire en plus ou en moins, ou les horaires de la langue principale. */
+async function onRhythm(t: HTMLElement, p: Project) {
+  const f = l.form;
+  if (!f || l.formFor !== keyOf(p.id, tabOf(p))) return false;
+  const copy = () => (f.slots ?? []).map((x) => ({ days: [...x.days], time: x.time }));
+  const day = t.closest<HTMLElement>('[data-rs-day]')?.dataset.rsDay;
+  if (day) {
+    const [i, d] = day.split('|').map(Number);
+    const slots = copy();
+    const days = new Set(slots[i].days);
+    if (days.has(d)) days.delete(d);
+    else days.add(d);
+    if (!days.size) {
+      notify('Garde au moins un jour, ou retire l’horaire', 'error');
+      return true;
+    }
+    slots[i].days = [...days].sort((a, b) => a - b);
+    await saveSlots(p, f.lang, slots);
+    return true;
+  }
+  if (t.closest('[data-rs-add]')) {
+    await saveSlots(p, f.lang, [...copy(), { days: [1, 2, 3, 4, 5, 6, 7], time: '18:30' }]);
+    return true;
+  }
+  const remove = t.closest<HTMLElement>('[data-rs-remove]')?.dataset.rsRemove;
+  if (remove != null) {
+    await saveSlots(p, f.lang, copy().filter((_, i) => i !== Number(remove)));
+    return true;
+  }
+  if (t.closest('[data-rs-own]')) {
+    const own = f.inheritedSlots.map((x) => ({ days: [...x.days], time: x.time }));
+    await saveSlots(p, f.lang, own.length ? own : [{ days: [1, 2, 3, 4, 5, 6, 7], time: '18:30' }]);
+    return true;
+  }
+  if (t.closest('[data-rs-inherit]')) {
+    await saveSlots(p, f.lang, null);
+    return true;
+  }
+  return false;
 }
 
 /** Relit la page dans `l.form`. */
@@ -198,13 +248,6 @@ function collect(root: HTMLElement) {
   root.querySelectorAll<HTMLTextAreaElement>('[data-lang-lines]').forEach((el) => (rec[el.dataset.langLines!] = el.value.split('\n').map((x) => x.trim()).filter(Boolean)));
   root.querySelectorAll<HTMLInputElement>('[data-lang-words]').forEach((el) => (rec[el.dataset.langWords!] = el.value.split(/\s+/).filter(Boolean)));
   f.profile = f.profile || null;
-  const slotRows = [...root.querySelectorAll<HTMLElement>('.slot-row')];
-  if (f.slots && slotRows.length) {
-    f.slots = slotRows.map((row) => ({
-      days: [...row.querySelectorAll<HTMLInputElement>('[data-slot-day]:checked')].map((el) => Number(el.value)),
-      time: row.querySelector<HTMLInputElement>('[data-slot-time]')?.value || '18:30',
-    }));
-  }
   f.sites = [...root.querySelectorAll<HTMLElement>('.site-row')].map((row, i) => {
     const v = (field: string) => row.querySelector<HTMLInputElement>(`[data-field="${field}"]`)?.value.trim() ?? '';
     return { id: f.sites[i]?.id ?? '', kind: v('kind'), label: v('label'), url: v('url'), user: v('user') || null };
@@ -235,6 +278,13 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
       rerender();
       return;
     }
+    const adding = t.closest<HTMLElement>('[data-lang-adding]');
+    if (adding) {
+      l.adding = adding.dataset.langAdding === 'on';
+      rerender();
+      return;
+    }
+    if (await onRhythm(t, p)) return;
     if (t.closest('[data-lang-add]')) {
       const custom = document.querySelector<HTMLInputElement>('[data-lang-custom]')?.value.trim() ?? '';
       const lang = custom || document.querySelector<HTMLSelectElement>('[data-lang-new]')?.value || '';
@@ -246,7 +296,8 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
         await api.languageAdd(p.id, lang);
         l.preparing.add(`${p.id}@${lang}`);
         l.options.delete(p.id);
-        notify(`${languageLabel(lang)} ajouté, en pause, sur le compte ${p.id}-${lang}. Claude écrit ses textes (une minute environ) ; connecte ses réseaux (page Réseaux) puis active-la.`);
+        l.adding = false;
+        notify(`${languageLabel(lang)} ajouté, en pause, sur le compte ${p.id}-${lang}. Iris écrit ses textes (une minute environ) ; relie ses réseaux (Réglages du projet) puis active-la.`);
         await reload(p, lang);
       } catch (e) {
         notify(String(e), 'error');
@@ -260,7 +311,7 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
       try {
         await api.languagePrepare(p.id, f.lang);
         l.preparing.add(`${p.id}@${f.lang}`);
-        notify(`Claude écrit les textes en ${languageLabel(f.lang)} (une minute environ)`);
+        notify(`Iris écrit les textes en ${languageLabel(f.lang)} (une minute environ)`);
         rerender();
       } catch (e) {
         notify(String(e), 'error');
@@ -292,14 +343,6 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
       } catch (e) {
         notify(String(e), 'error');
       }
-    } else if (t.closest('[data-slot-add]')) {
-      collect(root);
-      f.slots = [...(f.slots ?? []), { days: [1, 2, 3, 4, 5, 6, 7], time: '18:30' }];
-      rerender();
-    } else if (t.closest('[data-slot-remove]')) {
-      collect(root);
-      f.slots?.splice(Number(t.closest<HTMLElement>('[data-slot-remove]')!.dataset.slotRemove), 1);
-      rerender();
     } else if (t.closest('[data-site-add]')) {
       collect(root);
       f.sites.push({ id: '', label: '', url: '', kind: 'site' });
@@ -310,16 +353,26 @@ export function initLanguages(toast: typeof notify, refresh: () => Promise<void>
       rerender();
     }
   });
+  document.addEventListener('toggle', (ev) => {
+    const d = ev.target as HTMLElement;
+    if (d.matches?.('[data-lang-detail]')) l.detail = (d as HTMLDetailsElement).open;
+  }, true);
   document.addEventListener('change', (ev) => {
     const t = ev.target as HTMLElement;
+    const time = t.closest<HTMLInputElement>('[data-rs-time]');
+    const p = project();
+    if (time && p && l.form && time.value) {
+      const slots = (l.form.slots ?? []).map((x) => ({ days: [...x.days], time: x.time }));
+      const i = Number(time.dataset.rsTime);
+      if (slots[i] && slots[i].time !== time.value) {
+        slots[i].time = time.value;
+        void saveSlots(p, l.form.lang, slots);
+      }
+      return;
+    }
     const root = formRoot();
     if (!root || !l.form || !root.contains(t)) return;
-    if (t.matches('[data-lang-own-slots]')) {
-      collect(root);
-      l.form.slots = (t as HTMLInputElement).checked ? l.form.inheritedSlots.map((s) => ({ days: [...s.days], time: s.time })) : null;
-      if (l.form.slots && !l.form.slots.length) l.form.slots = [{ days: [1, 2, 3, 4, 5, 6, 7], time: '18:30' }];
-      rerender();
-    } else if (t.matches('.site-row [data-field="kind"]')) {
+    if (t.matches('.site-row [data-field="kind"]')) {
       collect(root);
       rerender();
     }

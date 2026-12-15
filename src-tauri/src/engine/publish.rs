@@ -1,9 +1,9 @@
 //! Envoi d'un post sur ses réseaux et suivi. Un réseau connecté dans l'app part en direct :
 //! YouTube programmé chez YouTube, TikTok en brouillon le jour J, Instagram et X publiés par
-//! l'app à l'heure prévue (due.rs). Les autres passent par Upload-Post, sauf Instagram qu'aucun
-//! des deux ne couvre : il est à publier à la main (unlinked.rs).
+//! l'app à l'heure prévue (due.rs). Un Instagram pas connecté est à publier à la main (unlinked.rs) ;
+//! un autre réseau sans compte relié ne part pas.
 
-use anyhow::{anyhow, Result};
+use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Tz;
 use std::collections::{BTreeMap, HashMap};
@@ -15,7 +15,6 @@ use super::connections;
 use super::journal::Logger;
 use super::state::{self, key, Direct, DirectState, PostState, Status};
 use super::time::local_date;
-use super::uploadpost::{self, VideoRequest};
 use super::workspace::Workspace;
 use super::{instagram, tiktok, unlinked, youtube};
 
@@ -41,8 +40,6 @@ pub(super) fn local(tz: Tz, t: DateTime<Utc>) -> String {
 /// Clients ouverts à la demande pendant un passage, un par compte.
 pub struct Publishers<'a> {
     pub(super) ws: &'a Workspace,
-    pub(super) upload: Option<uploadpost::Client>,
-    upload_accounts: HashMap<String, Result<Vec<String>, String>>,
     youtube: HashMap<String, Result<youtube::Client, String>>,
     tiktok: HashMap<String, Result<tiktok::Client, String>>,
     instagram: HashMap<String, Result<instagram::Client, String>>,
@@ -52,17 +49,15 @@ impl<'a> Publishers<'a> {
     pub fn new(ws: &'a Workspace) -> Result<Self> {
         Ok(Self {
             ws,
-            upload: config::api_key(ws).map(uploadpost::Client::new).transpose()?,
-            upload_accounts: HashMap::new(),
             youtube: HashMap::new(),
             tiktok: HashMap::new(),
             instagram: HashMap::new(),
         })
     }
 
-    /// Un moyen de publier existe : clé Upload-Post ou compte connecté en direct.
+    /// Un moyen de publier existe : un compte relié sur au moins un réseau.
     pub fn any(&self) -> bool {
-        self.upload.is_some() || connections::status(self.ws).connections.values().any(|a| !a.is_empty())
+        connections::status(self.ws).connections.values().any(|a| !a.is_empty())
     }
 
     pub(super) async fn youtube(&mut self, account: &str) -> Result<&youtube::Client, String> {
@@ -89,25 +84,6 @@ impl<'a> Publishers<'a> {
         self.instagram[account].as_ref().map_err(Clone::clone)
     }
 
-    /// Upload-Post publie-t-il ce réseau avec ce profil ? `None` s'il ne répond pas.
-    pub(super) async fn upload_covers(&mut self, profile: Option<&str>, network: &str) -> Option<bool> {
-        let Some(profile) = profile.filter(|_| self.upload.is_some()) else {
-            return Some(false);
-        };
-        self.upload_connected(profile).await.ok().map(|on| on.iter().any(|p| p == network))
-    }
-
-    /// Réseaux connectés dans un profil Upload-Post.
-    async fn upload_connected(&mut self, profile: &str) -> Result<Vec<String>, String> {
-        let Some(client) = &self.upload else {
-            return Err("pas de clé Upload-Post".into());
-        };
-        if !self.upload_accounts.contains_key(profile) {
-            let r = client.accounts(profile).await.map(|a| a.into_iter().filter(|a| a.connected).map(|a| a.platform).collect()).map_err(|e| format!("{e:#}"));
-            self.upload_accounts.insert(profile.to_string(), r);
-        }
-        self.upload_accounts[profile].clone()
-    }
 }
 
 /// Envoie un post sur tous ses réseaux (vidéo déjà rendue).
@@ -128,7 +104,7 @@ pub async fn schedule(
     let account = config::account_for(studio, game, post);
     let caps = captions::build(game, post);
     let mut direct = BTreeMap::new();
-    let mut via_upload = Vec::new();
+    let mut unlinked_nets = Vec::new();
     let mut problems = Vec::new();
     // Vidéo YouTube déjà envoyée pour ce créneau par un passage interrompu : on la garde.
     let previous = state::load(ws)?
@@ -173,67 +149,34 @@ pub async fn schedule(
                 let manual = draft(&p);
                 direct.insert(p, Direct::new(DirectState::Waiting, &account, None).manual(manual));
             }
-            _ => via_upload.push(p),
+            _ => unlinked_nets.push(p),
         }
     }
-    // Instagram sans connexion directe ni Upload-Post qui le couvre : à publier à la main.
-    if via_upload.iter().any(|p| p == unlinked::NETWORK) && unlinked::needed(pubs, studio, game, post).await == Some(true) {
-        via_upload.retain(|p| p != unlinked::NETWORK);
+    // Instagram sans compte connecté : à publier à la main.
+    if unlinked_nets.iter().any(|p| p == unlinked::NETWORK) && unlinked::needed(ws, studio, game, post) {
+        unlinked_nets.retain(|p| p != unlinked::NETWORK);
         direct.insert(unlinked::NETWORK.to_string(), unlinked::entry(&account));
     }
-
-    let mut job = None;
-    let mut via_upload_done = Vec::new();
-    if !via_upload.is_empty() {
-        match (pubs.upload.is_some(), config::profile_for(studio, game, post)) {
-            (false, _) if direct.is_empty() => problems.push(format!("{} : ni connexion directe, ni clé Upload-Post", labels(&via_upload))),
-            (false, _) => log.info(format!("{k} : {} non publié (ni connexion directe, ni clé Upload-Post)", labels(&via_upload))),
-            (true, None) => problems.push("aucun profil Upload-Post (ni celui du jeu, ni le compte studio)".into()),
-            (true, Some(profile)) => match pubs.upload_connected(&profile).await {
-                Err(e) => problems.push(e),
-                Ok(connected) => {
-                    let (on, off): (Vec<String>, Vec<String>) = via_upload.into_iter().partition(|p| connected.contains(p));
-                    if !off.is_empty() {
-                        log.info(format!("{k} : {} pas connecté dans le profil Upload-Post « {profile} »", labels(&off)));
-                    }
-                    if !on.is_empty() {
-                        let request = VideoRequest {
-                            profile: profile.clone(),
-                            platforms: on.clone(),
-                            video: video.to_path_buf(),
-                            captions: caps.clone(),
-                            scheduled: slot,
-                            external_id: k.clone(),
-                            idempotency_key: format!("{unit}-{}-{}", post.id, slot.timestamp()),
-                            facebook_page_id: game.facebook_page_id.clone(),
-                        };
-                        let client = pubs.upload.as_ref().ok_or_else(|| anyhow!("client Upload-Post absent"))?;
-                        match client.schedule_video(&request).await {
-                            Ok(id) => {
-                                job = Some(id);
-                                via_upload_done = on;
-                            }
-                            Err(e) => problems.push(format!("Upload-Post : {e:#}")),
-                        }
-                    }
-                }
-            },
+    // Les autres réseaux sans compte relié ne partent pas.
+    if !unlinked_nets.is_empty() {
+        if direct.is_empty() {
+            problems.push(format!("{} : aucun compte relié", labels(&unlinked_nets)));
+        } else {
+            log.info(format!("{k} : {} non publié (aucun compte relié)", labels(&unlinked_nets)));
         }
     }
 
-    if direct.is_empty() && job.is_none() {
+    if direct.is_empty() {
         let msg = if problems.is_empty() { "aucun réseau du projet n'est connecté".to_string() } else { problems.join(" ; ") };
         state::update_post(ws, &k, |e| e.last_error = Some(msg.clone()))?;
         log.error(format!("{k} : {msg}"));
         return Ok(());
     }
-    let mut platforms: Vec<String> = direct.keys().cloned().collect();
-    platforms.extend(via_upload_done.iter().cloned());
+    let platforms: Vec<String> = direct.keys().cloned().collect();
     let error = (!problems.is_empty()).then(|| problems.join(" ; "));
     state::update_post(ws, &k, |e| {
         e.status = Some(Status::Scheduled);
         e.slot = Some(slot);
-        e.job_id = job.clone();
         e.platforms = platforms.clone();
         e.direct = direct.clone();
         e.results.clear();
@@ -255,10 +198,7 @@ pub async fn schedule(
         None => {}
     }
     if direct.contains_key("x") {
-        routes.push("X par Claude dans Chrome à l'heure prévue".to_string());
-    }
-    if !via_upload_done.is_empty() {
-        routes.push(format!("{} via Upload-Post", labels(&via_upload_done)));
+        routes.push("X par Iris dans Chrome à l'heure prévue".to_string());
     }
     log.info(format!("Programmé : {k} le {} — {}", local(tz, slot), routes.join(", ")));
     for p in &problems {
@@ -326,13 +266,9 @@ pub async fn send_tiktok_drafts(pubs: &mut Publishers<'_>, tz: Tz, daily: bool, 
     Ok(())
 }
 
-/// Annule ce qui peut l'être : programmation Upload-Post, vidéo YouTube encore privée.
+/// Annule ce qui peut l'être : la vidéo YouTube encore privée.
 /// Un brouillon TikTok déjà dans la boîte de réception ne se retire que depuis l'app TikTok.
 pub async fn cancel(ws: &Workspace, entry: &PostState) -> Result<()> {
-    if let Some(job) = &entry.job_id {
-        let api_key = config::api_key(ws).ok_or_else(|| anyhow!("Clé API absente : impossible d'annuler la programmation"))?;
-        uploadpost::Client::new(api_key)?.cancel(job).await?;
-    }
     if let Some(d) = entry.direct.get("youtube").filter(|d| matches!(d.state, DirectState::Scheduled | DirectState::Draft)) {
         if let Some(id) = &d.id {
             youtube::Client::for_account(ws, &d.account).await?.delete(id).await?;

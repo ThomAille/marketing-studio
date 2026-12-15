@@ -1,6 +1,7 @@
-//! Classement des commentaires et rédaction des réponses par Claude (`claude -p`), avec la fiche
+//! Classement des commentaires et réponses proposées par Claude (`claude -p`), avec la fiche
 //! produit, le positionnement (ton, ce qu'on ne dit jamais) et le post. Tant que la solution d'une
 //! énigme n'est pas publiée, Claude ne la reçoit pas : il ne peut ni la dévoiler ni la confirmer.
+//! Seulement sur demande (« Analyser les commentaires ») ; chaque réponse attend la validation.
 
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -14,9 +15,6 @@ use crate::engine::generate::{json_array, run_claude};
 use crate::engine::locale::{language_name, language_rule};
 use crate::engine::strategy;
 use crate::engine::workspace::Workspace;
-
-/// Longueur maximale d'une réponse envoyée sans relecture.
-const AUTO_MAX_CHARS: usize = 280;
 
 pub struct Input<'a> {
     pub game: &'a Game,
@@ -45,10 +43,10 @@ pub struct Verdict {
     pub note: Option<String>,
 }
 
+/// Le sort d'un commentaire classé : écarté, ou une réponse proposée (avec ce qu'il faut savoir).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
-    Auto,
-    Draft(String),
+    Propose(Option<String>),
     Ignore(&'static str),
 }
 
@@ -96,9 +94,9 @@ fn reveals_verdict(reply: &str) -> bool {
     VERDICT_WORDS.iter().any(|w| r.contains(w))
 }
 
-/// Ce qu'on fait d'un commentaire classé. `auto` : interrupteur du projet ; `answered` : le compte
-/// a déjà répondu dans ce fil ; `revealed` : la solution de l'énigme est publiée.
-pub fn decide(v: &Verdict, auto: bool, answered: bool, revealed: bool) -> Action {
+/// Ce qu'on fait d'un commentaire classé. `answered` : le compte a déjà répondu dans ce fil ;
+/// `revealed` : la solution de l'énigme est publiée.
+pub fn decide(v: &Verdict, answered: bool, revealed: bool) -> Action {
     match v.kind {
         Kind::Spam => return Action::Ignore("spam"),
         Kind::Insult => return Action::Ignore("insulte"),
@@ -107,23 +105,13 @@ pub fn decide(v: &Verdict, auto: bool, answered: bool, revealed: bool) -> Action
     if answered {
         return Action::Ignore("fil déjà répondu");
     }
-    let simple = matches!(v.kind, Kind::RiddleAnswer | Kind::Thanks | Kind::QuestionKnown);
     let Some(reply) = v.reply.as_deref().map(str::trim).filter(|r| !r.is_empty()) else {
-        return Action::Draft(format!("{} : réponse à écrire", v.kind.label()));
+        return Action::Propose(Some("pas de réponse proposée : à écrire toi-même".into()));
     };
-    if !simple {
-        return Action::Draft(v.kind.label().to_string());
-    }
-    if !auto {
-        return Action::Draft(format!("{} (réponses automatiques coupées)", v.kind.label()));
-    }
-    if reply.chars().count() > AUTO_MAX_CHARS {
-        return Action::Draft(format!("{} : réponse trop longue pour partir seule", v.kind.label()));
-    }
     if v.kind == Kind::RiddleAnswer && !revealed && reveals_verdict(reply) {
-        return Action::Draft("la réponse proposée confirme ou infirme avant la solution".into());
+        return Action::Propose(Some("attention : la réponse proposée confirme ou infirme avant la solution".into()));
     }
-    Action::Auto
+    Action::Propose(v.note.as_deref().map(str::trim).filter(|n| !n.is_empty()).map(String::from))
 }
 
 fn post_text(p: &Post) -> serde_json::Value {
@@ -198,28 +186,23 @@ mod tests {
     }
 
     #[test]
-    fn only_simple_cases_leave_alone() {
-        assert_eq!(decide(&v(Kind::Thanks, Some("Merci à toi !")), true, false, false), Action::Auto);
-        assert_eq!(decide(&v(Kind::QuestionKnown, Some("Oui, sur iPhone et iPad.")), true, false, false), Action::Auto);
-        assert!(matches!(decide(&v(Kind::Bug, Some("On regarde ça")), true, false, false), Action::Draft(_)));
-        assert!(matches!(decide(&v(Kind::QuestionUnknown, None), true, false, false), Action::Draft(_)));
-        assert_eq!(decide(&v(Kind::Spam, None), true, false, false), Action::Ignore("spam"));
-        assert_eq!(decide(&v(Kind::Insult, Some("…")), true, false, false), Action::Ignore("insulte"));
-        assert_eq!(decide(&v(Kind::Thanks, Some("Merci")), true, true, false), Action::Ignore("fil déjà répondu"));
-        assert!(matches!(decide(&v(Kind::Thanks, Some("Merci")), false, false, false), Action::Draft(_)));
-        let long = "a".repeat(300);
-        assert!(matches!(decide(&v(Kind::Thanks, Some(&long)), true, false, false), Action::Draft(_)));
+    fn spam_insults_and_answered_threads_are_set_aside() {
+        assert_eq!(decide(&v(Kind::Spam, None), false, false), Action::Ignore("spam"));
+        assert_eq!(decide(&v(Kind::Insult, Some("…")), false, false), Action::Ignore("insulte"));
+        assert_eq!(decide(&v(Kind::Thanks, Some("Merci")), true, false), Action::Ignore("fil déjà répondu"));
+        assert_eq!(decide(&v(Kind::Thanks, Some("Merci à toi !")), false, false), Action::Propose(None));
+        assert!(matches!(decide(&v(Kind::QuestionUnknown, None), false, false), Action::Propose(Some(n)) if n.contains("à écrire")));
     }
 
     #[test]
-    fn riddle_answers_never_get_a_verdict_before_the_solution() {
+    fn riddle_replies_that_give_the_verdict_too_soon_are_flagged() {
         let neutral = v(Kind::RiddleAnswer, Some("Belle enquête ! La réponse arrive demain dans la prochaine vidéo 👀"));
-        assert_eq!(decide(&neutral, true, false, false), Action::Auto);
+        assert_eq!(decide(&neutral, false, false), Action::Propose(None));
         for r in ["Bravo, c'est le mage !", "Raté…", "Well done!", "Nope, try again", "¡Correcto!"] {
-            assert!(matches!(decide(&v(Kind::RiddleAnswer, Some(r)), true, false, false), Action::Draft(_)), "{r}");
+            assert!(matches!(decide(&v(Kind::RiddleAnswer, Some(r)), false, false), Action::Propose(Some(n)) if n.starts_with("attention")), "{r}");
         }
         // Une fois la solution publiée, on peut dire si c'est juste.
-        assert_eq!(decide(&v(Kind::RiddleAnswer, Some("Bravo, c'était bien le mage !")), true, false, true), Action::Auto);
+        assert_eq!(decide(&v(Kind::RiddleAnswer, Some("Bravo, c'était bien le mage !")), false, true), Action::Propose(None));
     }
 
     #[test]
@@ -277,7 +260,7 @@ mod tests {
         let input = Input { game, post, riddle: true, solution: None, fresh: &fresh, judge: &[] };
         let verdicts = classify(&ws, &ctx.studio, &input).await.unwrap();
         for v in &verdicts {
-            eprintln!("{} {:?} {:?} {:?} → {:?}", v.id, v.kind, v.language, v.reply, decide(v, true, false, false));
+            eprintln!("{} {:?} {:?} {:?} → {:?}", v.id, v.kind, v.language, v.reply, decide(v, false, false));
         }
         assert_eq!(verdicts.len(), 6);
     }

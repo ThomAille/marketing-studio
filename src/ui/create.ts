@@ -3,23 +3,34 @@ import { attachChat, detachChat, suspendAtelier } from './atelier';
 import { $, paint, painted } from './atelierState';
 import { carouselApi, type ContentKind } from './carouselApi';
 import { closeCreating, creatingIn, openCarousel, openCreating } from './carouselState';
-import { prefillChat, sendChat, setChatContext } from './chat';
+import { resetChat, sendChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks } from './chatState';
 import { fences } from './chatView';
-import { KIND_OF, bestNetwork, createEmptyChat, createSide, createWork, ficheView, kindOf, type Fiche } from './createView';
+import { KIND_OF, askHint, bestNetwork, createOpts, createOut, createWork, ficheView, kindOf, kindsFor, type Fiche } from './createView';
+import { SHORT } from './networksPage';
 import { audienceName } from './audiences';
 import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { offerLabel } from './products';
-import { app, currentProject, loadStrategy, toast } from './state';
+import { app, currentProject, goProject, loadStrategy, toast } from './state';
 
 /**
- * « Créer un contenu », dans l'Atelier : la conversation avec OpenClaudia (contexte « <projet>/creer/contenu »)
- * à gauche, les formats et les idées de la stratégie à droite. Le choix (une fiche de Claude, une idée, un
- * format) crée le contenu, l'ouvre dans son éditeur, et la conversation l'y suit.
+ * « Créer avec Iris », dans l'Atelier : une question (« Qu'est-ce qu'on raconte ? »), le format et les réseaux
+ * imposés ou non, et Iris propose trois pistes (des fiches ```contenu de la conversation « <projet>/creer/contenu »).
+ * Sans pistes, la réserve d'idées. Le choix (une piste, une idée, un format vide) crée le contenu, l'ouvre dans
+ * son éditeur, et la conversation l'y suit. La conversation reste dépliable sous les pistes.
  */
 
-const K = { mounted: '', making: null as ContentKind | null, prefill: null as string | null };
+const K = {
+  mounted: '',
+  making: null as ContentKind | null,
+  prefill: null as string | null,
+  /** Le format imposé ('' : Iris choisit) et les réseaux visés. */
+  kind: '' as ContentKind | '',
+  nets: new Set<string>(),
+  /** « Proposer 3 pistes » envoyé : les cartes d'attente jusqu'à la fin de la réponse. */
+  asking: false,
+};
 const hooks = { refresh: async () => {}, rerender: () => {} };
 
 export const creationContext = (project: string) => `${project}/creer/contenu`;
@@ -52,17 +63,51 @@ export function createRouteChanged() {
 async function ensureChat(p: Project) {
   const context = creationContext(p.id);
   if (chat.context !== context) await setChatContext(context);
-  if (K.prefill && chat.context === context) {
-    prefillChat(K.prefill);
-    K.prefill = null;
-  }
   paint(
     $('#atelier-chat-note'),
-    chat.context === context ? '' : '<p class="chat-elsewhere">Claude répond dans une autre conversation : celle de création s’ouvrira à la fin de sa réponse.</p>',
+    chat.context === context ? '' : '<p class="chat-elsewhere">Iris répond dans une autre conversation : celle de création s’ouvrira à la fin de sa réponse.</p>',
   );
 }
 
-/** Page de l'Atelier quand « Créer un contenu » y est ouvert (appelée à chaque rendu de l'app). */
+/** Les fiches de la dernière réponse d'Iris dans la conversation de création : les pistes. */
+function pistes(p: Project): Fiche[] {
+  if (chat.context !== creationContext(p.id)) return [];
+  const last = [...chat.items].reverse().find((i) => i.kind === 'text');
+  if (!last || last.kind !== 'text' || last.author !== 'claude') return [];
+  const out: Fiche[] = [];
+  for (const m of last.text.matchAll(/```contenu[^\n]*\n([\s\S]*?)```/g)) {
+    try {
+      const f = JSON.parse(m[1]) as Fiche;
+      if (f && typeof f === 'object' && !Array.isArray(f)) out.push(f);
+    } catch {
+      /* une fiche illisible reste dans la conversation */
+    }
+  }
+  return out;
+}
+
+/** Ce qui change sans remonter la page : les options, les pistes ou la réserve, la conversation. */
+function paintCreate(p: Project) {
+  const s = strategyOf(p);
+  const videos = makesVideos(p.formats);
+  const mine = chat.context === creationContext(p.id);
+  const talking = mine && chat.busy;
+  if (K.asking && !talking) K.asking = false;
+  const found = pistes(p);
+  paint($('#cr-opts'), createOpts(p, kindsFor(p, videos), K.kind, K.nets, (n) => SHORT[n] ?? n.slice(0, 2).toUpperCase(), talking || !!K.making));
+  paint($('#cr-out'), createOut(p, s, videos, { asking: K.asking && talking, pistes: K.asking ? [] : found, making: K.making, talking }));
+  $('#cr-ask')?.setAttribute('placeholder', askHint(s, videos));
+  $('#cr-iris')?.setAttribute('state', talking ? (chat.streaming ? 'flying' : 'thinking') : found.length ? 'ready' : 'awake');
+  const talk = $('#cr-talk') as HTMLDetailsElement | null;
+  if (!talk) return;
+  const count = mine ? chat.items.filter((i) => i.kind === 'text').length : 0;
+  talk.hidden = mine && !count && !chat.busy;
+  paint($('#cr-talk-count'), count ? `${count} message${count > 1 ? 's' : ''}` : '');
+  // Iris attend une réponse, ou a répondu sans pistes : la conversation s'ouvre.
+  if ((chat.requests.length && mine) || (mine && count && !found.length && !talking) || !mine) talk.open = true;
+}
+
+/** Page de l'Atelier quand « Créer avec Iris » y est ouvert (appelée à chaque rendu de l'app). */
 export function renderCreate() {
   const root = $('#view-atelier');
   const p = currentProject();
@@ -72,11 +117,43 @@ export function renderCreate() {
     painted.delete(root);
     root.innerHTML = createWork(p);
     K.mounted = p.id;
-    document.body.classList.add('atelier-open');
+    K.kind = '';
+    K.nets = new Set(p.platforms);
+    K.asking = false;
+    // Une page, pas un éditeur plein écran : le menu du projet reste là.
+    document.body.classList.remove('atelier-open');
     attachChat();
   }
+  if (K.prefill) {
+    const ask = $('#cr-ask') as HTMLTextAreaElement | null;
+    if (ask) ask.value = K.prefill;
+    K.prefill = null;
+    ask?.focus();
+  }
   void ensureChat(p);
-  paint($('#cr-side'), createSide(p, strategyOf(p), makesVideos(p.formats), K.making));
+  paintCreate(p);
+}
+
+/** « Proposer 3 pistes » : la demande part dans la conversation de création, avec le format et les réseaux imposés. */
+function propose(p: Project, again = false) {
+  const context = creationContext(p.id);
+  if (chat.context !== context) return toast('Iris répond dans une autre conversation : attends la fin de sa réponse', 'error');
+  if (chat.busy) return toast('Attends la fin de la réponse d’Iris', 'error');
+  const ask = $('#cr-ask') as HTMLTextAreaElement | null;
+  const k = K.kind ? kindOf(K.kind) : null;
+  const nets = p.platforms.filter((n) => K.nets.has(n));
+  if (p.platforms.length && !nets.length) return toast('Garde au moins un réseau', 'error');
+  const rules = [
+    k ? `toutes en ${k.label.toLowerCase()} (\`${k.id}\`)` : 'le format qui sert le mieux chaque sujet',
+    nets.length && nets.length < p.platforms.length ? `pour ${nets.map(netName).join(', ')} seulement` : '',
+  ].filter(Boolean).join(', ');
+  const text = again
+    ? `Trois autres pistes, différentes des premières.\n\n— Proposer 3 pistes : ${rules}.`
+    : `${ask?.value.trim() || 'Ce qui servirait le plus le projet en ce moment, d’après la stratégie et les échos.'}\n\n— Proposer 3 pistes : ${rules}.`;
+  K.asking = true;
+  void sendChat(text);
+  if (ask && !again) ask.value = '';
+  paintCreate(p);
 }
 
 // ---------------------------------------------------------------- créer
@@ -86,7 +163,7 @@ type Make = { channel?: string | null; title?: string | null; idea?: string | nu
 async function make(p: Project, kind: ContentKind, o: Make) {
   if (K.making) return;
   if (kind === 'video' && !makesVideos(p.formats)) return toast('Ce projet ne fait pas de vidéo : choisis un autre format', 'error');
-  if (chat.busy && chat.context === creationContext(p.id)) return toast('Attends la fin de la réponse de Claude', 'error');
+  if (chat.busy && chat.context === creationContext(p.id)) return toast('Attends la fin de la réponse d’Iris', 'error');
   K.making = kind;
   if (createShown()) renderCreate();
   try {
@@ -157,7 +234,10 @@ function onClick(t: HTMLElement) {
   const open = data('data-create-open');
   if (open) {
     openCreating(open);
-    return hooks.rerender();
+    // Depuis le bas du menu du projet, la création s'ouvre aussi depuis une autre page.
+    if (app.route.view === 'project' && app.route.id === open && app.route.page === 'atelier') return hooks.rerender();
+    localStorage.setItem(`page:${open}`, 'atelier');
+    return goProject(open, 'atelier');
   }
   const p = currentProject();
   if (!p) return;
@@ -166,13 +246,28 @@ function onClick(t: HTMLElement) {
     try {
       return fromFiche(p, JSON.parse(fiche) as Fiche);
     } catch {
-      return toast('Fiche illisible : demande à Claude de la réécrire', 'error');
+      return toast('Fiche illisible : demande à Iris de la réécrire', 'error');
     }
   }
   // Une idée se crée depuis la page de création ou depuis le tableau Contenus.
   const idea = data('data-create-idea');
   if (idea) return fromIdea(p, idea);
-  if (!t.closest('.cr-work')) return;
+  if (!t.closest('.cr-page')) return;
+  const kindSet = t.closest<HTMLElement>('[data-cr-kind]');
+  if (kindSet) {
+    K.kind = (kindSet.dataset.crKind ?? '') as ContentKind | '';
+    return paintCreate(p);
+  }
+  const net = data('data-cr-net');
+  if (net) {
+    if (K.nets.has(net)) K.nets.delete(net);
+    else K.nets.add(net);
+    return paintCreate(p);
+  }
+  if (t.closest('[data-cr-again]')) return propose(p, true);
+  if (t.closest('[data-cr-reset]')) {
+    return void resetChat(creationContext(p.id)).then(() => paintCreate(p), (e) => toast(String(e), 'error'));
+  }
   if (t.closest('[data-create-back]')) {
     closeCreating(p.id);
     return hooks.rerender();
@@ -197,10 +292,23 @@ export function initCreate(refresh: () => Promise<void>, rerender: () => void) {
   hooks.refresh = refresh;
   hooks.rerender = rerender;
   fences.contenu = fiche;
-  const before = chatHooks.emptyView;
-  chatHooks.emptyView = (context) => {
+  const rendered = chatHooks.rendered;
+  chatHooks.rendered = () => {
+    rendered();
     const p = currentProject();
-    return p && context === creationContext(p.id) ? createEmptyChat(strategyOf(p)) : (before?.(context) ?? null);
+    if (p && createShown() && K.mounted === p.id) paintCreate(p);
   };
   document.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
+  document.addEventListener('submit', (ev) => {
+    if ((ev.target as HTMLElement).id !== 'cr-form') return;
+    ev.preventDefault();
+    const p = currentProject();
+    if (p) propose(p);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if ((ev.target as HTMLElement).id !== 'cr-ask' || ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
+    ev.preventDefault();
+    const p = currentProject();
+    if (p) propose(p);
+  });
 }

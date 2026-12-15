@@ -45,6 +45,27 @@ pub struct Look {
     /// Logo et fond de l'écran de fin : des visuels de la médiathèque.
     pub icon: Option<String>,
     pub backdrop: Option<String>,
+    /// L'identité propre aux vidéos ; absente : elles reprennent celle-ci.
+    #[serde(default)]
+    pub video: Option<VideoLook>,
+}
+
+/// Couleurs, polices (comme `assets.fonts` les désigne) et tailles des vidéos, quand elles ont les leurs.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoLook {
+    pub gold: String,
+    pub accent: String,
+    pub ink: String,
+    pub parchment: String,
+    #[serde(default)]
+    pub shade: Option<String>,
+    pub font: String,
+    pub title_font: String,
+    #[serde(default)]
+    pub title_scale: Option<f32>,
+    #[serde(default)]
+    pub text_scale: Option<f32>,
 }
 
 #[derive(Serialize)]
@@ -85,6 +106,17 @@ fn look_of(game: &Game) -> Look {
         title_font: source(&game.brand.title_font),
         icon: game.end_card.icon.clone(),
         backdrop: game.end_card.backdrop.clone(),
+        video: game.brand.video.as_ref().map(|v| VideoLook {
+            gold: v.gold.clone(),
+            accent: v.accent.clone(),
+            ink: v.ink.clone(),
+            parchment: v.parchment.clone(),
+            shade: v.shade.clone(),
+            font: source(&v.font),
+            title_font: source(&v.title_font),
+            title_scale: v.title_scale,
+            text_scale: v.text_scale,
+        }),
     }
 }
 
@@ -172,12 +204,28 @@ pub fn save(ws: &Workspace, project: &str, look: &Look) -> Result<Saved> {
             }
         }
     }
-    for (label, source) in [("Police des textes", &look.font), ("Police du titre", &look.title_font)] {
+    let mut sources = vec![("Police des textes", &look.font), ("Police du titre", &look.title_font)];
+    if let Some(v) = &look.video {
+        sources.extend([("Police des textes des vidéos", &v.font), ("Police des titres des vidéos", &v.title_font)]);
+    }
+    for (label, source) in sources {
         let path = config::font_path(ws, &game, source);
         if !path.is_file() || !fonts::is_font(&path) {
             bail!("{label} : fichier introuvable ({})", path.display());
         }
     }
+    // Les tailles propres aux vidéos restent écrites, même normales : absentes, elles reprendraient celles des diapositives.
+    let scale = |v: Option<f32>| v.map(|x| (x.clamp(0.6, 1.6) * 100.0).round() / 100.0);
+    let video = match &look.video {
+        Some(v) => Some((
+            color("Couleur vive des vidéos", &v.gold)?,
+            color("Mise en avant des vidéos", &v.accent)?,
+            color("Encre des vidéos", &v.ink)?,
+            color("Papier des vidéos", &v.parchment)?,
+            v.shade.as_deref().filter(|s| !s.trim().is_empty()).map(|s| color("Fond sombre des vidéos", s)).transpose()?,
+        )),
+        None => None,
+    };
 
     let path = ws.game_dir(project).join("game.json");
     let before = fs::read_to_string(&path).with_context(|| format!("Lecture de {}", path.display()))?;
@@ -188,6 +236,13 @@ pub fn save(ws: &Workspace, project: &str, look: &Look) -> Result<Saved> {
     chosen.insert(font.clone(), look.font.clone());
     let title_font = published(&existing, &chosen, &look.title_font);
     chosen.insert(title_font.clone(), look.title_font.clone());
+    let video_fonts = look.video.as_ref().map(|v| {
+        let font = published(&existing, &chosen, &v.font);
+        chosen.insert(font.clone(), v.font.clone());
+        let title = published(&existing, &chosen, &v.title_font);
+        chosen.insert(title.clone(), v.title_font.clone());
+        (font, title)
+    });
 
     let brand = &mut g["brand"];
     brand["gold"] = json!(gold);
@@ -202,6 +257,16 @@ pub fn save(ws: &Workspace, project: &str, look: &Look) -> Result<Saved> {
         None => {
             if let Some(o) = brand.as_object_mut() {
                 o.remove("shade");
+            }
+        }
+    }
+    match (video, video_fonts, &look.video) {
+        (Some((gold, accent, ink, parchment, shade)), Some((font, title_font)), Some(v)) => {
+            brand["video"] = json!(config::VideoBrand { ink, accent, parchment, gold, shade, font, title_font, title_scale: scale(v.title_scale), text_scale: scale(v.text_scale) });
+        }
+        _ => {
+            if let Some(o) = brand.as_object_mut() {
+                o.remove("video");
             }
         }
     }
@@ -263,10 +328,8 @@ fn placeholder(ws: &Workspace, game: &mut Game, manifest: &mut Manifest) -> Resu
     Ok(())
 }
 
-/// Une courte vidéo d'exemple avec les visuels du projet : accroche, carte en haut, carte en bas, écran de fin.
-fn preview(ws: &Workspace, game: &Game) -> Result<Preview> {
-    let mut manifest = assets::sync_game(ws, game).unwrap_or_else(|_| assets::read_manifest(ws, &game.unit()));
-    let mut game = game.clone();
+/// Les images du projet les plus utilisées par ses vidéos (au plus `n`), pour une vidéo d'exemple.
+pub fn sample_images(ws: &Workspace, game: &Game, manifest: &Manifest, n: usize) -> Vec<String> {
     let posts = config::load_posts(ws, &game.id).unwrap_or_default();
     let mut usable: Vec<(String, usize)> = game
         .images
@@ -275,7 +338,14 @@ fn preview(ws: &Workspace, game: &Game) -> Result<Preview> {
         .map(|(id, _)| (id.clone(), posts.iter().filter(|p| p.scenes.iter().any(|s| &s.image == id)).count()))
         .collect();
     usable.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let mut images: Vec<String> = usable.into_iter().take(3).map(|(id, _)| id).collect();
+    usable.into_iter().take(n).map(|(id, _)| id).collect()
+}
+
+/// Une courte vidéo d'exemple avec les visuels du projet : accroche, carte en haut, carte en bas, écran de fin.
+fn preview(ws: &Workspace, game: &Game) -> Result<Preview> {
+    let mut manifest = assets::sync_game(ws, game).unwrap_or_else(|_| assets::read_manifest(ws, &game.unit()));
+    let mut game = game.clone();
+    let mut images = sample_images(ws, &game, &manifest, 3);
     if images.is_empty() {
         placeholder(ws, &mut game, &mut manifest)?;
         images.push(PLACEHOLDER.into());
@@ -316,5 +386,52 @@ mod tests {
         assert_eq!(published(&existing, &none, "@studio/fonts/Fredoka-Bold.ttf"), "fonts/Fredoka-Bold.ttf");
         assert_eq!(published(&existing, &none, "art/fonts/Fredoka-Bold.ttf"), "fonts/Fredoka-Bold-2.ttf");
         assert_eq!(published(&existing, &none, "@fonts/Titre.otf"), "fonts/Titre.otf");
+    }
+
+    #[test]
+    fn videos_can_have_their_own_identity() {
+        let real = Workspace::locate().unwrap();
+        let tmp = std::env::temp_dir().join(format!("tm-identite-video-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("config/games")).unwrap();
+        fs::copy(real.config().join("studio.json"), tmp.join("config/studio.json")).unwrap();
+        // Les polices fournies avec l'app.
+        fs::create_dir_all(tmp.join("config/defaults/fonts")).unwrap();
+        for f in fs::read_dir(real.config().join("defaults/fonts")).unwrap().flatten() {
+            fs::copy(f.path(), tmp.join("config/defaults/fonts").join(f.file_name())).unwrap();
+        }
+        let ws = Workspace::at(&tmp).unwrap();
+        let mut form = super::super::editor::blank_form();
+        form.name = "Livres".into();
+        form.kind = "perso".into();
+        form.formats = vec!["video".into(), "carousel".into()];
+        let project = super::super::editor::save(&ws, &form).unwrap();
+        let mut look = look_of(&config::load_game(&ws, &project).unwrap());
+        assert!(look.video.is_none());
+        look.video = Some(VideoLook {
+            gold: "#FC3".into(),
+            accent: "#d9434b".into(),
+            ink: look.ink.clone(),
+            parchment: "#fff4d6".into(),
+            shade: Some("#0d0a18".into()),
+            font: look.font.clone(),
+            title_font: look.title_font.clone(),
+            title_scale: Some(1.25),
+            text_scale: Some(1.0),
+        });
+        // L'enregistrement refait l'aperçu vidéo, qui peut manquer ici : seule l'identité compte.
+        let _ = save(&ws, &project, &look);
+        let game = config::load_game(&ws, &project).unwrap();
+        let v = game.brand.video.clone().expect("identité des vidéos enregistrée");
+        assert_eq!((v.gold.as_str(), v.title_scale, v.text_scale), ("#ffcc33", Some(1.25), Some(1.0)));
+        let shown = game.for_video();
+        assert_eq!((shown.brand.gold.as_str(), shown.brand.accent.as_str(), shown.brand.title_scale), ("#ffcc33", "#d9434b", Some(1.25)));
+        assert_ne!(game.brand.gold, "#ffcc33", "les carrousels gardent la leur");
+        assert_eq!(look_of(&game).video.unwrap().font, look.font);
+        // Revenir à la même identité que les carrousels.
+        look.video = None;
+        let _ = save(&ws, &project, &look);
+        assert!(config::load_game(&ws, &project).unwrap().brand.video.is_none());
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

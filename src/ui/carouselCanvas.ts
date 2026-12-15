@@ -27,7 +27,8 @@ export function fitFrame() {
   const box = $('#cs-box');
   const frame = $('#cs-frame');
   if (!d || !box || !frame) return;
-  const k = Math.max(0.05, Math.min((box.clientWidth - 8) / d.width, (box.clientHeight - 8) / d.height));
+  // De la place autour pour le cadre blanc de la diapositive réglée et son nom, posé dessus (editor-scope.css).
+  const k = Math.max(0.05, Math.min((box.clientWidth - 24) / d.width, (box.clientHeight - 44) / d.height));
   frame.style.width = `${Math.round(d.width * k)}px`;
   frame.style.height = `${Math.round(d.height * k)}px`;
   frame.style.setProperty('--k', String(k));
@@ -68,7 +69,7 @@ export function renderStage(d: CarouselDetail) {
   const hint = $('#cs-hint');
   if (hint)
     hint.textContent = !html ? ''
-      : C.commenting ? 'Clique à l’endroit à commenter : ton retour part dans le message à Claude.'
+      : C.commenting ? 'Clique à l’endroit à commenter : ton retour part dans le message à Iris.'
       : free ? 'Clique un élément pour le choisir · Maj-clic ou un cadre tracé autour pour en choisir plusieurs · glisse (⌥ : sans aimant) · double-clic pour écrire · ⌘Z annule'
       : 'Clique un bloc pour le choisir · glisse-le pour le déplacer · double-clic pour écrire dessus · ⌘Z pour annuler';
 }

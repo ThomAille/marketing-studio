@@ -29,6 +29,15 @@ pub fn mark_instagram_published(state: State<'_, AppState>, game_id: String, pos
     Ok(())
 }
 
+/// « Publié moi-même » sur X (fiche du post) : X ne partira plus par Chrome ; l'adresse du post est facultative.
+#[tauri::command]
+pub fn mark_x_published(state: State<'_, AppState>, key: String, url: Option<String>) -> CmdResult<()> {
+    crate::engine::due::mark_x_by_hand(&state.ws, &key, url.as_deref()).map_err(err)?;
+    let shown = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(|u| format!(" — {u}")).unwrap_or_default();
+    Logger::new(&state.ws).info(format!("X : {key} publié à la main{shown}"));
+    Ok(())
+}
+
 /// Le morceau à ajouter dans Instagram ou TikTok en publiant ce contenu (brouillon ou vidéo), écrit à la main ;
 /// sans titre ni artiste, il est retiré. `screen` : l'écran d'une story (1 pour le premier). Renvoie le morceau gardé.
 #[tauri::command]
@@ -49,4 +58,12 @@ pub fn music_pick_save(
     };
     music::set_pick(&state.ws, &key, pick.clone()).map_err(err)?;
     Ok(pick)
+}
+
+/// « Relever les chiffres X » (Échos) : Iris lit dans le navigateur les chiffres des posts X du projet
+/// publiés depuis plus de 24 h (un passage payant, seulement sur demande).
+#[tauri::command]
+pub async fn read_x_stats(state: State<'_, AppState>, game_id: String) -> CmdResult<crate::engine::xstats::Outcome> {
+    let mut log = Logger::new(&state.ws);
+    crate::engine::pipeline::run_x_stats(&state.ws, &game_id, &mut log).await.map_err(err)
 }

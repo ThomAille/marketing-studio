@@ -57,10 +57,10 @@ export function coverageHint(s: Strategy) {
   const pillars = s.content?.pillars ?? [];
   if (all.length < 2 || !pillars.length) return '';
   if (!pillars.some((p) => p.audiences?.length))
-    return `<p class="hint">Le projet a ${all.length} cibles, mais la stratégie ne dit pas encore quel pilier parle à laquelle : « Mettre à jour avec Claude » l’ajoute.</p>`;
+    return `<p class="hint">Le projet a ${all.length} cibles, mais la stratégie ne dit pas encore quel pilier parle à laquelle : « Mettre à jour avec Iris » l’ajoute.</p>`;
   const forgotten = all.filter((a) => !pillars.some((p) => !p.audiences?.length || p.audiences.includes(a.id)));
   return forgotten.length
-    ? `<p class="warn-text">Aucun pilier ne parle à : ${esc(forgotten.map(label).join(', '))}. « Mettre à jour avec Claude » rééquilibre la stratégie.</p>`
+    ? `<p class="warn-text">Aucun pilier ne parle à : ${esc(forgotten.map(label).join(', '))}. « Mettre à jour avec Iris » rééquilibre la stratégie.</p>`
     : '';
 }
 
