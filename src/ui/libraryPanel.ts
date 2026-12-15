@@ -2,7 +2,7 @@ import type { Project } from './api';
 import { ZONE_COLORS, zoneRect } from './atelierMedia';
 import { esc, fileUrl, plainHook } from './format';
 import { icon } from './icons';
-import { L, draft, folderName, openFolder, opened, plural, type Entry } from './library';
+import { L, draft, folderName, openFolder, opened, removable, type Entry } from './library';
 import { downloadButton } from './media';
 
 /**
@@ -36,25 +36,25 @@ function description(e: Entry) {
   const body = L.editDesc
     ? `<form data-lib-form="desc"><textarea name="desc" rows="6" maxlength="1200" autofocus data-lib-draft="desc:${esc(e.key)}">${esc(draft(`desc:${e.key}`, m.description))}</textarea>
         <span class="row"><button class="primary small" ${L.busy ? 'disabled' : ''}>Enregistrer</button><button type="button" class="ghost small" data-lib-act="cancel">Annuler</button></span>
-        <p class="hint">Vide, Claude reprend la sienne.</p></form>`
+        <p class="hint">Vide, Iris reprend la sienne.</p></form>`
     : `<p class="lib-desc">${esc(m.description)}</p>`;
-  return `<section><div class="lib-label">Description <span class="lib-who ${m.edited ? 'me' : ''}">${m.edited ? 'corrigée par toi' : 'écrite par Claude'}</span>
+  return `<section><div class="lib-label">${m.edited ? 'Ce que tu en dis' : '<nakiros-iris class="lib-seen-iris" bare still aria-hidden="true"></nakiros-iris>Ce qu’Iris voit'} <span class="lib-who ${m.edited ? 'me' : ''}">${m.edited ? 'corrigé par toi' : 'sa description'}</span>
       ${L.editDesc ? '' : `<button class="ghost small" data-lib-act="edit-desc">${icon('filePen', 13)} Corriger</button>`}</div>${body}
-    ${m.edited && !L.editDesc ? `<button class="lib-link" data-lib-act="reset-desc" ${L.busy ? 'disabled' : ''}>${icon('undo', 12)} Remettre celle de Claude</button>` : ''}</section>`;
+    ${m.edited && !L.editDesc ? `<button class="lib-link" data-lib-act="reset-desc" ${L.busy ? 'disabled' : ''}>${icon('undo', 12)} Remettre celle d’Iris</button>` : ''}</section>`;
 }
 
 function waiting(e: Entry) {
   return e.scanning
-    ? `<section class="lib-panel-wait"><p><span class="spinner"></span> Claude regarde ce ${e.clip != null ? 'clip' : 'visuel'} : description, genre, cadrages…</p></section>`
-    : `<section class="lib-panel-wait"><p>${icon('sparkles', 14)} Claude ne l’a pas encore regardé. Une fois décrit, il entre dans la médiathèque : Claude peut le prendre pour les posts.</p>
-        <button class="primary small" data-lib-act="analyse-one">${icon('sparkles', 13)} Faire regarder par Claude</button></section>`;
+    ? `<section class="lib-panel-wait"><p><span class="spinner"></span> Iris regarde ce ${e.clip != null ? 'clip' : 'visuel'} : description, genre, cadrages…</p></section>`
+    : `<section class="lib-panel-wait"><p>${icon('sparkles', 14)} Iris ne l’a pas encore regardé. Une fois décrit, il entre dans la médiathèque : Iris peut le prendre pour les posts.</p>
+        <button class="primary small" data-lib-act="analyse-one">${icon('sparkles', 13)} Faire regarder par Iris</button></section>`;
 }
 
 function described(p: Project, e: Entry) {
   const m = e.m!;
   const others = Math.max(0, m.usedBy - m.usedIn.length);
   const used = m.usedBy
-    ? `${m.usedIn.map((hook) => `<div class="lib-usedrow">${icon('board', 13)}<span>${esc(plainHook(hook))}</span></div>`).join('')}${others ? `<p class="muted">et ${plural(others, 'autre post')}</p>` : ''}`
+    ? `${m.usedIn.map((hook) => `<div class="lib-usedrow">${icon('board', 13)}<span>${esc(plainHook(hook))}</span></div>`).join('')}${others ? `<p class="muted">et ${others > 1 ? `${others} autres posts` : 'un autre post'}</p>` : ''}`
     : '<p class="muted">Pas encore utilisé.</p>';
   const usable = m.endCard && !m.zones.length
     ? '<p class="muted">Écran de fin des vidéos.</p>'
@@ -65,6 +65,20 @@ function described(p: Project, e: Entry) {
         <input class="lib-tag-in" list="lib-all-tags" maxlength="40" placeholder="+ étiquette" data-lib-tag-in /></div></section>
     <section>${usable}</section>
     <section><div class="lib-label">Utilisé dans</div>${used}</section>`;
+}
+
+/** La confirmation d'une suppression : ce que deviennent les fichiers, et les vidéos qui s'en servent. */
+export function removeNote(list: Entry[]) {
+  const file = (e: Entry) => e.m?.file ?? e.w?.file ?? e.key;
+  const outside = list.filter((e) => !/^@(medias|generated)\//.test(file(e))).length;
+  const used = list.reduce((n, e) => n + (e.m?.usedBy ?? 0), 0);
+  const one = list.length === 1;
+  return [
+    one ? 'Supprimer ce visuel de la médiathèque ?' : `Supprimer ces ${list.length} visuels de la médiathèque ?`,
+    used ? (used > 1 ? `${used} vidéos s’en servent : il faudra leur choisir une autre image.` : 'Une vidéo s’en sert : il faudra lui choisir une autre image.') : '',
+    outside < list.length ? `${one ? 'Le fichier part' : 'Ceux ajoutés ici partent'} dans la corbeille de l’app.` : '',
+    outside ? `${one ? 'Il reste' : outside === list.length ? 'Ils restent' : 'Ceux des dossiers du projet restent'} sur le disque, dans ${one || outside === list.length ? 'le dossier du projet' : 'leur dossier'}.` : '',
+  ].filter(Boolean).join(' ');
 }
 
 /** La fiche du visuel ouvert. */
@@ -85,8 +99,11 @@ export function libraryPanel(p: Project, e: Entry) {
       ? `<section><label class="lib-label" for="lib-folder-of">Dossier</label>
           <select id="lib-folder-of" data-lib-move-one="${esc(e.key)}" ${L.busy ? 'disabled' : ''}><option value="">Sans dossier</option>${options}</select>
           ${folder && e.folder === folder.id && e.img ? (isCover ? `<p class="muted">${icon('image', 12)} Couverture de « ${esc(folder.name)} »</p>` : `<button class="lib-link" data-lib-act="cover-this">${icon('image', 12)} Prendre comme couverture du dossier</button>`) : ''}</section>`
-      : `<p class="muted">${e.folder ? esc(folderName(p, e.folder) ?? '') : 'Range-le dans un dossier (un livre, une gamme…) : Claude saura de quoi il parle.'}</p>`}
+      : `<p class="muted">${e.folder ? esc(folderName(p, e.folder) ?? '') : 'Range-le dans un dossier (un livre, une gamme…) : Iris saura de quoi il parle.'}</p>`}
     ${e.m ? described(p, e) : waiting(e)}
-    <div class="lib-panel-acts">${e.m ? `<button class="primary small" data-lib-act="post-one">${icon('sparkles', 13)} Créer un post avec</button>` : ''}${downloadButton(p.id, e.key)}</div>
+    <div class="lib-panel-acts">${e.m ? `<button class="primary magic small" data-lib-act="post-one">${icon('sparkles', 13)} Créer un post avec</button>` : ''}${downloadButton(p.id, e.key)}
+      ${removable([e]).length && !L.removeOne ? `<button class="small danger" data-lib-act="ask-remove-one">${icon('trash', 13)} Supprimer</button>` : ''}</div>
+    ${L.removeOne ? `<div class="md-confirm lib-remove"><span>${esc(removeNote([e]))}</span>
+      <button class="small danger" data-lib-act="remove-one" ${L.busy ? 'disabled' : ''}>Supprimer</button><button class="ghost small" data-lib-act="cancel">Annuler</button></div>` : ''}
   </aside>`;
 }

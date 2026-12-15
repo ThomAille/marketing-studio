@@ -1,9 +1,8 @@
 /* La pastille de navigation est fixe. Seule Iris dans la conversation s’anime. */
-.rail-btn nakiros-iris { width: 25px; pointer-events: none; }
+.rail-btn nakiros-iris { width: 38px; pointer-events: none; }
 .chat-head { align-items: center; }
 .chat-head > div { min-width: 0; }
 .chat-head h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.iris-try { margin-left: auto; flex: none; border-radius: 20px; padding: 8px 14px; }
 
 button.iris-face {
   position: relative; display: block; flex: none; isolation: isolate;
@@ -37,15 +36,18 @@ button.iris-face:hover:not(:disabled) { background: transparent; }
   .chat-log > .iris-face + .chat-items .suggestions { margin-top: 4px; }
 }
 
-.iris-demo {
-  position: fixed; width: min(94vw, 1240px); height: min(94vh, 960px);
-  padding: 0; margin: auto; overflow: visible;
-  background: #0c0d12; border: 1px solid var(--border-strong); border-radius: 20px;
+/* Le ciel d'Iris (tri, nouveau projet) : étoiles froides et chaudes, quelques éclats en losange. */
+.starfield { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }
+.starfield i { position: absolute; width: var(--s); height: var(--s); border-radius: 50%; background: #aea4ff; opacity: var(--o);
+  animation: star-twinkle var(--t) ease-in-out var(--d) infinite alternate; }
+.starfield i.w { background: #f8c5bd; }
+.starfield i.spark { border-radius: 0; background: none; }
+.starfield i.spark::before { content: ''; position: absolute; inset: 0; background: #c4b5ff;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
+.starfield i.spark.w::before { background: #ffcfbd; }
+@keyframes star-twinkle { to { opacity: calc(var(--o) * 0.35); transform: scale(0.75); } }
+@media (prefers-color-scheme: light) {
+  .starfield i { background: #9d8ff0; }
+  .starfield i.w { background: #eea48f; }
 }
-.iris-demo::backdrop { background: var(--bg-overlay); backdrop-filter: blur(7px); }
-.iris-demo iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: inherit; }
-.iris-demo .iris-close {
-  position: absolute; top: -12px; right: -12px; width: 36px; height: 36px; padding: 0;
-  background: var(--bg-raised); border: 1px solid var(--border-strong); border-radius: 50%;
-  box-shadow: var(--shadow-pop); z-index: 1;
-}
+@media (prefers-reduced-motion: reduce) { .starfield i { animation: none; } }

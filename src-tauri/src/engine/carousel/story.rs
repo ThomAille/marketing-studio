@@ -8,11 +8,59 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::model::{BlockEdit, Design, Problem};
+use std::path::PathBuf;
+
+use super::model::{BlockEdit, Design, Problem, SlideDesign};
 use super::render::esc;
+use crate::engine::state::{self, RenderInfo};
+use crate::engine::workspace::Workspace;
 
 pub const MAX_SCREENS: usize = 7;
 pub const RATIO: &str = "9:16";
+/// Une vidéo du projet dans un écran : son affiche (`@video/<unité>/<post>`) et son fichier (`@video.mp4/…`),
+/// tels que `render::image_file` les trouve.
+pub const POSTER: &str = "@video/";
+pub const CLIP: &str = "@video.mp4/";
+/// Instagram coupe une story vidéo à 60 secondes : l'écran ne garde que celles-là.
+pub const VIDEO_MAX_SECS: u32 = 60;
+
+fn render_of(ws: &Workspace, key: &str) -> Option<RenderInfo> {
+    state::load(ws).ok()?.posts.get(key)?.render.clone()
+}
+
+/// L'affiche ou le fichier d'une vidéo montée du projet, désignés par `POSTER` ou `CLIP`.
+pub fn video_media(ws: &Workspace, reference: &str) -> Option<PathBuf> {
+    let (key, clip) = match reference.strip_prefix(CLIP) {
+        Some(k) => (k, true),
+        None => (reference.strip_prefix(POSTER)?, false),
+    };
+    let r = render_of(ws, key)?;
+    let rel = if clip { r.video } else { r.cover.unwrap_or(r.poster) };
+    ws.data().join(rel).canonicalize().ok().filter(|p| p.is_file())
+}
+
+/// Le fichier de la vidéo montée d'un post (`<unité>/<post>`), s'il existe.
+pub fn video_file(ws: &Workspace, key: &str) -> Option<PathBuf> {
+    video_media(ws, &format!("{CLIP}{key}"))
+}
+
+/// Un écran fait d'une vidéo du projet : son affiche plein cadre, la vidéo à l'export.
+pub fn video_screen(key: &str) -> SlideDesign {
+    let mut s = super::photo_slide(Some(format!("{POSTER}{key}")));
+    s.video = Some(key.to_string());
+    s.foot = Some(false);
+    s
+}
+
+/// Dans l'Atelier, la vidéo d'un écran vidéo joue par-dessus son affiche (l'export la prend telle quelle).
+pub fn video_tag(ctx: &super::render::Ctx, s: &SlideDesign) -> String {
+    match (ctx.app, &s.video) {
+        (true, Some(key)) => (ctx.image)(&format!("{CLIP}{key}"))
+            .map(|f| format!(r#"<video class="story-video" src="{}" muted autoplay loop playsinline></video>"#, esc(&ctx.urls.of(&f))))
+            .unwrap_or_default(),
+        _ => String::new(),
+    }
+}
 
 /// Les stickers qu'un écran peut prévoir : (id, nom).
 pub const KINDS: &[(&str, &str)] = &[
@@ -275,7 +323,7 @@ mod tests {
 
     #[test]
     fn a_story_keeps_seven_screens() {
-        let d = Design { ratio: RATIO.into(), slides: vec![SlideDesign { layout: "texte".into(), title: "x".into(), ..Default::default() }; 8] };
+        let d = Design { ratio: RATIO.into(), slides: vec![SlideDesign { layout: "texte".into(), title: "x".into(), ..Default::default() }; 8], model: None };
         assert!(problems(&d)[0].text.contains("7 au plus"));
         assert!(!has_sticker(&d) && notes(&d).is_empty());
     }

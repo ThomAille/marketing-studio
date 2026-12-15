@@ -19,12 +19,12 @@ use super::tiktok;
 use super::workspace::Workspace;
 
 /// Durée du suivi d'une vidéo après sa publication.
-const KEEP_DAYS: i64 = 30;
+pub(crate) const KEEP_DAYS: i64 = 30;
 /// Un point par jour au plus dans l'historique, gardé deux mois.
 const HISTORY_MAX: usize = 60;
 const TIKTOK_SCOPE_MISSING: &str =
-    "TikTok ne donne pas encore les chiffres : coche le scope video.list dans ton app TikTok (Login Kit), puis reconnecte le compte (projet › Réseaux)";
-const INSTAGRAM_INSIGHTS_MISSING: &str = "Instagram ne donne que les j'aime et les commentaires : ajoute la permission instagram_manage_insights à la configuration de connexion de ton app Meta, puis reconnecte le compte (projet › Réseaux) pour avoir les vues et les partages";
+    "TikTok ne donne pas encore les chiffres : coche le scope video.list dans ton app TikTok (Login Kit), puis reconnecte le compte (Réglages du projet)";
+const INSTAGRAM_INSIGHTS_MISSING: &str = "Instagram ne donne que les j'aime et les commentaires : ajoute la permission instagram_manage_insights à la configuration de connexion de ton app Meta, puis reconnecte le compte (Réglages du projet) pour avoir les vues et les partages";
 /// Reel publié à la main dont on n'a que le lien : « code:<code court> » à la place de l'identifiant.
 const CODE: &str = "code:";
 
@@ -113,6 +113,26 @@ fn record(v: &mut VideoStats, counts: Counts, now: DateTime<Utc>) {
         v.history.drain(..extra);
     }
     v.counts = counts;
+}
+
+/// Chiffres relevés hors du passage (X, lus par Iris dans le navigateur, xstats.rs) : clé du post,
+/// adresse, chiffres. Sans chiffres, l'essai est noté et les derniers chiffres connus restent.
+pub fn put(ws: &Workspace, net: &str, rows: Vec<(String, String, Option<Counts>)>, now: DateTime<Utc>) -> Result<()> {
+    let mut file = load(ws);
+    for (k, url, counts) in rows {
+        let v = file.posts.entry(k).or_default().entry(net.to_string()).or_insert_with(|| VideoStats {
+            url: None,
+            checked: now,
+            counts: Counts::default(),
+            history: Vec::new(),
+        });
+        v.checked = now;
+        v.url = Some(url);
+        if let Some(c) = counts {
+            record(v, c, now);
+        }
+    }
+    save(ws, &file)
 }
 
 /// Vidéo à relever : clé du post, identifiant chez le réseau, adresse.

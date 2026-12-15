@@ -2,7 +2,8 @@ import type { CarouselDetail } from './carouselApi';
 
 /** L'état de l'Atelier des carrousels, partagé par son rendu, ses retouches et les pages qui l'ouvrent. */
 
-export type SideTab = 'slide' | 'layouts' | 'post' | 'media';
+/** `models` : changer de modèle ; `save-model` : en faire un modèle ; `bp-save` : enregistrer le modèle qu'on retouche. */
+export type SideTab = 'slide' | 'layouts' | 'post' | 'media' | 'models' | 'save-model' | 'bp-save';
 
 export const C = {
   project: null as string | null,
@@ -16,6 +17,8 @@ export const C = {
   block: null as string | null,
   editing: null as string | null,
   tab: 'slide' as SideTab,
+  /** Le panneau montre tout le contenu (les diapositives dans l'ordre, l'export) au lieu d'une diapositive. */
+  whole: false,
   /** Ce que la médiathèque choisit : l'image de la diapositive, ou sa photo de fond. */
   mediaFor: 'image' as 'image' | 'fond',
   /** Mode commentaire : un clic sur la diapositive pose un retour pour Claude. */
@@ -38,6 +41,12 @@ export const C = {
   /** Diapositives dont Codex dessine l'image (`<projet>|<id>|<index>`, et `|<élément>` pour un élément). */
   drawing: new Set<string>(),
   exporting: null as 'pdf' | 'png' | 'mp4' | null,
+  /** Modèles (carouselModel.ts) : un appel en cours ; l'enregistrement du modèle vaut aussi pour les brouillons ;
+   *  le contenu essayé dans chaque modèle (`key` : la version essayée) ; la diapositive à montrer au prochain chargement. */
+  bpBusy: false,
+  bpDrafts: false,
+  trials: null as { key: string; list: import('./blueprintApi').Trial[] } | null,
+  goSlide: null as number | null,
 };
 
 // Ce que l'Atelier d'un projet montre, gardé d'une session à l'autre : la page « Créer un contenu »,

@@ -35,7 +35,8 @@ ce réglage dans Identité."
             "  - Ne change de style, n'en crée et ne retouche la mise en page que si l'utilisateur le demande (« mets-la en style carnet », \
 une image de référence). Un style demandé : compose-le dans la charte (couleurs, polices, formes du projet), ajoute-le au début de \
 `styles` dans {file} (`\"by\": \"claude\"`, `\"note\"` : d'où il vient, `\"when\"` : la date du jour), garde les autres tels quels, mets \
-son id dans `style`, puis dis-le en une ligne : l'utilisateur le retrouve dans Identité et dans l'onglet Mise en page."
+son id dans `style`, puis dis-le en une ligne : l'utilisateur le retrouve parmi les modèles, dans Identité › Vidéos et dans \
+l'éditeur de la vidéo (Toute la vidéo › Modèle)."
         )
     };
     format!(
@@ -58,8 +59,10 @@ pas dans `layout`.
 couverture dessinée, `elements` ; sans eux, celle du projet)}} ; sans `cover`, la couverture du projet ({cover}). Sur un dessin, le \
 `title` montre l'accroche et une image `role: image` sans `src` l'image de la scène 1. Le profil la recadre en 3:4 : garde \
 l'essentiel entre 12,5 % et 87,5 % de la hauteur. Ne la change que sur demande.
-{rule}",
+{rule}
+{models}",
         cover = if p.cover == "dessin" { "dessinée" } else { "une image de la vidéo" },
+        models = super::super::blueprint::guide(ws, project, "video", None),
     )
 }
 

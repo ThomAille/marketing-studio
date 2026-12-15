@@ -52,7 +52,11 @@ export function stickerBox(d: CarouselDetail, s: SlideDesign) {
   const kinds = d.stickerKinds
     .map(([id, label]) => `<button class="small ${k?.kind === id ? 'on' : ''}" data-cs-sticker-kind="${esc(id)}" title="${esc(HINT[id] ?? '')}">${esc(label)}</button>`)
     .join('');
-  return `<div class="cs-group cs-sticker"><span class="cs-label">Sticker · à poser dans Instagram</span>
+  const video = s.video
+    ? `<div class="cs-group"><span class="cs-label">Écran vidéo</span>
+    <p class="muted small-text">Cet écran passe la vidéo du post telle qu’elle est montée (60 s au plus, le reste est coupé). Elle doit être montée avant la publication de la story.</p></div>`
+    : '';
+  return `${video}<div class="cs-group cs-sticker"><span class="cs-label">Sticker · à poser dans Instagram</span>
     <div class="cs-row"><button class="small ${k ? '' : 'on'}" data-cs-sticker-kind="">Aucun</button>${kinds}</div>
     ${k ? fieldsOf(k) : ''}
     <p class="muted small-text">${
@@ -77,12 +81,12 @@ export function storyEmptyChat(d: CarouselDetail) {
     ? ['Ajoute un sondage sur le dernier écran pour faire réagir', 'Raccourcis : une idée par écran, vingt mots au plus', 'Mets une image de la médiathèque en plein écran sur le premier']
     : ['Propose-moi une story pour aujourd’hui, d’après la stratégie de contenu', 'Une story coulisses en 3 écrans, avec une question à la fin', 'Une story qui renvoie vers notre dernier post, avec un sondage'];
   return `<div class="chat-empty">
-    <p>${n ? 'Dis à Claude ce qu’il faut changer, ou commente directement un écran. Tu peux aussi tout retoucher à la souris.' : `Décris la story que tu veux : Claude écrit les écrans (${MAX_SCREENS} au plus) et prévoit un sticker là où il fait participer. Tu les vois tout de suite à côté.`}</p>
+    <p>${n ? 'Dis à Iris ce qu’il faut changer, ou commente directement un écran. Tu peux aussi tout retoucher à la souris.' : `Décris la story que tu veux : Iris écrit les écrans (${MAX_SCREENS} au plus) et prévoit un sticker là où il fait participer. Tu les vois tout de suite à côté.`}</p>
     <div class="suggestions">${ideas.map((x) => `<button class="suggestion" data-suggest="${esc(x)}">${esc(x)}</button>`).join('')}</div>
   </div>`;
 }
 
 export const storyEmptyStage = () => `<div class="cs-empty">
-    <p>Décris la story à Claude dans la conversation : il la monte ici, écran par écran, aux couleurs du projet.</p>
+    <p>Décris la story à Iris dans la conversation : elle la monte ici, écran par écran, aux couleurs du projet.</p>
     <button class="small" data-cs-add>${icon('plus', 13)} Ou ajoute un écran toi-même</button>
   </div>`;

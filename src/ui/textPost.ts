@@ -16,7 +16,7 @@ import { app, currentProject, toast } from './state';
 import { shortDay } from './format';
 import { textPublishTab } from './publishTab';
 import { addTwin, alsoValidated, sendToPhone } from './twins';
-import { checks, checksHint, pickItems, preview, textBar, textEmptyChat, textTab, textTabs, textWork } from './textPostView';
+import { checks, checksHint, pickItems, preview, textBar, textEmptyChat, textPubHead, textTab, textTabs, textWork } from './textPostView';
 
 /**
  * L'éditeur d'un post texte, dans l'Atelier : sa conversation avec Claude (contexte « <projet>/post/<id> »),
@@ -69,7 +69,7 @@ async function ensureChat(d: Draft) {
   if (chat.context !== context) await setChatContext(context);
   paint(
     $('#atelier-chat-note'),
-    chat.context === context ? '' : '<p class="chat-elsewhere">Claude répond dans une autre conversation : celle de ce post s’ouvrira à la fin de sa réponse.</p>',
+    chat.context === context ? '' : '<p class="chat-elsewhere">Iris répond dans une autre conversation : celle de ce post s’ouvrira à la fin de sa réponse.</p>',
   );
 }
 
@@ -98,7 +98,7 @@ export function renderTextPost() {
   paint($('#tp-bar'), textBar(p, d, T.confirmRemove));
   paintPreview(d, text);
   const side = $('#tp-side');
-  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? textPublishTab(p, d, text, makesVideos(p.formats)) : textTab(p, d, text, T.picking, T.filter)}`);
+  if (!typing(side)) paint(side, `${T.picking && T.tab === 'text' ? '' : textTabs(T.tab)}${T.tab === 'pub' ? `${textPubHead(d)}${textPublishTab(p, d, text, makesVideos(p.formats))}` : textTab(p, d, text, T.picking, T.filter)}`);
   else if (T.buffer === null) {
     // Claude a réécrit le post pendant que le champ avait la main : le nouveau texte s'y met.
     const area = side!.querySelector<HTMLTextAreaElement>('[data-tp-text]');
@@ -248,7 +248,7 @@ async function validateAt(d: Draft, at: string) {
     if (T.buffer !== null) await persist(d);
     await api.draftStatus(d.gameId, d.id, 'ready', at, null);
     const [day, time] = at.split('T');
-    toast((d.auto ? `Validé : part tout seul sur ${netName(d.channel)} le ${shortDay(day)} à ${time}` : `Validé : à publier le ${shortDay(day)} à ${time}`) + alsoValidated(d));
+    toast((d.auto ? `Validé : Iris le publie sur ${netName(d.channel)} le ${shortDay(day)} à ${time}` : `Validé : à publier le ${shortDay(day)} à ${time}`) + alsoValidated(d));
     await hooks.refresh();
   } catch (e) {
     fail(e);
@@ -264,6 +264,12 @@ export async function initTextPost(refresh: () => Promise<void>, rerender: () =>
     return d && context === contextOf(d) ? textEmptyChat(d) : (before?.(context) ?? null);
   };
   document.addEventListener('click', (ev) => void onClick(ev.target as HTMLElement));
+  // Échap referme la médiathèque posée sur le panneau, comme « Retour ».
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || !T.picking || !textShown() || (ev.target as HTMLElement).closest?.('textarea, input:not([type="search"])')) return;
+    T.picking = false;
+    renderTextPost();
+  });
   const root = $('#view-atelier')!;
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLTextAreaElement;

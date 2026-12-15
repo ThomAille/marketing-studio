@@ -54,15 +54,15 @@ impl Kind {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum CommentStatus {
-    /// Pas encore classé.
+    /// Tout juste lu : son brouillon « À valider » s'écrit dans le même passage.
     New,
-    /// Réponse automatique prête : attend la fenêtre de 8 h à 23 h ou le quota du jour.
+    /// Ancienne réponse automatique en attente (avant la 0.5.4) : devient une réponse proposée.
     Queued,
-    /// Réponse automatique envoyée.
+    /// Ancienne réponse automatique envoyée (avant la 0.5.4).
     Replied,
-    /// Brouillon dans « À valider ».
+    /// Brouillon dans « À valider » : tel quel, ou avec la réponse proposée par Iris.
     Draft,
-    /// Brouillon envoyé par l'utilisateur.
+    /// Réponse validée et envoyée par l'utilisateur.
     Sent,
     /// Spam, insulte, fil déjà répondu : rien à faire.
     Ignored,
@@ -127,9 +127,6 @@ pub struct CommentsState {
     /// « réseau|clé » → dernière lecture.
     #[serde(default)]
     pub checks: BTreeMap<String, DateTime<Utc>>,
-    /// « réseau|compte|AAAA-MM-JJ » → réponses automatiques envoyées ce jour-là.
-    #[serde(default)]
-    pub auto_replies: BTreeMap<String, u32>,
     /// TikTok : clé du post → nombre de commentaires (API) lors de la dernière lecture dans Chrome.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tiktok_counts: BTreeMap<String, u64>,
@@ -143,20 +140,77 @@ pub fn load(ws: &Workspace) -> CommentsState {
     fs::read_to_string(path(ws)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-/// Enregistre, sans écraser un brouillon envoyé depuis l'app pendant le passage.
-pub(super) fn save(ws: &Workspace, mut cs: CommentsState) -> Result<()> {
-    let disk = load(ws);
-    for c in cs.comments.iter_mut() {
-        if let Some(d) = disk.comments.iter().find(|d| d.same(&c.network, &c.key, &c.id)) {
-            if d.status == CommentStatus::Sent && c.status != CommentStatus::Sent {
-                *c = d.clone();
+/// Où en est un commentaire : d'une copie à l'autre, la plus avancée l'emporte.
+fn progress(c: &Comment) -> u8 {
+    match c.status {
+        CommentStatus::Sent | CommentStatus::Replied => 4,
+        CommentStatus::Ignored => 3,
+        CommentStatus::Draft | CommentStatus::Queued if c.kind.is_some() => 3,
+        CommentStatus::Draft | CommentStatus::Queued => 2,
+        CommentStatus::New => 1,
+    }
+}
+
+/// Réunit la copie de ce passage et celle du disque : un passage de 15 minutes et une analyse
+/// peuvent tourner en même temps, aucun n'efface ce que l'autre a lu, classé ou envoyé.
+fn merge(mine: CommentsState, disk: CommentsState) -> CommentsState {
+    let mut out = mine;
+    for d in disk.comments {
+        match out.comments.iter_mut().find(|c| c.same(&d.network, &d.key, &d.id)) {
+            Some(c) => {
+                let answered = c.answered || d.answered;
+                let correct = c.correct.or(d.correct);
+                if progress(&d) > progress(c) {
+                    *c = d;
+                }
+                c.answered = answered;
+                c.correct = correct;
             }
+            None => out.comments.push(d),
         }
     }
+    for (k, at) in disk.checks {
+        let e = out.checks.entry(k).or_insert(at);
+        *e = (*e).max(at);
+    }
+    for (k, n) in disk.tiktok_counts {
+        out.tiktok_counts.entry(k).or_insert(n);
+    }
+    out
+}
+
+/// Enregistre, réuni avec ce qu'un autre passage a écrit entre-temps.
+pub(super) fn save(ws: &Workspace, cs: CommentsState) -> Result<()> {
+    let cs = merge(cs, load(ws));
     fs::create_dir_all(ws.data())?;
     let p = path(ws);
     let tmp = p.with_extension("json.tmp");
     fs::write(&tmp, serde_json::to_string_pretty(&cs)? + "\n")?;
     fs::rename(tmp, p)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(id: &str, status: CommentStatus) -> Comment {
+        crate::engine::comments::tests::comment(id, "texte", status)
+    }
+
+    #[test]
+    fn merging_keeps_the_most_advanced_copy_and_both_sides_comments() {
+        let mut classified = c("1", CommentStatus::Draft);
+        classified.kind = Some(Kind::Thanks);
+        classified.reply = Some("Merci !".into());
+        let mine = CommentsState { comments: vec![classified, c("2", CommentStatus::Draft)], ..Default::default() };
+        let mut sent = c("2", CommentStatus::Sent);
+        sent.answered = true;
+        let disk = CommentsState { comments: vec![c("1", CommentStatus::Draft), sent, c("3", CommentStatus::Draft)], ..Default::default() };
+        let out = merge(mine, disk);
+        assert_eq!(out.comments.len(), 3, "le commentaire lu par l'autre passage reste");
+        assert_eq!(out.comments[0].kind, Some(Kind::Thanks), "le classement d'Iris n'est pas écrasé par une copie plus ancienne");
+        assert_eq!(out.comments[1].status, CommentStatus::Sent, "une réponse envoyée l'emporte");
+        assert!(out.comments[1].answered);
+    }
 }

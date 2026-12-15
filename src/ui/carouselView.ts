@@ -3,7 +3,12 @@ import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { chatHandle, sideHandle } from './columns';
+import { askBar, talkClass, talkClose } from './editorAsk';
+import { starfield } from './iris';
 import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
+import { modelBar, modelsSheet, saveModelSheet, saveSheet } from './carouselModel';
+import { layoutName, unitCrumb, unitFoot, unitHead, unitLabel, wholeCrumb, wholeView } from './carouselWhole';
+import { editModes, pubHead, scopeClose, scopeHead, sheetHead } from './editorScope';
 import { dateShort, esc, fileUrl, secs } from './format';
 import { formatMenu } from './formatSwitch';
 import { waitingPicks } from './media';
@@ -30,31 +35,29 @@ export const rich = (s: string) =>
 
 export const layoutOf = (d: CarouselDetail, s: SlideDesign | undefined): Layout => d.layouts.find((l) => l.id === s?.layout) ?? d.layouts[1];
 
-/** Le nom de la mise en page d'une diapositive : celle d'où vient une diapositive libre, sinon « Libre ». */
-const layoutName = (d: CarouselDetail, s: SlideDesign | undefined) =>
-  s?.elements ? (d.templates.find((t) => t.id === s.layout)?.name ?? 'Libre') : layoutOf(d, s).label;
-
 // ---------------------------------------------------------------- espace de travail
 
 /** Squelette posé une fois par carrousel ouvert : le chat y reste monté. */
 export const workView = (p: Project) => `
-  <div class="atelier-work cs-work" style="--project:${esc(p.color)}">
+  <div class="atelier-work cs-work ${talkClass()}" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="cs-bar"></div>
     <div class="atelier-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel"><div id="atelier-chat-note"></div></section>
+      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel">${talkClose}<div id="atelier-chat-note"></div></section>
       ${chatHandle}
-      <section class="atelier-stage cs-stage" aria-label="Diapositive">
+      <section class="atelier-stage cs-stage" aria-label="Diapositive">${starfield(40, 3)}
         <div class="cs-tools" id="cs-tools"></div>
-        <div class="stage-box" id="cs-box"><div class="cs-frame" id="cs-frame"></div></div>
+        <div class="stage-box" id="cs-box"><span class="cs-scope-tag" id="cs-scope-tag" hidden></span><div class="cs-frame" id="cs-frame"></div></div>
         <p class="cs-hint" id="cs-hint"></p>
         <div class="cs-strip" id="cs-strip"></div>
       </section>
       ${sideHandle}
       <aside class="atelier-side" id="cs-side" aria-label="Mise en page, textes et images"></aside>
     </div>
+    ${askBar('slides', p.color)}
   </div>`;
 
 export function barView(_p: Project, d: CarouselDetail) {
+  if (d.editing) return modelBar(d);
   const image = d.format === 'image';
   const story = isStory(d);
   const n = d.design.slides.length;
@@ -62,7 +65,7 @@ export function barView(_p: Project, d: CarouselDetail) {
   const versions = d.versions
     .slice()
     .reverse()
-    .map((v) => `<option value="${v.n}">v${v.n} · ${v.by === 'claude' ? 'Claude' : v.by === 'codex' ? 'Codex' : 'toi'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
+    .map((v) => `<option value="${v.n}">v${v.n} · ${v.by === 'claude' ? 'Iris' : v.by === 'codex' ? 'Codex' : 'toi'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
     .join('');
   const off = C.exporting || !n ? 'disabled' : '';
   const moving = d.durations.some((t) => t != null);
@@ -76,7 +79,7 @@ export function barView(_p: Project, d: CarouselDetail) {
   const validate =
     d.status === 'done' ? ''
     : d.status === 'ready' ? '<button class="small" data-cs-unvalidate>Repasser en brouillon</button>'
-    : validateMenu(`${options}${whenAt('data-cs-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}${later}`, !n);
+    : validateMenu(`${options}${whenAt('data-cs-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}${later}`, !n, d.slot ? whenOf(d) : '');
   return edBar({
     back: 'data-cs-back',
     titleAttr: 'data-cs-set="title"',
@@ -89,6 +92,9 @@ export function barView(_p: Project, d: CarouselDetail) {
     versions: d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Revenir à une version (la version actuelle reste dans la liste)"><option selected>Versions…</option>${versions}</select>` : '',
     undo: `<button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
       <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>`,
+    story: story ? undefined
+      : n ? `data-story-from="${esc(`${d.gameId}|${d.id}`)}" title="Une story Instagram à partir de ce contenu : elle s’ouvre à côté, à retoucher puis valider (le contenu ne change pas)"`
+      : 'disabled title="Ajoute d’abord une diapositive"',
     more,
     openMenu: C.confirmRemove ? 'more' : undefined,
     validate,
@@ -107,7 +113,7 @@ export function toolsView(d: CarouselDetail) {
   const n = d.design.slides.length;
   const i = Math.min(C.slide, Math.max(0, n - 1));
   const lay = n ? layoutName(d, d.design.slides[i]) : null;
-  const comment = `<button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${d.format === 'image' ? 'l’image' : 'la diapositive'} : ton retour part dans le message à Claude">${icon('notePlus', 13)} Commenter</button>`;
+  const comment = `<button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${d.format === 'image' ? 'l’image' : 'la diapositive'} : ton retour part dans le message à Iris">${icon('notePlus', 13)} Commenter</button>`;
   if (d.format === 'image' && n <= 1)
     return `<span class="cs-count">Post image${lay ? ` · ${esc(lay)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${play(d, i)}${comment}`;
   return `
@@ -117,7 +123,7 @@ export function toolsView(d: CarouselDetail) {
     <span class="bar-spacer"></span>
     <span class="cs-over" id="cs-over"></span>
     ${play(d, i)}
-    <button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${isStory(d) ? 'l’écran' : 'la diapositive'} : ton retour part dans le message à Claude">${icon('notePlus', 13)} Commenter</button>`;
+    <button class="small ${C.commenting ? 'on' : ''}" data-cs-comment ${n ? '' : 'disabled'} title="Clique ensuite sur ${isStory(d) ? 'l’écran' : 'la diapositive'} : ton retour part dans le message à Iris">${icon('notePlus', 13)} Commenter</button>`;
 }
 
 export function stripView(d: CarouselDetail) {
@@ -137,12 +143,12 @@ export function stripView(d: CarouselDetail) {
 }
 
 export const emptyStage = (d: CarouselDetail) => isStory(d) ? storyEmptyStage() : `<div class="cs-empty">
-    <p>Décris le carrousel à Claude dans la conversation : il le monte ici, diapositive par diapositive, aux couleurs du projet.</p>
+    <p>Décris le carrousel à Iris dans la conversation : elle le monte ici, diapositive par diapositive, aux couleurs du projet.</p>
     <button class="small" data-cs-add>${icon('plus', 13)} Ou ajoute une diapositive toi-même</button>
   </div>`;
 
 export const pinForm = (x: number, y: number) => `<form class="pin-form cs-pin-form ${x > 0.6 ? 'flip' : ''}" data-cs-pin-form style="left:${x * 100}%;top:${y * 100}%">
-    <textarea data-cs-pin-text rows="3" placeholder="Ton retour pour Claude sur cet endroit…"></textarea>
+    <textarea data-cs-pin-text rows="3" placeholder="Ton retour pour Iris sur cet endroit…"></textarea>
     <div class="row"><button class="primary small" type="submit">Ajouter au message</button><button class="ghost small" type="button" data-cs-pin-cancel>Annuler</button></div>
   </form><span class="pin new" style="left:${x * 100}%;top:${y * 100}%">+</span>`;
 
@@ -150,31 +156,19 @@ export const emptyChat = (d: CarouselDetail) => {
   if (isStory(d)) return storyEmptyChat(d);
   if (d.format === 'image') {
     const ideas = ['Propose-moi une image pour cette semaine, d’après la stratégie de contenu', 'Choisis la meilleure capture de la médiathèque et écris la légende', 'Une citation forte sur fond aux couleurs du projet'];
-    return `<div class="chat-empty"><p>Décris le post image que tu veux : Claude choisit ou fait dessiner l’image, écrit la légende, et tu les vois tout de suite à côté.</p>
+    return `<div class="chat-empty"><p>Décris le post image que tu veux : Iris choisit ou fait dessiner l’image, écrit la légende, et tu les vois tout de suite à côté.</p>
       <div class="suggestions">${ideas.map((x) => `<button class="suggestion" data-suggest="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>`;
   }
   const ideas = d.design.slides.length
     ? ['Rends la couverture plus accrocheuse : propose 3 accroches', 'Raccourcis les textes : 25 mots au plus par diapositive', 'Varie les mises en page et mets des images de la médiathèque']
     : ['Propose-moi un carrousel pour cette semaine, d’après la stratégie de contenu', 'Un carrousel « 5 choses à savoir » sur le projet', 'Un carrousel qui raconte une coulisse du projet'];
   return `<div class="chat-empty">
-    <p>${d.design.slides.length ? 'Dis à Claude ce qu’il faut changer, ou commente directement une diapositive. Tu peux aussi tout retoucher à la souris.' : 'Décris le carrousel que tu veux : Claude écrit les diapositives et la légende, et tu les vois tout de suite à côté.'}</p>
+    <p>${d.design.slides.length ? 'Dis à Iris ce qu’il faut changer, ou commente directement une diapositive. Tu peux aussi tout retoucher à la souris.' : 'Décris le carrousel que tu veux : Iris écrit les diapositives et la légende, et tu les vois tout de suite à côté.'}</p>
     <div class="suggestions">${ideas.map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
   </div>`;
 };
 
 // ---------------------------------------------------------------- panneau de droite
-
-const tabs = (d: CarouselDetail) =>
-  `<div class="side-tabs">${(
-    [
-      ['slide', d.format === 'image' ? 'Image' : `${isStory(d) ? 'Écrans' : 'Diapositives'} ${d.design.slides.length}`],
-      ['layouts', 'Mises en page'],
-      ['post', 'Publication'],
-      ['media', 'Médiathèque'],
-    ] as const
-  )
-    .map(([k, l]) => `<button class="side-tab ${C.tab === k ? 'active' : ''}" data-cs-tab="${k}">${l}</button>`)
-    .join('')}</div>`;
 
 /** Petit croquis d'une mise en page, pour la choisir. */
 const sketch = (l: Layout) => {
@@ -226,7 +220,7 @@ function blockBox(d: CarouselDetail, s: SlideDesign, sizeNow: number | null) {
   const e = s.edits?.[b] ?? {};
   const text = b !== 'image' && b !== 'sticker';
   const size = Math.round(e.size ?? sizeNow ?? 0);
-  return `<div class="cs-group cs-blockbox"><span class="cs-label">Bloc choisi : ${esc(BLOCK_LABEL[b] ?? b)}</span>
+  return `<div class="cs-group cs-blockbox"><span class="cs-label">Style et place</span>
     ${
       text
         ? `<div class="cs-row"><span class="cs-sub">Taille</span>
@@ -279,13 +273,31 @@ function imageBox(p: Project, d: CarouselDetail, s: SlideDesign) {
   </div>`;
 }
 
+/** Un bloc choisi sur une diapositive à mise en page fixe : le niveau du calque. */
+function blockLevel(p: Project, d: CarouselDetail, s: SlideDesign, sizeNow: number | null, sizes: Record<string, number>) {
+  const b = C.block!;
+  const label = BLOCK_LABEL[b] ?? b;
+  const lay = layoutOf(d, s);
+  const value = b === 'kicker' ? s.kicker : b === 'number' ? s.number : b === 'title' ? s.title : b === 'text' ? s.text : null;
+  const name = b === 'title' && lay.id === 'citation' ? 'Citation' : b === 'text' && lay.id === 'liste' ? 'Points (un par ligne)' : `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+  const text = value !== null && value !== undefined ? `<div class="cs-group cs-fields"><span class="cs-label">Texte</span>${field(b, name, value ?? '', b === 'title' ? 2 : b === 'text' ? 4 : 1, sizeControl(b, s.edits?.[b]?.size, sizes))}
+    <p class="muted small-text">**mot** met un mot en couleur · double-clic sur la diapositive pour écrire dessus.</p></div>` : '';
+  const crumbs = [wholeCrumb(d), unitCrumb(d, 'data-cs-scope="slide"'), { label: `Bloc · ${label}` }].filter((c) => !!c);
+  const head = scopeHead('layer', crumbs as NonNullable<(typeof crumbs)[number]>[], b === 'image' ? 'image' : b === 'sticker' ? 'notePlus' : 'type', `Bloc <q>${esc(label)}</q>`,
+    `Ne touche que ce bloc, sur ${unitLabel(d)}. Glisse-le sur l’image pour le déplacer, tire la poignée pour l’agrandir.`,
+    { close: scopeClose('data-cs-scope="slide"', `Revenir à ${unitLabel(d)}`) });
+  return `<div class="ed-top">${head}</div><div class="side-body">${text}${blockBox(d, s, sizeNow)}${b === 'image' ? imageBox(p, d, s) : ''}</div>`;
+}
 function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: Record<string, number>) {
   const s = d.design.slides[C.slide];
   if (!s)
-    return isStory(d)
+    return `<div class="ed-top">${unitHead(d)}</div>${isStory(d)
       ? `<div class="side-empty"><p class="muted">Pas encore d’écran.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter un écran</button></div>`
-      : `<div class="side-empty"><p class="muted">Pas encore de diapositive.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter une diapositive</button></div>`;
+      : `<div class="side-empty"><p class="muted">Pas encore de diapositive.</p><button class="small" data-cs-add>${icon('plus', 13)} Ajouter une diapositive</button></div>`}`;
+  // Écran vidéo : la vidéo couvre tout l'écran, il n'y a ni texte ni image à régler.
+  if (s.video) return `<div class="ed-top">${unitHead(d, s)}</div><div class="side-body">${stickerBox(d, s)}</div>${unitFoot(d)}`;
   if (s.elements) return freeSlideTab(p, d, s);
+  if (C.block) return blockLevel(p, d, s, sizeNow, sizes);
   const lay = layoutOf(d, s);
   const sz = (b: string) => sizeControl(b, s.edits?.[b]?.size, sizes);
   const fields = lay.blocks
@@ -297,28 +309,19 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: 
       : field('text', lay.id === 'liste' ? 'Points (un par ligne)' : lay.id === 'citation' ? 'Auteur' : 'Texte', s.text ?? '', lay.id === 'liste' ? 5 : 4, sz(b)),
     )
     .join('');
-  const n = d.design.slides.length;
-  return `<div class="side-body">
-    ${fixedBanner(d)}
-    ${blockBox(d, s, sizeNow)}
+  return `<div class="ed-top">${unitHead(d, s)}</div><div class="side-body">
+    ${fields ? `<div class="cs-group cs-fields"><span class="cs-label">Textes</span>${fields}
+      <p class="muted small-text">**mot** met un mot en couleur · − et + changent la taille d’un texte ; celle de tous les visuels se règle dans Identité · clique un bloc sur la diapositive pour le régler seul, double-clic pour écrire dessus.</p></div>` : ''}
+    ${imageBox(p, d, s)}
     <div class="cs-group"><span class="cs-label">Mise en page</span>
       <div class="cs-layouts">${d.layouts.map((l) => `<button class="cs-layout ${l.id === lay.id ? 'on' : ''}" data-cs-layout="${l.id}" title="${esc(`${l.role} : ${l.hint}`)}">${sketch(l)}<span>${esc(l.label)}</span></button>`).join('')}</div>
+      <button class="ghost small" data-cs-tab="layouts">${icon('layout', 13)} Les mises en page du projet…</button>
     </div>
+    ${fixedBanner(d)}
     ${backdropBox(p, d, s)}
-    ${fields ? `<div class="cs-group cs-fields"><span class="cs-label">Textes</span>${fields}
-      <p class="muted small-text">**mot** met un mot en couleur · − et + changent la taille d’un texte ; celle de tous les visuels se règle dans Identité · double-clic sur la diapositive pour écrire dessus.</p></div>` : ''}
-    ${imageBox(p, d, s)}
     ${isStory(d) ? stickerBox(d, s) : ''}
-    ${d.format === 'image' && n <= 1 ? '' : `<div class="cs-group"><span class="cs-label">${unitOf(d)} ${C.slide + 1}</span>
-      <div class="cs-row wrap">
-        <button class="small" data-cs-move="-1" ${C.slide > 0 ? '' : 'disabled'}>${icon('left', 13)} Avant</button>
-        <button class="small" data-cs-move="1" ${C.slide < n - 1 ? '' : 'disabled'}>Après ${icon('right', 13)}</button>
-        ${d.format === 'image' || (isStory(d) && n >= MAX_SCREENS) ? '' : `<button class="small" data-cs-dup>${icon('duplicate', 13)} Dupliquer</button>`}
-        <button class="ghost small danger" data-cs-delete>${icon('trash', 13)} Supprimer</button>
-      </div>
-    </div>`}
     ${s.edits && Object.keys(s.edits).length ? `<div class="cs-group"><button class="ghost small" data-cs-reset>${icon('undo', 13)} Remettre tous les blocs comme la mise en page</button></div>` : ''}
-  </div>`;
+  </div>${unitFoot(d)}`;
 }
 
 function mediaTab(p: Project, d: CarouselDetail) {
@@ -337,7 +340,10 @@ function mediaTab(p: Project, d: CarouselDetail) {
         <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
     )
     .join('');
-  return `<div class="side-body">
+  const target = fond ? `le fond de ${unitLabel(d)}`
+    : s.elements ? (C.el && s.elements.some((e) => e.id === C.el && (e.type === 'image' || e.type === 'decor')) ? 'l’image choisie' : `une nouvelle image sur ${unitLabel(d)}`)
+    : `l’image de ${unitLabel(d)}`;
+  return `<div class="side-body ed-sheet">${sheetHead('data-cs-tab="slide"', 'Choisir une image pour', target)}
     <p class="muted small-text">${fond
       ? `La photo choisie va <strong>en fond</strong> ${isStory(d) ? 'de l’écran' : 'de la diapositive'} ${C.slide + 1}, sous les textes. <button class="link-btn" data-cs-media-image>Choisir plutôt son image</button>`
       : s.elements
@@ -349,11 +355,19 @@ function mediaTab(p: Project, d: CarouselDetail) {
 }
 
 export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean, sizes: Record<string, number> = {}) {
-  const body =
-    C.tab === 'post' ? postPublishTab(p, d, caption, videoProject)
-    : C.tab === 'media' ? mediaTab(p, d)
-    : C.tab === 'layouts' ? layoutsTab(d)
-    : slideTab(p, d, sizeNow, sizes);
+  const pub = C.tab === 'post' && !d.editing;
+  // Un modèle ne se publie pas : son éditeur n'a pas de Publication.
+  const modes = d.editing ? '' : editModes(pub, 'data-cs-tab', 'slide', 'post');
   const error = d.error ? `<div class="problems"><strong>${icon('alert', 13)} La maquette écrite ne se lit pas</strong><span>${esc(d.error)}</span><span>L’aperçu montre la dernière version gardée.</span></div>` : '';
-  return `${tabs(d)}${error}${body}`;
+  if (C.tab === 'media') return mediaTab(p, d);
+  if (C.tab === 'layouts') return layoutsTab(d);
+  if (C.tab === 'models') return modelsSheet(d);
+  if (C.tab === 'save-model') return saveModelSheet(d);
+  if (C.tab === 'bp-save' && d.editing) return saveSheet(d);
+  if (pub) {
+    const what = isStory(d) ? 'toute la story' : d.format === 'image' ? 'le post image' : 'tout le carrousel';
+    return `${modes}<div class="ed-top">${pubHead(wholeCrumb(d), what)}</div>${error}${postPublishTab(p, d, caption, videoProject)}`;
+  }
+  const whole = C.whole && !C.el && !C.block && !(d.format === 'image' && d.design.slides.length <= 1);
+  return `${modes}${error}${whole ? wholeView(d) : slideTab(p, d, sizeNow, sizes)}`;
 }

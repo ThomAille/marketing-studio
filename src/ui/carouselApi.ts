@@ -54,7 +54,13 @@ export type Element = {
   shape?: string;
   /** Son apparition quand la diapositive devient une vidéo : un effet, d'un bloc, point par point ou mot par mot. */
   anim?: Anim;
+  /** Dans un modèle : ce que ce champ attend (un calque avec un rôle de contenu est un champ, les autres sont fixes). */
+  field?: Field;
 };
+/** Un champ d'un modèle : son nom (« Déposition »), sa limite en mots, la consigne pour Iris. */
+export type Field = { name?: string; max?: number; hint?: string };
+/** Un type de diapositive d'un modèle, dans le brouillon où l'on retouche ce modèle. */
+export type Part = { id?: string; name: string; min: number; max: number };
 export type Anim = { effect: string; by?: string };
 /** Une mise en page : une diapositive libre type (du projet, ou de départ). */
 export type Template = { id: string; name: string; by: 'app' | 'claude' | 'toi'; note?: string; when?: string; background?: string; effect?: string; foot?: boolean; elements: Element[] };
@@ -84,8 +90,13 @@ export type SlideDesign = {
   /** false : sans pied de page. */
   foot?: boolean;
   sticker?: Sticker;
+  /** Écran de story fait d'une vidéo du projet (`<unité>/<post>`) : elle passe telle qu'elle est montée, 60 s au plus. */
+  video?: string;
+  /** Seulement dans le brouillon d'édition d'un modèle : le type de diapositive qu'elle dessine. */
+  part?: Part;
 };
-export type Design = { ratio: string; slides: SlideDesign[] };
+/** `model` : le modèle que suit le contenu (ses diapositives disent leur type par leur mise en page). */
+export type Design = { ratio: string; slides: SlideDesign[]; model?: string | null };
 export type Layout = { id: string; label: string; role: string; blocks: string[]; background: string; hint: string };
 export type Problem = { slide: number | null; text: string };
 export type Version = { n: number; at: string; by: string; label: string | null };
@@ -150,6 +161,11 @@ export type CarouselDetail = {
   phone: string | null;
   phoneError: string | null;
   versions: Version[];
+  /** Le modèle que suit le contenu, et ceux de son format qu'il pourrait prendre. */
+  model: import('./blueprintApi').Following | null;
+  models: import('./blueprintApi').Choice[];
+  /** Brouillon d'édition d'un modèle : l'id du modèle retouché. */
+  editing: string | null;
   context: string;
   error: string | null;
 };
@@ -168,7 +184,7 @@ export function clean(d: Design): Design {
     }
     return out as SlideDesign;
   });
-  return { ratio: d.ratio, slides };
+  return d.model ? { ratio: d.ratio, slides, model: d.model } : { ratio: d.ratio, slides };
 }
 
 /** Ce que « Créer un contenu » sait faire. */
@@ -201,7 +217,7 @@ export const carouselApi = {
   makeFree: (gameId: string, id: string, design: Design, index: number | null) => invoke<Design>('carousel_make_free', { gameId, id, design: clean(design), index }),
 };
 
-/** Les mises en page du projet (Identité › Mises en page, et l'éditeur). */
+/** Les mises en page du projet (les types des modèles d'Identité, et l'éditeur). */
 export const layoutsApi = {
   /** Un brouillon d'une diapositive, depuis la mise en page `from`, pour en composer une à la main ; renvoie son id. */
   compose: (gameId: string, from: string) => invoke<string>('layouts_compose', { gameId, from }),

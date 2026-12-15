@@ -69,7 +69,7 @@ async function saveTemplate(name: string) {
     const id = await layoutsApi.saveSlide(d.gameId, name, { ...s, background });
     C.naming = false;
     free.slide((x) => Object.assign(x, { layout: id, background }), 'mise en page enregistrée');
-    toast(`« ${name} » rejoint les mises en page du projet : Claude pourra repartir d’elle.`);
+    toast(`« ${name} » rejoint les mises en page du projet : Iris pourra repartir d’elle.`);
   } catch (e) {
     fail(e);
   }

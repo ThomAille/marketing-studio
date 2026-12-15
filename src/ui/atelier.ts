@@ -7,11 +7,12 @@ import { addNote, pick, save, sendNotes, setPostField, setSceneField, toCalendar
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
 import { coverComponent, montageOf, mountPlayer, playerProps } from './atelierPlayer';
 import { loadStyles } from './atelierStyle';
+import { levelUp, onLevelClick, stageMarks } from './atelierLevels';
 import { onStyleChange, onStyleClick, onStyleInput, onStyleKey, onStyleSubmit, ui as styleUi } from './atelierStyleEvents';
 import { editing, renderOverlay, seekScreen, wireOverlay } from './atelierStage';
 import { coverOnStage, onCoverChange, onCoverClick, onCoverInput } from './atelierCover';
 import {
-  barView, clock, emptyChat, notesView, pinsView, sceneStart, showOffset, sideView, transportView, videoMusic, workView, type SideTab,
+  barView, clock, emptyChat, notesView, pinsView, sideView, transportView, videoMusic, workView, type SideTab,
 } from './atelierView';
 import { boardView } from './board';
 import { draftList } from './drafts';
@@ -21,6 +22,8 @@ import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { PILLAR_LABEL, esc } from './format';
 import { app, currentProject } from './state';
 import { onMusicClick, onMusicSubmit } from './musicPick';
+import { onFollowClick } from './atelierFollow';
+import { onModelClick, onModelInput } from './atelierModel';
 
 /**
  * L'Atelier d'un projet : la liste de ses vidéos en création, et l'espace de travail d'une vidéo —
@@ -113,7 +116,7 @@ async function ensureChat() {
   if (chat.context !== d.context) await setChatContext(d.context);
   paint(
     $('#atelier-chat-note'),
-    chat.context === d.context ? '' : '<p class="chat-elsewhere">Claude répond dans une autre conversation : celle de cette vidéo s’ouvrira à la fin de sa réponse.</p>',
+    chat.context === d.context ? '' : '<p class="chat-elsewhere">Iris répond dans une autre conversation : celle de cette vidéo s’ouvrira à la fin de sa réponse.</p>',
   );
 }
 
@@ -139,7 +142,8 @@ function fitFrame() {
   const box = $('#atelier-stage-box');
   const frame = $('#atelier-frame');
   if (!box || !frame) return;
-  const h = Math.max(120, Math.min(box.clientHeight, (box.clientWidth * 16) / 9));
+  // De la place autour pour le cadre blanc de la scène réglée et son nom (editor-scope.css).
+  const h = Math.max(120, Math.min(box.clientHeight - 30, ((box.clientWidth - 16) * 16) / 9));
   frame.style.height = `${h}px`;
   frame.style.width = `${(h * 9) / 16}px`;
 }
@@ -159,7 +163,7 @@ function renderStage(d: Detail) {
     A.player?.destroy();
     A.player = null;
     A.playerKey = '';
-    paint(message, `<p>${d.post ? `Aperçu impossible : ${esc(error ?? 'vidéo incomplète')}` : 'L’aperçu apparaîtra ici dès que Claude aura écrit la vidéo.'}</p>`);
+    paint(message, `<p>${d.post ? `Aperçu impossible : ${esc(error ?? 'vidéo incomplète')}` : 'L’aperçu apparaîtra ici dès qu’Iris aura écrit la vidéo.'}</p>`);
     paint($('#atelier-transport'), '');
     paint($('#atelier-pins'), '');
     return;
@@ -221,6 +225,7 @@ function renderSide(d: Detail, p: NonNullable<ReturnType<typeof currentProject>>
       advised: (app.strategyFor === p.id && app.strategy?.content?.pillars.find((x) => x.id === d.post?.pillar)?.formats) || [],
     }),
   );
+  stageMarks();
 }
 
 /** Page Atelier du projet affiché (appelée à chaque rendu de l'app). */
@@ -263,9 +268,9 @@ export function renderAtelier() {
   }
   paint($('#atelier-bar'), barView(p, d, A.confirmRemove, A.listing?.calendar.filter((c) => c.status === 'planned').length ?? 0));
   // Les styles vidéo du projet : pour la mise en page et la couverture.
-  if (!A.styles && (A.tab === 'style' || A.tab === 'texts')) void loadStyles();
+  if (!A.styles && d.post) void loadStyles();
   renderStage(d);
-  paint($('#atelier-notes'), d.preview ? notesView(d, A.pin) : '');
+  paint($('#atelier-notes'), d.preview && !d.model ? notesView(d, A.pin) : '');
   renderSide(d, p);
 }
 
@@ -287,7 +292,7 @@ const musicTarget = () => {
 };
 
 function onClick(t: HTMLElement) {
-  if (onVoiceClick(t)) return;
+  if (onModelClick(t) || onFollowClick(t) || onLevelClick(t) || onVoiceClick(t)) return;
   if (onStyleClick(t) || onCoverClick(t)) return;
   if (onMusicClick(t, musicTarget(), () => void loadDetail())) return;
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
@@ -316,14 +321,6 @@ function onClick(t: HTMLElement) {
   if (seek !== null) {
     A.player?.pause();
     return A.player?.seek(Number(seek));
-  }
-  const scene = data('data-seek-scene');
-  if (scene !== null && A.detail) {
-    A.selected = Number(scene);
-    A.player?.pause();
-    const i = Number(scene);
-    A.player?.seek(sceneStart(A.detail, i) + showOffset(i, A.detail.preview?.scenes[i] ?? 1));
-    return renderAtelier();
   }
   if (t.closest('[data-atelier-note-here]')) {
     A.player?.pause();
@@ -366,11 +363,12 @@ function onClick(t: HTMLElement) {
   if (move) {
     const [i, dir] = move.split('|').map(Number);
     A.selected = i + dir;
+    if (A.tab === 'style') A.screen = A.selected === 0 ? 'hook' : 'scene';
     return void save((post) => post.scenes.splice(i + dir, 0, ...post.scenes.splice(i, 1)), 'Scènes réordonnées');
   }
   const drop = data('data-scene-remove');
   if (drop !== null) {
-    A.selected = null;
+    Object.assign(A, { selected: null, tab: A.tab === 'style' ? 'scenes' : A.tab });
     return void save((post) => void post.scenes.splice(Number(drop), 1), `Scène ${Number(drop) + 1} retirée`);
   }
   if (t.closest('[data-atelier-ask-visual]')) return prefillChat('Il me manque un visuel pour cette vidéo : ');
@@ -472,7 +470,7 @@ export async function initAtelier(refresh: () => Promise<void>) {
       return;
     }
     if (t.matches('[data-scene-field], [data-post-field]')) liveCounter(t);
-    else onStyleInput(t) || onCoverInput(t);
+    else onModelInput(t) || onStyleInput(t) || onCoverInput(t);
   });
   root.addEventListener('submit', (ev) => {
     if (onMusicSubmit(ev.target as HTMLFormElement, musicTarget(), () => void loadDetail())) return ev.preventDefault();
@@ -494,9 +492,10 @@ export async function initAtelier(refresh: () => Promise<void>) {
     }
   });
   document.addEventListener('keydown', (ev) => {
-    if (document.body.dataset.view !== 'atelier' || !A.player || typing(ev.target)) return;
-    // Mise en page : ⌘Z, Suppr, Échap et les flèches retouchent l'élément choisi.
-    if (onStyleKey(ev, editing())) return ev.preventDefault();
+    if (document.body.dataset.view !== 'atelier' || typing(ev.target)) return;
+    // Mise en page : ⌘Z, Suppr, Échap et les flèches retouchent l'élément choisi ; Échap remonte d'un niveau.
+    if ((A.player && onStyleKey(ev, editing())) || (ev.key === 'Escape' && levelUp())) return ev.preventDefault();
+    if (!A.player) return;
     if (ev.metaKey || ev.ctrlKey) return;
     const fps = A.detail?.preview?.fps ?? 30;
     if (ev.key === ' ') A.player.toggle();

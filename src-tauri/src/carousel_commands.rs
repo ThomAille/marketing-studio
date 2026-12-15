@@ -21,7 +21,7 @@ pub fn content_create(
 ) -> CmdResult<Created> {
     // La conversation de création ne change pas de place pendant que Claude y répond.
     if state.chat.status().context.as_deref() == Some(creation::context(&game_id).as_str()) {
-        return Err("Attends la fin de la réponse de Claude".into());
+        return Err("Attends la fin de la réponse d'Iris".into());
     }
     creation::create(&state.ws, &game_id, &kind, channel.as_deref(), title.as_deref(), idea.as_deref()).map_err(err)
 }
@@ -87,6 +87,12 @@ pub fn carousel_settings(
 #[tauri::command]
 pub fn post_format(state: State<'_, AppState>, game_id: String, id: String, format: String) -> CmdResult<()> {
     creation::convert::change_format(&state.ws, &game_id, &id, &format).map_err(err)
+}
+
+/// « Faire une story » à partir d'un contenu (`video:<unité>/<post>` ou un post) ; renvoie l'identifiant de la story.
+#[tauri::command]
+pub fn story_from(state: State<'_, AppState>, game_id: String, source: String) -> CmdResult<String> {
+    creation::story::story_from(&state.ws, &game_id, &source).map_err(err)
 }
 
 /// L'image d'un post texte (un visuel de la médiathèque, ou `@medias/…`) ; `None` la retire.

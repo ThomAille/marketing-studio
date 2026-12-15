@@ -103,7 +103,6 @@ export type RunSummary = {
 
 export type Health = {
   workspace: string;
-  apiKey: boolean;
   scheduleProgram: string | null;
   currentExe: string | null;
   dailyRunTime: string;
@@ -179,6 +178,8 @@ export type Project = {
   publishModes: Record<string, string>;
   source: string | null;
   documents: string[];
+  /** Le logo (Identité › Logo), fichier absolu ; sinon on montre les initiales. */
+  logo?: string | null;
 };
 
 export type ProjectKind = 'jeu' | 'logiciel' | 'perso' | 'activite' | 'page';
@@ -265,8 +266,6 @@ export type ProjectForm = {
   socials: { platform: string; profile: string }[];
   discordWebhookSet: boolean;
   sitePasswordsSet: string[];
-  autoReplies: boolean;
-  commentTriage: boolean;
   kind: ProjectKind;
   formats: string[];
   validation: 'auto' | 'me' | 'hand';
@@ -305,7 +304,7 @@ export type Draft = {
   modified: string | null;
   redditUrl: string | null;
   /** Réponse à un commentaire : le commentaire d'origine. */
-  comment: { network: string; post: string; author: string; said: string; kind: string | null; lang: string | null } | null;
+  comment: { network: string; post: string; author: string; said: string; kind: string | null; lang: string | null; note: string | null } | null;
   /** Post pour un réseau (LinkedIn…) : format, heure (fixée ou calculée), diapositives d'un carrousel. */
   post: boolean;
   format: 'text' | 'carousel' | string;
@@ -339,20 +338,37 @@ export type Draft = {
   phoneError: string | null;
 };
 
+/** Le bilan des commentaires écrit par Iris (« Analyser les commentaires »). */
+export type CommentReport = {
+  at: string;
+  comments: number;
+  summary: string;
+  asks: string[];
+  likes: string[];
+  criticisms: string[];
+  ideas: string[];
+};
+
 export type CommentStats = {
   total: number;
   byKind: [string, number][];
-  autoReplied: number;
+  /** Réponses parties (validées). */
+  replied: number;
   toValidate: number;
+  /** Commentaires qu'Iris n'a pas encore lus. */
+  toAnalyze: number;
+  report: CommentReport | null;
   riddles: { post: string; found: number; missed: number; pending: number }[];
   questions: string[];
 };
 
+/** Ce qu'a fait « Analyser les commentaires ». */
+/** Relevé des chiffres X (xstats.rs). */
+export type XStatsOutcome = { read: number; young: number; fresh: number; missed: string[]; note: string | null };
+export type AnalyzeOutcome = { read: number; analyzed: number; proposed: number; ignored: number; report: boolean; notes: string[] };
+
 export type CommentSettings = {
-  projects: { id: string; name: string; color: string; autoReplies: boolean; commentTriage: boolean }[];
   reconnect: { network: string; account: string; name: string }[];
-  chrome: boolean;
-  dailyMax: number;
 };
 
 export type Persona = { name: string; description: string; pains: string[]; goals: string[]; objections: string[]; channels: string[] };
@@ -431,8 +447,6 @@ export type ReviewStats = {
   weeks: { start: string; planned: number; scheduled: number; published: number; failed: number }[];
   pillars: { id: string; name: string; target: number | null; actual: number; count: number; promotional: boolean }[];
   promoShare: number | null; promoTarget: number | null; capacity: number | null;
-  platforms: { platform: string; values: [string, string][] }[];
-  analyticsError: string | null;
   comments: CommentStats;
   /** Chiffres de chaque vidéo, les plus vues d'abord. */
   videos: ({ key: string; hook: string; date: string; network: string; url: string | null } & Counts)[];
@@ -441,23 +455,22 @@ export type ReviewStats = {
 
 export type Skill = { name: string; description: string; featured: boolean };
 
-export type Account = { platform: string; connected: boolean; reauthRequired: boolean; handle: string | null };
-export type Profile = { username: string; displayName: string | null; accounts: Account[] };
-export type ProfileAccounts = { gameName: string; profile: string; accounts: Account[]; error: string | null };
 
 export const api = {
-  overview: (weekStart: string | null) => invoke<Overview>('overview', { weekStart }),
+  /** Sept jours à partir de `weekStart` ; `days` jusqu'à 42 pour le mois du Planning. */
+  overview: (weekStart: string | null, days?: number) => invoke<Overview>('overview', { weekStart, days: days ?? null }),
   health: () => invoke<Health>('health'),
-  accounts: () => invoke<ProfileAccounts[]>('accounts'),
   skip: (gameId: string, postId: string) => invoke<void>('skip_post', { gameId, postId }),
   unskip: (gameId: string, postId: string) => invoke<void>('unskip_post', { gameId, postId }),
   render: (gameId: string, postId: string) => invoke<void>('render_post', { gameId, postId }),
+  /** Publie maintenant sur X un post dont l'envoi X a échoué ; renvoie le message à montrer. */
+  resendX: (key: string) => invoke<string>('resend_x', { key }),
+  markXPublished: (key: string, url: string | null) => invoke<void>('mark_x_published', { key, url }),
   /** Copie la vidéo rendue dans ~/Downloads ; renvoie son chemin. */
   downloadVideo: (gameId: string, postId: string, slot: string | null) => invoke<string>('download_video', { gameId, postId, slot }),
   markInstagramPublished: (gameId: string, postId: string, url: string | null) =>
     invoke<void>('mark_instagram_published', { gameId, postId, url }),
   runNow: () => invoke<void>('run_daily_now'),
-  saveApiKey: (key: string) => invoke<void>('save_api_key', { key }),
   installSchedule: () => invoke<void>('install_schedule'),
   uninstallSchedule: () => invoke<void>('uninstall_schedule'),
   projects: () => invoke<Project[]>('projects'),
@@ -479,9 +492,6 @@ export const api = {
   projectSecret: (id: string, site: string | null, value: string) => invoke<void>('project_secret', { id, site, value }),
   studioForm: () => invoke<StudioForm>('studio_form'),
   studioSave: (form: StudioForm) => invoke<void>('studio_save', { form }),
-  uploadProfiles: () => invoke<Profile[]>('upload_profiles'),
-  createProfile: (username: string, displayName: string) => invoke<void>('create_profile', { username, displayName }),
-  connectProfile: (username: string, platforms: string[]) => invoke<string>('connect_profile', { username, platforms }),
   drafts: () => invoke<Draft[]>('drafts'),
   draftMark: (gameId: string, id: string, done: boolean) => invoke<void>('draft_mark', { gameId, id, done }),
   draftDelete: (gameId: string, id: string) => invoke<void>('draft_delete', { gameId, id }),
@@ -491,6 +501,8 @@ export const api = {
   draftCarouselPdf: (gameId: string, id: string) => invoke<string>('draft_carousel_pdf', { gameId, id }),
   /** Change le format d'un post (text, image, carousel, story) : son texte, sa photo et sa conversation le suivent. */
   postFormat: (gameId: string, id: string, format: string) => invoke<void>('post_format', { gameId, id, format }),
+  /** « Faire une story » à partir d'un contenu (`video:<unité>/<post>` ou l'identifiant d'un post) ; renvoie la story. */
+  storyFrom: (gameId: string, source: string) => invoke<string>('story_from', { gameId, source }),
   postAddNetwork: (gameId: string, id: string, network: string) => invoke<string>('post_add_network', { gameId, id, network }),
   postToPhone: (gameId: string, id: string) => invoke<string>('post_to_phone', { gameId, id }),
   /** L'image d'un post texte ; null la retire. */
@@ -500,8 +512,8 @@ export const api = {
     invoke<string>('draft_slide_image', { gameId, id, index, wish, references }),
   draftCommentSend: (gameId: string, id: string, text: string) => invoke<void>('draft_comment_send', { gameId, id, text }),
   commentSettings: () => invoke<CommentSettings>('comment_settings'),
-  setAutoReplies: (gameId: string, on: boolean) => invoke<void>('set_auto_replies', { gameId, on }),
-  setCommentTriage: (gameId: string, on: boolean) => invoke<void>('set_comment_triage', { gameId, on }),
+  analyzeComments: (gameId: string) => invoke<AnalyzeOutcome>('analyze_comments', { gameId }),
+  readXStats: (gameId: string) => invoke<XStatsOutcome>('read_x_stats', { gameId }),
   draftDiscord: (gameId: string, id: string) => invoke<void>('draft_discord', { gameId, id }),
   draftPublish: (gameId: string, id: string, site: string, publish: boolean) =>
     invoke<string>('draft_publish', { gameId, id, site, publish }),

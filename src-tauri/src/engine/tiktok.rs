@@ -70,7 +70,7 @@ async fn token_request(http: &reqwest::Client, form: &[(&str, &str)]) -> Result<
 /// Ouvre la page d'autorisation TikTok dans le navigateur et enregistre le compte.
 pub async fn connect(ws: &Workspace, account: &str, open: impl Fn(&str) -> Result<()>) -> Result<Connection> {
     let (key, secret) = connections::app_credentials(ws, "tiktok")
-        .ok_or_else(|| anyhow!("Renseigne d'abord la clé de ton app TikTok dans les Réglages (Publication directe)"))?;
+        .ok_or_else(|| anyhow!("Renseigne d'abord la clé de ton app TikTok dans Réglages › Apps des réseaux"))?;
     let lb = Loopback::bind().await?;
     let redirect = format!("http://127.0.0.1:{}{REDIRECT_PATH}", lb.port);
     let state = oauth::random_hex(16)?;
@@ -155,7 +155,7 @@ impl Client {
         let tokens =
             token_request(&http, &[("client_key", key.as_str()), ("client_secret", &secret), ("grant_type", "refresh_token"), ("refresh_token", &refresh)])
                 .await
-                .map_err(|e| anyhow!("Connexion TikTok du compte « {account} » à refaire (projet › Réseaux) — {e:#}"))?;
+                .map_err(|e| anyhow!("Connexion TikTok du compte « {account} » à refaire (Réglages du projet) — {e:#}"))?;
         config::save_secret(ws, &var, &tokens.refresh)?;
         Ok(Self { http, access: tokens.access, scope: tokens.scope, open_id: tokens.open_id })
     }

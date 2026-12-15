@@ -1,22 +1,16 @@
 import type { Language, Project, Strategy } from './api';
 import { NETWORKS } from './api';
+import { accountOf, connectionOf, isDirect, MODE_NOTE, modeOf } from './direct';
+import { FORMAT_CHIP } from './editorBar';
 import { app } from './state';
-import { dateTime, esc, hookHtml, languageLabel, languagesLine, shortDay } from './format';
+import { dateTime, esc, fileUrl, languageLabel, languagesLine, plainHook, shortDay, todayIso } from './format';
 import { icon, type IconName } from './icons';
-import { initials, strategyCount, strategyTabs } from './shell';
+import { projectMark, strategyCount, strategyTabs } from './shell';
 import { draftList } from './drafts';
 import { cleanTitle, postStep } from './lexicon';
-import { netName } from './posts';
-import { ALL_NETWORKS, formatLabel, hasRelease, makesVideos, methodPlan, statusLabel } from './kinds';
-
-const METHODS: { section: string; page: string; icon: IconName; title: string; skill: string; text: string }[] = [
-  { section: 'positioning', page: 'positioning', icon: 'target', title: 'Positionnement', skill: 'product-marketing', text: 'Ce qui rend le jeu unique, pour qui, et les 3 promesses avec leurs preuves.' },
-  { section: 'content', page: 'content', icon: 'megaphone', title: 'Stratégie de contenu', skill: 'content-calendar', text: 'Piliers, règle 80/20, jours thématiques et fréquence par réseau : ce que l’app publie.' },
-  { section: 'ideas', page: 'calendar', icon: 'calendarRange', title: 'Calendrier et idées', skill: 'content-calendar', text: 'La réserve d’idées par pilier et ce qu’on peut recycler.' },
-  { section: 'launch', page: 'launch', icon: 'rocket', title: 'Lancement', skill: 'launch-strategy', text: 'Le type de lancement, le plan semaine par semaine et les chiffres à suivre.' },
-  { section: 'growth', page: 'growth', icon: 'trending', title: 'Croissance', skill: 'growth-strategy', text: 'La métrique principale, l’entonnoir AARRR et les expériences à tenter.' },
-  { section: 'review', page: 'review', icon: 'chart', title: 'Bilan', skill: 'content-calendar', text: 'Régularité, piliers couverts, ce qui marche et ce qu’on change.' },
-];
+import { netName, postKey, postLine } from './posts';
+import { ALL_NETWORKS, hasRelease, makesVideos, statusLabel } from './kinds';
+import { lineOf, toneOf } from './week';
 
 const refs = (title: string, items: { id: string; hook: string; reason?: string }[]) =>
   items.length
@@ -53,7 +47,7 @@ function languagesBlock(p: Project) {
     })
     .join('');
   return `<section class="card block languages">
-    <div class="block-title"><span>Langues</span><span class="muted">les posts s’écrivent en ${esc(languageLabel(p.language))}, Claude les adapte pour les autres langues actives chaque jour</span></div>
+    <div class="block-title"><span>Langues</span><span class="muted">les posts s’écrivent en ${esc(languageLabel(p.language))}, Iris les adapte pour les autres langues actives chaque jour</span></div>
     <table class="table"><thead><tr><th>Langue</th><th>Compte</th><th>État</th><th>Réserve</th><th>Traductions</th><th></th></tr></thead>
     <tbody>${p.languages.map((l) => languageRow(p, l)).join('')}</tbody></table>
     ${details}
@@ -74,7 +68,7 @@ const shortList = (items: string[], max = 3) => items.slice(0, max).join(' · ')
 
 type Source = { icon: IconName; label: string; detail: string; state: string; todo: boolean };
 
-/** « Ce que Claude lit pour écrire » : les sources du projet, quelles qu'elles soient. */
+/** « Ce qu’Iris lit pour écrire » : les sources du projet, quelles qu'elles soient. */
 function sources(p: Project): Source[] {
   const out: Source[] = [];
   const usable = p.media.filter((m) => m.usable).length;
@@ -91,130 +85,154 @@ function sources(p: Project): Source[] {
   const related = p.related.map((id) => app.projects.find((x) => x.id === id)?.name).filter(Boolean);
   if (related.length) out.push({ icon: 'overview', label: 'Tes autres projets', detail: `${related.join(', ')} : leurs bilans, nouveautés et chiffres`, state: 'Toujours à jour', todo: false });
   else if (p.kind === 'perso') out.push({ icon: 'overview', label: 'Tes autres projets', detail: 'ce que tu construis ailleurs, raconté ici', state: 'À choisir', todo: true });
-  out.push(p.product ? { icon: 'target', label: 'Fiche du projet', detail: 'product.md : ce qu’on dit, ce qu’on ne dit jamais', state: 'Rédigée', todo: false } : { icon: 'target', label: 'Fiche du projet', detail: 'product.md, rédigée avec Claude (facultative)', state: 'À rédiger', todo: true });
+  out.push(p.product ? { icon: 'target', label: 'Fiche du projet', detail: 'product.md : ce qu’on dit, ce qu’on ne dit jamais', state: 'Rédigée', todo: false } : { icon: 'target', label: 'Fiche du projet', detail: 'product.md, rédigée avec Iris (facultative)', state: 'À rédiger', todo: true });
   return out;
 }
 
-type Todo = { icon: IconName; text: string; action: string };
-
-/** « Ce qui attend ton clic » : ce qui bloque ou attend toi seul, dans ce projet. */
-function todos(p: Project): Todo[] {
-  const out: Todo[] = [];
-  const today = app.overview ? app.overview.now.slice(0, 10) : new Date().toISOString().slice(0, 10);
-  const mine = draftList().filter((d) => d.gameId === p.id && d.post);
-  const waiting = mine.filter((d) => postStep(d) === 'valider');
-  for (const d of waiting.slice(0, 3))
-    out.push({ icon: 'check', text: `À valider : ${cleanTitle(d.title, d.format)} · ${netName(d.channel)}`, action: `<button class="small" data-open-post="${esc(`${d.gameId}|${d.id}`)}">Ouvrir</button>` });
-  if (waiting.length > 3) out.push({ icon: 'check', text: `${waiting.length - 3} autre${waiting.length > 4 ? 's' : ''} à valider`, action: '<button class="small" data-page="atelier">Contenus</button>' });
-  const hand = mine.filter((d) => d.status === 'ready' && (!d.auto || d.error) && (d.localDate ?? '9') <= today);
-  for (const d of hand)
-    out.push({ icon: 'phone', text: `À publier depuis ton téléphone : ${cleanTitle(d.title, d.format)} · ${netName(d.channel)}`, action: '<button class="small" data-go="drafts">Aujourd’hui</button>' });
-  const c = strategyCount(p);
-  const next = strategyTabs(p).find((t) => !p.sections.includes(t.section));
-  if (next) out.push({ icon: 'target', text: `Stratégie ${c.built} / ${c.total} : ${next.label} n’est pas encore construit`, action: `<button class="small" data-page="${next.page}">Construire</button>` });
-  if (p.pendingMedia) out.push({ icon: 'image', text: `${p.pendingMedia} visuel${p.pendingMedia > 1 ? 's' : ''} à analyser dans la médiathèque`, action: '<button class="small" data-page="media">Médiathèque</button>' });
-  const proposed = app.health?.runway?.find((r) => r.gameId === p.id)?.toValidate ?? 0;
-  if (proposed) out.push({ icon: 'check', text: `${proposed} vidéo${proposed > 1 ? 's' : ''} proposée${proposed > 1 ? 's' : ''} par Claude, à valider avant de partir`, action: '<button class="small" data-page="atelier">Contenus</button>' });
-  const runway = app.health?.runway?.find((r) => r.gameId === p.id && r.emptySoon > 0);
-  if (runway) out.push({ icon: 'alert', text: 'Des créneaux vidéo à venir n’ont pas de vidéo : Claude n’en écrit que si tu le demandes', action: '<button class="small" data-page="atelier">Contenus</button>' });
-  return out;
+/** Ce qu'Iris dit du projet, en une phrase : ce qui lui manque, sinon ce qui se passe. */
+function mood(p: Project, going: Going[], waiting: number) {
+  const missing = strategyTabs(p).filter((t) => !p.sections.includes(t.section));
+  if (!p.sections.length) return 'Je ne sais encore presque rien de ce projet. Réponds à mes questions : je m’en sers pour tout écrire.';
+  if (missing.length)
+    return `Il me manque ${missing.length > 1 ? `${missing.length} réponses` : 'une réponse'} pour bien écrire. ${missing.length > 1 ? 'La prochaine' : 'C’est'} : « ${missing[0].question} »`;
+  const mine = going.filter((g) => g.who === 'iris').length;
+  // Depuis la 0.5.2, rien ne part sans validation et rien ne s'écrit seul : les vidéos proposées attendent, les créneaux vides restent vides.
+  const run = app.health?.runway?.find((r) => r.gameId === p.id);
+  const proposed = run?.toValidate ?? 0;
+  const parts = [
+    going.length ? `${going.length} publication${going.length > 1 ? 's' : ''} d’ici quelques jours, dont ${mine} que je publie seule` : 'Rien de prévu pour l’instant : je propose la suite dans Contenus si tu me le demandes',
+    waiting ? `${waiting} attend${waiting > 1 ? 'ent' : ''} ton accord` : '',
+    proposed ? `${proposed} vidéo${proposed > 1 ? 's' : ''} que j’ai proposée${proposed > 1 ? 's' : ''} attend${proposed > 1 ? 'ent' : ''} ton accord avant de partir` : '',
+    run?.emptySoon ? 'des créneaux vidéo à venir n’ont pas de vidéo : je n’en écris que si tu me le demandes' : '',
+  ].filter(Boolean);
+  return `${parts.join(' ; ')}.`;
 }
 
-function todoBlock(p: Project) {
-  const list = todos(p);
-  return `<section class="card block todo-block">
-    <div class="block-title"><span>Ce qui attend ton clic</span><span class="muted">${list.length ? `${list.length} chose${list.length > 1 ? 's' : ''}` : 'rien pour l’instant'}</span></div>
-    ${list.length ? `<div class="todo-list">${list.map((t) => `<div class="todo-row">${icon(t.icon, 15)}<span>${esc(t.text)}</span>${t.action}</div>`).join('')}</div>` : `<p class="muted">Rien n’attend ton clic dans ce projet${p.validation === 'auto' ? ' : Claude prépare la suite' : ''}.</p>`}
-  </section>`;
+type Going = { slot: string; html: string; who: string };
+
+/** Ce qui part : les prochaines publications du projet, vidéos et posts, avec qui appuie sur « publier ». */
+function going(p: Project): Going[] {
+  const ov = app.overview;
+  const nowMs = ov ? Date.parse(ov.now) : Date.now();
+  const today = todayIso(ov?.now ?? new Date().toISOString());
+  const row = (open: string, img: string | null, fallback: IconName, title: string, when: string, who: string, line: string) =>
+    `<button class="nrow" ${open}>${img ? `<img src="${img}" alt="" loading="lazy" />` : `<span class="nrow-img">${icon(fallback, 14)}</span>`}
+      <span class="nrow-b"><b>${esc(title)}</b><span class="nrow-m"><small>${esc(when)}</small><span class="who-chip ${who}">${who === 'iris' ? '<span class="blob"></span>' : who === 'you' ? icon('hand', 11) : ''}${esc(line)}</span></span></span></button>`;
+  const videos = (ov?.days ?? []).flatMap((d) => d.items)
+    .filter((i) => i.gameId === p.id && i.slot && Date.parse(i.slot) > nowMs && i.status !== 'published' && i.status !== 'skipped')
+    .map((i): Going => {
+      const tone = toneOf(i);
+      const who = tone === 'hand' || tone === 'val' ? 'you' : tone === 'fail' ? 'fail' : 'iris';
+      return { slot: i.slot!, who, html: row(`data-open="${esc(i.key)}"`, fileUrl(i.poster ?? i.thumb), 'clapper', plainHook(i.hook), dateTime(i.slot!), who, who === 'iris' ? 'part seule' : lineOf(i, tone)) };
+    });
+  const posts = draftList()
+    .filter((d) => d.gameId === p.id && d.post && d.slot && Date.parse(d.slot) > nowMs && ['valider', 'programme'].includes(postStep(d)))
+    .map((d): Going => {
+      const line = postLine(d, today, nowMs);
+      const who = line.tone === 'val' || line.tone === 'hand' ? 'you' : line.tone === 'fail' ? 'fail' : 'iris';
+      const img = fileUrl(d.format === 'text' ? d.imageSrc : d.slides.find((s) => s.imageSrc)?.imageSrc ?? null);
+      return { slot: d.slot!, who, html: row(`data-open-post="${esc(postKey(d))}"`, img, FORMAT_CHIP[d.format]?.[0] ?? 'file', cleanTitle(d.title, d.format), `${dateTime(d.slot!)} · ${netName(d.channel)}`, who, who === 'iris' ? 'part seule' : line.text) };
+    });
+  return [...videos, ...posts].sort((a, b) => a.slot.localeCompare(b.slot));
 }
 
-/** « Publication » : qui valide, sous quels formats, pour quel objectif. */
-function publication(p: Project): [string, string, string][] {
-  const videos = makesVideos(p.formats);
-  return [
-    p.validation === 'hand'
-      ? ['Qui publie', 'Tu publies toi-même', 'l’app prépare le texte et les images, tu les colles']
-      : p.validation === 'me'
-      ? ['Validation', 'Tu valides chaque post', 'rien ne part sans ton accord']
-      : ['Validation', 'Publie seul', p.platforms.includes('tiktok') ? 'sauf les brouillons TikTok, à finir sur le téléphone' : 'à l’heure prévue'],
-    ['Formats', p.formats.map(formatLabel).join(' · '), videos ? (p.formats.length > 1 ? 'vidéos montées par l’app, tout se valide dans Contenus' : 'montées par l’app, modèle choisi par pilier') : 'écrits par Claude, validés dans Contenus'],
-    ['Objectif', p.objective || '—', p.objective ? (p.sections.includes('growth') ? 'suivi dans Croissance' : 'à préciser avec la croissance') : 'viendra de la stratégie de croissance'],
+/** Le mode d'un réseau, dit comme partout : qui appuie sur « publier ». */
+function netMode(p: Project, n: string): { who: 'iris' | 'you'; label: string; help: string } {
+  if (p.validation === 'hand' || !isDirect(n)) return { who: 'you', label: 'Tu postes toi-même', help: 'Iris prépare le texte et les images, tu les colles.' };
+  const mode = modeOf(n, p.publishModes ?? {});
+  if (mode === 'draft') return { who: 'you', label: 'Iris prépare, tu finis dans l’app', help: MODE_NOTE[n][mode] ?? '' };
+  const label = n === 'x' ? 'Iris publie dans ton navigateur' : p.validation === 'me' ? 'Iris publie après ton accord' : 'Iris publie seule';
+  return { who: 'iris', label, help: MODE_NOTE[n][mode] ?? '' };
+}
+
+function whereBlock(p: Project) {
+  const known = [...NETWORKS, ...ALL_NETWORKS.filter((a) => !NETWORKS.some((n) => n.id === a.id))];
+  const nets = known.filter((n) => p.platforms.includes(n.id));
+  if (!nets.length) return '';
+  return `<section class="pj-sec"><div class="sec-head"><h2>Où ça part</h2><p>Et qui appuie sur « publier ».</p><button class="ghost small" data-page="settings">Changer ${icon('right', 13)}</button></div>
+    <div class="where">${nets.map((n) => {
+      const m = netMode(p, n.id);
+      const social = p.socials.find((x) => x.platform === n.id)?.profile;
+      const linked = isDirect(n.id) && connectionOf(app.health, n.id, accountOf(p));
+      const acc = social || (linked ? linked.name : isDirect(n.id) ? 'compte à connecter' : 'compte à renseigner');
+      return `<div class="card wcard"><span class="wnet ${m.who}">${esc(SHORT[n.id] ?? n.label.slice(0, 2).toUpperCase())}</span><span class="wname"><b>${esc(n.label)}</b><small>${esc(acc)}</small></span>
+        <span class="wmode"><span class="who-chip ${m.who}">${m.who === 'iris' ? '<span class="blob"></span>' : icon('hand', 11)}${esc(m.label)}</span>${m.help ? `<small>${esc(m.help)}</small>` : ''}</span></div>`;
+    }).join('')}</div></section>`;
+}
+
+/** L'anneau « 3 sur 5 » de ce qu'Iris sait. */
+function ring(n: number, total: number) {
+  const c = 2 * Math.PI * 26;
+  const len = total ? Math.max(0, (c * n) / total - 3) : 0;
+  return `<svg class="ring" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="${n} réponses sur ${total}">
+    <circle cx="32" cy="32" r="26" fill="none" stroke="var(--bg-raised)" stroke-width="6"/>
+    ${n ? `<circle cx="32" cy="32" r="26" fill="none" stroke="var(--project)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${len} ${c}" transform="rotate(-90 32 32)"/>` : ''}
+    <text x="32" y="37" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">${n}/${total}</text></svg>`;
+}
+
+const SHORT: Record<string, string> = { tiktok: 'TT', instagram: 'IG', youtube: 'YT', x: 'X', facebook: 'FB', linkedin: 'LI', threads: 'TH', bluesky: 'BS', reddit: 'RD', discord: 'DC' };
+const compact = new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** Ce qui revient : publiés, vues relevées cette semaine, réserve. */
+function echoes(p: Project) {
+  const items = (app.overview?.days ?? []).flatMap((d) => d.items).filter((i) => i.gameId === p.id);
+  const views = items.reduce((n, i) => n + Object.values(i.stats ?? {}).reduce((m, s) => m + (s?.views ?? 0), 0), 0);
+  const ready = draftList().filter((d) => d.gameId === p.id && d.post && postStep(d) === 'programme').length;
+  const stats: [string, string, string][] = [
+    ['Publiés', String(p.published30d), '30 derniers jours'],
+    ['Vues', views ? compact.format(views) : '—', views ? 'sur les jours affichés' : 'pas encore de chiffres'],
+    makesVideos(p.formats)
+      ? ['Réserve', `${p.queued} vidéo${p.queued > 1 ? 's' : ''}`, p.until ? `jusqu’au ${shortDay(p.until)}` : 'réserve vide']
+      : ['Prêts', `${ready} post${ready > 1 ? 's' : ''}`, 'validés et datés'],
   ];
+  return `<div class="pj-stats">${stats.map(([l, v, s]) => `<div><span class="faint">${l}</span><b>${esc(v)}</b><small>${esc(s)}</small></div>`).join('')}</div>`;
 }
 
 export function overviewPage(p: Project, s: Strategy | null) {
   const lead = s?.positioning?.statement || p.product?.split('\n').find((l) => l.trim() && !l.startsWith('#'))?.replace(/\*\*/g, '') || '';
-  // Les méthodes que ce projet appelle (pas de lancement pour une marque perso, sauf s'il est déjà construit).
-  const plan = methodPlan(p.kind, p.platforms);
-  const methods = METHODS.filter((m) => m.section !== 'review' && (m.section !== 'launch' || hasRelease(p.kind) || p.sections.includes('launch'))).map((m) => ({
-    ...m,
-    skill: m.section === 'review' || m.section === 'ideas' ? m.skill : (plan.find((x) => x.section === m.section)?.skills.join(', ') ?? m.skill),
-    text: m.section === 'positioning' ? (plan.find((x) => x.section === 'positioning')?.text ?? m.text) : m.text,
-  }));
+  const tabs = strategyTabs(p);
   const count = strategyCount(p);
-  const videos = makesVideos(p.formats);
-  // Tous les réseaux connus de l'app ; un projet vidéo garde la liste habituelle, les autres ne montrent que les leurs.
-  const known = [...NETWORKS, ...ALL_NETWORKS.filter((a) => !NETWORKS.some((n) => n.id === a.id))];
-  const networks = known.filter((n) => p.platforms.includes(n.id));
-  const shown = videos ? NETWORKS.concat(known.filter((n) => !NETWORKS.includes(n as (typeof NETWORKS)[number]) && (p.platforms.includes(n.id) || p.socials.some((x) => x.platform === n.id))))
-    : known.filter((n) => p.platforms.includes(n.id) || p.socials.some((x) => x.platform === n.id));
-  const socials = shown.map((n) => ({ n, s: p.socials.find((x) => x.platform === n.id) }));
-  return `<div class="page" style="--project:${esc(p.color)}">
-    <section class="card hero">
-      <div class="hero-top">
-        <div class="hero-mark">${esc(initials(p.name))}</div>
-        <div><p class="eyebrow">${esc(statusLabel(p))} · ${esc(languagesLine(p))}${p.active ? '' : ' · en pause'}</p>
-          <h1>${esc(p.name)}</h1></div>
+  const next = tabs.find((t) => !p.sections.includes(t.section));
+  const list = going(p);
+  const waiting = draftList().filter((d) => d.gameId === p.id && d.post && postStep(d) === 'valider').length;
+  const left = count.total - count.built;
+  // Le visuel du projet en fond, à droite, comme sur la maquette : une illustration, un visuel marketing ou une
+  // photo de la médiathèque (pas une capture : son texte se lirait sous celui de l'en-tête).
+  const art = ['illustration', 'marketing', 'photo']
+    .map((k) => p.media.find((m) => m.kind === k && !m.video && (m.thumb || m.file)))
+    .find(Boolean);
+  const artUrl = art ? fileUrl(art.thumb ?? art.file) : '';
+  return `<div class="page proj-home" style="--project:${esc(p.color)}">
+    <section class="card pj-hero ${artUrl ? 'has-art' : ''}" ${artUrl ? `style="--art:url('${esc(artUrl)}')"` : ''}>
+      <div class="pj-id"><span class="pj-pav ${p.logo ? 'has-logo' : ''}">${projectMark(p)}</span>
+        <div><p class="kicker">${esc(statusLabel(p))} · ${esc(languagesLine(p))}${p.active ? '' : ' · en pause'}</p><h1>${esc(p.name)}</h1>
+        ${lead ? `<p class="lead">${esc(lead)}</p>` : ''}</div></div>
+      <div class="pj-say"><nakiros-iris class="pj-iris follow" state="${next ? 'waiting' : p.active ? 'awake' : 'sleeping'}" color="${esc(p.color)}"></nakiros-iris>
+        <div><p class="bubble">${esc(mood(p, list, waiting))}</p>
+        ${next ? `<button class="primary you small" data-page="${next.page}">${left > 1 ? `Répondre aux ${left} questions` : 'Répondre à la question'}</button>` : ''}</div></div>
+    </section>
+    <div class="pj-grid">
+      <section class="card pj-card"><div class="sec-head"><h2>Ce qu’Iris sait</h2><button class="ghost small" data-page="knowledge">Ouvrir ${icon('right', 13)}</button></div>
+        <div class="pj-know">${ring(count.built, count.total)}
+          <ul class="qlist">${tabs.map((t) => {
+            const ok = p.sections.includes(t.section);
+            return `<li class="${ok ? 'ok' : ''}"><button class="link-btn" data-page="${t.page}">${icon(ok ? 'check' : 'clock', 13)}${esc(t.question)}</button></li>`;
+          }).join('')}</ul></div></section>
+      <section class="card pj-card"><div class="sec-head"><h2>Ce qui part</h2><button class="ghost small" data-page="atelier">Contenus ${icon('right', 13)}</button></div>
+        <div class="nlist">${list.slice(0, 4).map((g) => g.html).join('') || `<p class="muted">${p.next ? `Prochaine vidéo : ${esc(plainHook(p.next.hook))}, ${esc(dateTime(p.next.slot))}.` : 'Rien de prévu ces jours-ci.'}</p>`}</div></section>
+      <section class="card pj-card"><div class="sec-head"><h2>Ce qui revient</h2><button class="ghost small" data-page="review">Échos ${icon('right', 13)}</button></div>
+        ${echoes(p)}</section>
+    </div>
+
+    ${whereBlock(p)}
+
+    <section class="pj-sec">
+      <div class="sec-head"><h2>Ce qu’Iris lit pour écrire</h2><p>Plus elle en sait, moins tu retouches.</p></div>
+      <div class="src-grid">${sources(p).map((x) => `<div class="card src-card"><span class="src-card-top"><span class="src-card-name">${icon(x.icon, 15)}${esc(x.label)}</span><span class="src-state ${x.todo ? 'todo' : ''}">${esc(x.state)}</span></span><span class="src-detail">${esc(x.detail)}</span></div>`).join('')}
+        <button class="src-add" data-page="settings">${icon('plus', 14)} Ajouter une source : dossier, site, documents, autre projet</button>
       </div>
-      ${lead ? `<p class="lead">${esc(lead)}</p>` : `<p class="lead muted">Le positionnement, construit avec Claude, résumera ${p.kind === 'perso' ? 'ce que tu apportes et à qui' : 'le projet'} ici.</p>`}
-      ${p.sections.length ? '' : `<button class="primary hero-cta" data-build="positioning">${icon('sparkles', 14)} Construire le positionnement avec Claude</button>`}
     </section>
 
-    ${todoBlock(p)}
-
-    <div class="kpis">
-      ${videos
-        ? `<div class="card kpi"><span>À venir</span><strong>${p.queued} vidéo${p.queued > 1 ? 's' : ''}</strong><small>${p.until ? `réserve jusqu’au ${esc(shortDay(p.until))}` : 'réserve vide'}</small></div>`
-        : `<div class="card kpi"><span>Rythme</span><strong style="font-size:15px">${esc(p.rhythm || '—')}</strong><small>ajusté par la stratégie de contenu</small></div>`}
-      <div class="card kpi"><span>Publiés (30 j)</span><strong>${p.published30d}</strong><small>${esc(videos ? p.rhythm : 'posts marqués publiés')}</small></div>
-      <div class="card kpi"><span>Prochain post</span>${p.next ? `<strong style="font-size:14px">${hookHtml(p.next.hook)}</strong><small>${esc(dateTime(p.next.slot))}</small>` : `<strong>—</strong><small>${videos ? 'rien de prévu' : 'ce que tu valides arrive ici'}</small>`}</div>
-      <div class="card kpi"><span>Réseaux</span><strong>${networks.length}</strong><small>${networks.map((n) => esc(n.label)).join(' · ') || 'aucun'}</small></div>
-    </div>
-
-    <div class="reads-row">
-      <section class="reads">
-        <div class="block-title"><span>Ce que Claude lit pour écrire</span><span class="muted">les sources du projet, quelles qu’elles soient</span></div>
-        <div class="src-grid">${sources(p).map((x) => `<div class="card src-card"><span class="src-card-top"><span class="src-card-name">${icon(x.icon, 15)}${esc(x.label)}</span><span class="src-state ${x.todo ? 'todo' : ''}">${esc(x.state)}</span></span><span class="src-detail">${esc(x.detail)}</span></div>`).join('')}
-          <button class="src-add" data-page="settings">${icon('plus', 14)} Ajouter une source : dossier, site, documents, autre projet</button>
-        </div>
-      </section>
-      <section class="card publish-card">
-        <h2>Publication</h2>
-        ${publication(p).map(([label, value, sub]) => `<div class="pub-line"><span class="pub-label">${esc(label)}</span><span class="pub-value">${esc(value)}</span><span class="muted">${esc(sub)}</span></div>`).join('')}
-        <button class="ghost small" data-page="settings">Modifier</button>
-      </section>
-    </div>
-
     ${languagesBlock(p)}
-
-    <div class="block-title"><span>Stratégie · ${count.built} / ${count.total} construits</span><span class="muted">une méthode OpenClaudia par onglet, construite avec Claude</span></div>
-    <div class="method-grid">${methods.map((m) => {
-      const done = p.sections.includes(m.section);
-      return `<button class="card method" data-page="${m.page}">
-        <span class="m-top"><h3>${icon(m.icon, 16)} ${m.title}</h3>${done ? `<span class="status-built">${icon('ok', 13)} construite</span>` : `<span class="status-todo">${icon('circle', 13)} à construire</span>`}</span>
-        <p>${m.text}</p><code>${m.skill}</code>
-      </button>`;
-    }).join('')}</div>
-
-    <div class="two-cols">
-      <section class="card block">
-        <div class="block-title"><span>Comptes sur les réseaux</span><button class="ghost small" data-page="settings">Modifier</button></div>
-        <div class="link-list">${socials.map(({ n, s }) => `<div class="link-row"><span class="net">${esc(n.label)}</span>${s ? (s.url ? `<a href="${esc(s.url)}" data-link>${esc(s.profile)}</a>` : `<span class="val">${esc(s.profile)}</span>`) : '<span class="muted">non renseigné</span>'}${p.platforms.includes(n.id) ? '' : ' <span class="pill">inactif</span>'}</div>`).join('')}</div>
-      </section>
-      <section class="card block">
-        <div class="block-title"><span>Sites</span><button class="ghost small" data-page="settings">Modifier</button></div>
-        <div class="link-list">${p.sites.map((s) => `<div class="link-row"><span class="net">${esc(s.label)}</span><a href="${esc(s.url)}" data-link>${esc(s.url.replace(/^https?:\/\//, ''))}</a></div>`).join('') || '<p class="muted">Aucun site.</p>'}</div>
-      </section>
-    </div>
   </div>`;
 }

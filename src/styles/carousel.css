@@ -84,7 +84,7 @@
 .cs-btns + .cs-btns { margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
 .cs-fields textarea { resize: vertical; }
 
-.cs-layouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.cs-layouts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .cs-layout {
   display: grid; gap: 4px; justify-items: center; padding: 5px 4px 4px; font-size: 10.5px; line-height: 1.2; font-weight: 450;
   background: transparent; border: 1px solid var(--border-subtle); color: var(--fg-subtle);

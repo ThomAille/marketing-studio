@@ -1,8 +1,8 @@
 import type { Project } from './api';
 import { clipTime, esc } from './format';
 import { icon } from './icons';
-import { ALL, NONE, L, coverOf, draft, entries, folderName, inFolder, openFolder, opened, plural, scoped, searchKey, selection, type Entry, type LibraryFolder } from './library';
-import { libraryPanel } from './libraryPanel';
+import { ALL, NONE, L, coverOf, draft, entries, folderName, inFolder, openFolder, opened, plural, removable, scoped, searchKey, selection, type Entry, type LibraryFolder } from './library';
+import { libraryPanel, removeNote } from './libraryPanel';
 
 /**
  * La page Médiathèque : l'étagère des dossiers (« Tous »), un dossier ouvert avec sa couverture et sa
@@ -58,7 +58,7 @@ function book(list: Entry[], f: LibraryFolder) {
     <span class="lib-stack">${stack}</span>
     <span class="lib-book-meta"><strong>${esc(f.name)}</strong>
       <span class="muted">${inside.length ? `${plural(inside.length, 'visuel')}${used ? ` · ${used} déjà utilisé${used > 1 ? 's' : ''}` : ''}` : 'Pas encore de visuel'}</span>
-      <span class="lib-book-note ${f.note ? '' : 'none'}">${f.note ? esc(f.note) : `${icon('sparkles', 12)} Pas de note pour Claude`}</span></span>
+      <span class="lib-book-note ${f.note ? '' : 'none'}">${f.note ? esc(f.note) : `${icon('sparkles', 12)} Pas de note pour Iris`}</span></span>
   </button>`;
 }
 
@@ -66,7 +66,7 @@ function shelf(p: Project, list: Entry[]) {
   const add = L.newFolder
     ? `<form class="lib-book lib-book-new" data-lib-form="folder"><strong>Nouveau dossier</strong>
         <input name="name" maxlength="60" required placeholder="Le titre du livre, la gamme, la série…" value="${esc(draft('folder-name'))}" data-lib-draft="folder-name" />
-        <textarea name="note" rows="4" maxlength="1000" placeholder="Pour Claude : de quoi il s’agit, pour qui, ce qu’il faut en dire dans les posts." data-lib-draft="folder-note">${esc(draft('folder-note'))}</textarea>
+        <textarea name="note" rows="4" maxlength="1000" placeholder="Pour Iris : de quoi il s’agit, pour qui, ce qu’il faut en dire dans les posts." data-lib-draft="folder-note">${esc(draft('folder-note'))}</textarea>
         <span class="row"><button class="primary small" ${busy()}>Créer le dossier</button><button type="button" class="ghost small" data-lib-act="cancel">Annuler</button></span></form>`
     : `<button class="lib-book lib-book-add" data-lib-act="new-folder"><span class="lib-stack">${icon('plus', 22)}</span>
         <span class="lib-book-meta"><strong>Nouveau dossier</strong><span class="muted">Un livre, une gamme, une série…</span></span></button>`;
@@ -78,18 +78,18 @@ function shelf(p: Project, list: Entry[]) {
 function tile(p: Project, e: Entry, shown: boolean, sel: Set<string>) {
   const folder = openFolder(p) === ALL && e.folder ? `<span class="lib-t-folder">${esc(folderName(p, e.folder) ?? '')}</span>` : '';
   const label = e.m?.endCard ? `${e.label} · écran de fin` : e.label;
+  const name = e.m?.description?.split(/[.:;\n]/)[0]?.trim() || label;
   const state = e.scanning
-    ? '<span class="lib-scan"><i></i>Claude regarde…</span>'
+    ? '<span class="lib-scan"><i></i>Iris regarde…</span>'
     : e.w
       ? `<span class="lib-wait">${icon('sparkles', 11)} Pas encore décrit</span>`
-      : `<span class="lib-cap"><b>${esc(label)}${e.clip != null ? ` · ${clipTime(e.clip)}` : ''}</b>${folder}${e.tags.slice(0, 2).map((t) => `<em>#${esc(t)}</em>`).join('')}</span>`;
+      : `<span class="lib-cap"><b>${esc(name)}</b><small>${esc(label)}${e.clip != null ? ` · ${clipTime(e.clip)}` : ''}${e.used ? ` · dans ${plural(e.used, 'post')}` : ''}</small>${folder}${e.tags.slice(0, 2).map((t) => `<em>#${esc(t)}</em>`).join('')}</span>`;
   const classes = [sel.has(e.key) && 'sel', L.open === e.key && 'opened', e.w && 'waiting', e.scanning && 'scanning', e.m && !e.m.usable && 'off'].filter(Boolean).join(' ');
   return `<div class="lib-tile ${classes}" style="--r:${e.ratio.toFixed(3)}" data-lib-key="${esc(e.key)}" data-search="${esc(searchKey(p, e))}" draggable="true" ${shown ? '' : 'hidden'}
-      title="${esc(e.m?.description ?? 'Pas encore décrit par Claude')}">
+      title="${esc(e.m?.description ?? 'Pas encore décrit par Iris')}">
     ${e.img ? `<img src="${e.img}" alt="" loading="lazy" draggable="false" />` : '<span class="lib-noimg">pas encore converti</span>'}
     <button class="lib-tick" data-lib-tick="${esc(e.key)}" title="Sélectionner (⇧ pour une plage)">${icon('check', 12)}</button>
     ${e.clip != null && !e.scanning ? `<span class="lib-clip">${icon('play', 10)} ${clipTime(e.clip)}</span>` : ''}
-    ${e.used ? `<span class="lib-used" title="Dans ${plural(e.used, 'post')}">${icon('board', 11)} ${e.used}</span>` : ''}
     ${state}
   </div>`;
 }
@@ -114,7 +114,7 @@ function toolbar(p: Project, scope: Entry[]) {
   if (on && !tags.includes(on)) tags.unshift(on);
   return `<div class="lib-tools">
     <div class="lib-filters">${chips}${tags.length ? `<span class="lib-sep"></span>${tags.map((t) => `<button class="lib-tagchip ${on === t ? 'on' : ''}" data-lib-tag="${esc(t)}">#${esc(t)}</button>`).join('')}` : ''}</div>
-    <label class="lib-search">${icon('search', 14)}<input type="search" placeholder="Chercher un visuel" title="Dans les descriptions, les étiquettes et les dossiers" value="${esc(L.search.get(p.id) ?? '')}" data-lib-search /></label>
+    <label class="lib-search">${icon('search', 14)}<input type="search" placeholder="Chercher par ce qu’il montre : « couronne », « portrait »…" title="Dans ce qu’Iris voit, les étiquettes et les dossiers" value="${esc(L.search.get(p.id) ?? '')}" data-lib-search /></label>
   </div>`;
 }
 
@@ -124,10 +124,10 @@ function waitbar(scope: Entry[]) {
   const scanning = scope.filter((e) => e.scanning).length;
   if (waiting) {
     return `<div class="lib-waitbar">${icon('sparkles', 15)}<span><strong>${plural(waiting, 'visuel')} pas encore décrit${waiting > 1 ? 's' : ''}</strong>
-      · ${waiting > 1 ? 'Claude les décrit, les classe et propose leurs cadrages. Sélectionne ceux à garder, ou fais-les tous regarder.' : 'Claude le décrit, le classe et propose ses cadrages.'}${scanning ? ` (${scanning} en cours)` : ''}</span>
-      <button class="primary small" data-lib-act="analyse-scope">${waiting > 1 ? 'Faire tout regarder par Claude' : 'Faire regarder par Claude'}</button></div>`;
+      · ${waiting > 1 ? 'Iris les décrit, les classe et propose leurs cadrages. Sélectionne ceux à garder, ou fais-les tous regarder.' : 'Iris le décrit, le classe et propose ses cadrages.'}${scanning ? ` (${scanning} en cours)` : ''}</span>
+      <button class="primary small" data-lib-act="analyse-scope">${waiting > 1 ? 'Faire tout regarder par Iris' : 'Faire regarder par Iris'}</button></div>`;
   }
-  return scanning ? `<div class="lib-waitbar busy"><span class="spinner"></span><span>Claude regarde ${plural(scanning, 'visuel')} : description, genre, cadrages et passages des clips…</span></div>` : '';
+  return scanning ? `<div class="lib-waitbar busy"><span class="spinner"></span><span>Iris regarde ${plural(scanning, 'visuel')} : description, genre, cadrages et passages des clips…</span></div>` : '';
 }
 
 function grid(p: Project, list: Entry[], big: boolean) {
@@ -135,7 +135,7 @@ function grid(p: Project, list: Entry[], big: boolean) {
   const sel = new Set(selection(p, list).map((e) => e.key));
   const query = L.search.get(p.id) ?? '';
   if (!items.length) return `<p class="lib-none">${inFolder(list, openFolder(p)).length ? 'Aucun visuel avec ce filtre.' : 'Rien ici pour l’instant.'}</p>`;
-  return `<div class="lib-grid" style="--h:${big ? 200 : 170}px">${items.map(({ e, shown }) => tile(p, e, shown, sel)).join('')}</div>
+  return `<div class="lib-grid" style="--h:${big ? 280 : 260}px">${items.map(({ e, shown }) => tile(p, e, shown, sel)).join('')}</div>
     <p class="lib-none" ${items.some((x) => x.shown) ? 'hidden' : ''}>Aucun visuel ne correspond${query ? ` à « ${esc(query)} »` : ''}.</p>`;
 }
 
@@ -145,14 +145,14 @@ function pageAll(p: Project, list: Entry[]) {
   const waiting = list.filter((e) => e.w).length;
   const usable = p.media.filter((m) => m.usable).length;
   const intro = list.length
-    ? `${plural(list.length, 'visuel')}${p.folders.length ? `, ${plural(p.folders.length, 'dossier')}` : ''} · ${usable} utilisable${usable > 1 ? 's' : ''} dans les vidéos. Claude décrit chaque visuel et chaque clip, propose ses cadrages pour la vidéo verticale, et lit le dossier de chaque visuel et sa note pour choisir les images des posts.`
-    : 'Les images, photos et clips du projet. Claude les décrit, propose leurs cadrages pour la vidéo verticale et s’en sert pour illustrer les posts.';
-  return `<header class="page-head"><div><p class="eyebrow">${esc(p.name)}</p><h1>Médiathèque</h1><p class="lead">${intro}</p></div>
+    ? `Iris regarde chaque visuel et le décrit : cherche par ce qu’il montre. ${plural(list.length, 'visuel')}${p.folders.length ? `, ${plural(p.folders.length, 'dossier')}` : ''} · ${usable} utilisable${usable > 1 ? 's' : ''} dans les vidéos.`
+    : 'Les images, photos et clips du projet. Iris les décrit, propose leurs cadrages pour la vidéo verticale et s’en sert pour illustrer les posts.';
+  return `<header class="page-head"><div><h1>Médiathèque</h1><p class="lead">${intro}</p></div>
       <div class="page-actions"><button class="primary" data-media-add>${icon('plus', 15)} Ajouter</button></div></header>
-    <section><h2 class="lib-h">Dossiers <span class="c">${p.folders.length}</span><span class="hint">${p.folders.length ? 'Glisse des visuels sur un dossier pour les ranger.' : 'Un dossier par livre, par gamme ou par série : sa note dit à Claude de quoi il s’agit.'}</span></h2>
+    <section><h2 class="lib-h">Dossiers <span class="c">${p.folders.length}</span><span class="hint">${p.folders.length ? 'Glisse des visuels sur un dossier pour les ranger.' : 'Un dossier par livre, par gamme ou par série : sa note dit à Iris de quoi il s’agit.'}</span></h2>
       ${shelf(p, list)}</section>
     <section><h2 class="lib-h">Tous les visuels <span class="c">${list.length}</span>${waiting ? `<span class="hint">${plural(waiting, 'nouveau')} en tête</span>` : ''}</h2>
-      ${list.length ? `${waitbar(list)}${toolbar(p, list)}${grid(p, list, false)}` : dropzone('Glisse ici tes images, photos et clips', 'Depuis le Finder, ou avec le bouton Ajouter. Claude regarde chacun et le décrit.')}</section>`;
+      ${list.length ? `${waitbar(list)}${toolbar(p, list)}${grid(p, list, false)}` : dropzone('Glisse ici tes images, photos et clips', 'Depuis le Finder, ou avec le bouton Ajouter. Iris regarde chacun et le décrit.')}</section>`;
 }
 
 const dropzone = (title: string, text: string) => `<button class="lib-dropzone" data-media-add>${icon('image', 30)}<strong>${esc(title)}</strong><span>${esc(text)}</span></button>`;
@@ -170,7 +170,7 @@ function hero(p: Project, f: LibraryFolder, list: Entry[]) {
         <span class="row"><button class="primary small" ${busy()}>Enregistrer</button><button type="button" class="ghost small" data-lib-act="cancel">Annuler</button></span></form>`
     : f.note
       ? `<p>${esc(f.note)}</p>`
-      : '<p class="muted">Dis à Claude ce que regroupe ce dossier (un livre, une gamme, une série), pour qui c’est, ce qu’il faut en dire : il s’en sert pour décrire les visuels et écrire les posts.</p>';
+      : '<p class="muted">Dis à Iris ce que regroupe ce dossier (un livre, une gamme, une série), pour qui c’est, ce qu’il faut en dire : il s’en sert pour décrire les visuels et écrire les posts.</p>';
   const title = L.rename
     ? `<form class="lib-rename" data-lib-form="rename"><input name="name" maxlength="60" required autofocus value="${esc(draft(`rename:${f.id}`, f.name))}" data-lib-draft="rename:${esc(f.id)}" />
         <button class="primary small" ${busy()}>Renommer</button><button type="button" class="ghost small" data-lib-act="cancel">Annuler</button></form>`
@@ -188,7 +188,7 @@ function hero(p: Project, f: LibraryFolder, list: Entry[]) {
   return `<section class="lib-hero">
     <div class="lib-hero-cover">${c?.img ? `<img src="${c.img}" alt="" /><button class="small lib-hero-change" data-lib-act="pick-cover">Changer la couverture</button>` : `<span class="blank">${icon('image', 28)}</span>`}</div>
     <div class="lib-hero-main"><p class="eyebrow">Dossier · ${plural(inside.length, 'visuel')}</p>${title}
-      <div class="lib-note-card ${f.note || L.editNote ? '' : 'unwritten'}"><div class="lib-note-h">${icon('sparkles', 13)} Ce que Claude sait de ce dossier${
+      <div class="lib-note-card ${f.note || L.editNote ? '' : 'unwritten'}"><div class="lib-note-h">${icon('sparkles', 13)} Ce qu’Iris sait de ce dossier${
         L.editNote ? '' : `<button class="ghost small" data-lib-act="edit-note">${f.note ? 'Modifier' : 'Écrire la note'}</button>`
       }</div>${note}</div>
       ${stats.length ? `<div class="lib-stats">${stats.map((s) => `<span>${esc(s)}</span>`).join('')}</div>` : ''}
@@ -203,7 +203,7 @@ function pageFolder(p: Project, f: LibraryFolder, list: Entry[]) {
   const inside = inFolder(list, f.id);
   const pick = L.pickCover ? `<div class="lib-waitbar">${icon('image', 15)}<span>Clique sur le visuel à prendre comme couverture.</span><button class="ghost small" data-lib-act="cancel">Annuler</button></div>` : '';
   return `${hero(p, f, list)}
-    ${inside.length ? `${pick}${waitbar(inside)}${toolbar(p, inside)}${grid(p, list, true)}` : dropzone('Glisse ici les visuels de ce dossier', `Depuis le Finder, ou depuis un autre dossier de la médiathèque. Claude les décrit en sachant qu’ils viennent de « ${f.name} ».`)}`;
+    ${inside.length ? `${pick}${waitbar(inside)}${toolbar(p, inside)}${grid(p, list, true)}` : dropzone('Glisse ici les visuels de ce dossier', `Depuis le Finder, ou depuis un autre dossier de la médiathèque. Iris les décrit en sachant qu’ils viennent de « ${f.name} ».`)}`;
 }
 
 function pageNone(p: Project, list: Entry[]) {
@@ -226,12 +226,16 @@ function selectionBar(p: Project, list: Entry[]) {
       : L.pop === 'tag'
         ? `<form class="lib-selpop" data-lib-form="tag-sel"><input name="tag" list="lib-all-tags" maxlength="40" placeholder="Étiquette à ajouter" value="${esc(draft('tag-sel'))}" data-lib-draft="tag-sel" />
             <button class="primary small" ${busy()}>Ajouter</button></form>`
-        : '';
+        : L.pop === 'remove'
+          ? `<div class="lib-selpop lib-remove"><p>${esc(removeNote(removable(chosen)))}</p>
+              <span class="row"><button class="small danger" data-lib-act="remove-sel" ${busy()}>Supprimer</button><button class="ghost small" data-lib-act="cancel">Annuler</button></span></div>`
+          : '';
   return `<div class="lib-selbar"><strong>${plural(chosen.length, 'visuel')} sélectionné${chosen.length > 1 ? 's' : ''}</strong>
     <button data-lib-pop="move" ${busy()}>${icon('folder', 14)} Ranger dans…</button>
     <button data-lib-pop="tag" ${busy()}># Étiqueter</button>
-    ${waiting ? `<button data-lib-act="analyse-sel">${icon('sparkles', 14)} Faire regarder par Claude</button>` : ''}
+    ${waiting ? `<button data-lib-act="analyse-sel">${icon('sparkles', 14)} Faire regarder par Iris</button>` : ''}
     <button data-lib-act="post-sel">${icon('sparkles', 14)} Créer un post avec</button>
+    ${removable(chosen).length ? `<button data-lib-pop="remove" ${busy()}>${icon('trash', 14)} Supprimer</button>` : ''}
     <button data-lib-act="unselect" title="Tout désélectionner">${icon('x', 14)}</button>${pop}</div>`;
 }
 

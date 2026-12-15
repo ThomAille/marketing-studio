@@ -1,12 +1,9 @@
-use serde::Serialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::engine::chat::{self, rights, ChatAnswer, ChatEvent, ChatStore, LiveStatus, Mode};
 use crate::engine::connections::{self, Connected, Connection};
 use crate::engine::journal::Logger;
-use crate::engine::uploadpost::Profile;
-use crate::engine::uploadpost::{Account, Client};
 use crate::engine::workspace::Workspace;
 use crate::engine::{config, drafts, editor, instagram, linkedin, media, pipeline, projects, review, schedule, skills, strategy, textposts, tiktok, views, xpost, youtube};
 
@@ -143,57 +140,13 @@ pub(crate) fn logger(app: &AppHandle, ws: &Workspace) -> Logger {
 }
 
 #[tauri::command]
-pub fn overview(state: State<'_, AppState>, week_start: Option<String>) -> CmdResult<views::Overview> {
-    views::overview(&state.ws, week_start.as_deref()).map_err(err)
+pub fn overview(state: State<'_, AppState>, week_start: Option<String>, days: Option<u32>) -> CmdResult<views::Overview> {
+    views::overview(&state.ws, week_start.as_deref(), days).map_err(err)
 }
 
 #[tauri::command]
 pub fn health(state: State<'_, AppState>) -> CmdResult<views::Health> {
     views::health(&state.ws).map_err(err)
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileAccounts {
-    /// Ce qui publie sur ce profil : « Qui a tué le Roi ? », « Odyssea · coulisses »…
-    pub game_name: String,
-    pub profile: String,
-    pub accounts: Vec<Account>,
-    pub error: Option<String>,
-}
-
-#[tauri::command]
-pub async fn accounts(state: State<'_, AppState>) -> CmdResult<Vec<ProfileAccounts>> {
-    let ws = &state.ws;
-    let Some(key) = config::api_key(ws) else {
-        return Ok(Vec::new());
-    };
-    let client = Client::new(key).map_err(err)?;
-    let ctx = pipeline::load_ctx(ws).map_err(err)?;
-    // Profil → ce qui y publie, dans l'ordre d'apparition.
-    let mut users: Vec<(String, Vec<String>)> = Vec::new();
-    let mut add = |profile: Option<String>, label: String| {
-        let Some(profile) = profile else { return };
-        match users.iter_mut().find(|(p, _)| *p == profile) {
-            Some((_, labels)) => labels.push(label),
-            None => users.push((profile, vec![label])),
-        }
-    };
-    for (game, _) in ctx.games.iter().filter(|(g, _)| g.active) {
-        add(game.upload_post_profile.clone().or_else(|| ctx.studio.studio_profile.clone()), game.name.clone());
-    }
-    if !ctx.studio.studio_pillars.is_empty() {
-        add(ctx.studio.studio_profile.clone(), "coulisses".into());
-    }
-    let mut out = Vec::new();
-    for (profile, labels) in users {
-        let (accounts, error) = match client.accounts(&profile).await {
-            Ok(a) => (a, None),
-            Err(e) => (Vec::new(), Some(format!("{e:#}"))),
-        };
-        out.push(ProfileAccounts { game_name: labels.join(" · "), profile, accounts, error });
-    }
-    Ok(out)
 }
 
 #[tauri::command]
@@ -212,6 +165,13 @@ pub async fn render_post(app: AppHandle, state: State<'_, AppState>, game_id: St
     pipeline::render_one(&state.ws, &game_id, &post_id, &mut log).await.map_err(err)
 }
 
+/// « Renvoyer sur X » : publie maintenant un post dont l'envoi X a échoué (1 à 3 minutes, dans le navigateur).
+#[tauri::command]
+pub async fn resend_x(app: AppHandle, state: State<'_, AppState>, key: String) -> CmdResult<String> {
+    let mut log = logger(&app, &state.ws);
+    pipeline::run_resend_x(&state.ws, &key, &mut log).await.map_err(err)
+}
+
 /// Lance le passage quotidien en arrière-plan ; l'app reçoit "run-log" puis "run-finished".
 #[tauri::command]
 pub fn run_daily_now(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
@@ -222,14 +182,6 @@ pub fn run_daily_now(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()
         let _ = app.emit("run-finished", summary);
     });
     Ok(())
-}
-
-#[tauri::command]
-pub fn save_api_key(state: State<'_, AppState>, key: String) -> CmdResult<()> {
-    if key.trim().len() < 10 {
-        return Err("Cette clé paraît trop courte".into());
-    }
-    config::save_api_key(&state.ws, &key).map_err(err)
 }
 
 #[tauri::command]
@@ -341,32 +293,6 @@ pub fn studio_save(state: State<'_, AppState>, form: editor::StudioForm) -> CmdR
     editor::save_studio_form(&state.ws, &form).map_err(err)
 }
 
-fn client(ws: &Workspace) -> CmdResult<Client> {
-    let key = config::api_key(ws).ok_or("Ajoute d'abord ta clé API Upload-Post")?;
-    Client::new(key).map_err(err)
-}
-
-#[tauri::command]
-pub async fn upload_profiles(state: State<'_, AppState>) -> CmdResult<Vec<Profile>> {
-    client(&state.ws)?.profiles().await.map_err(err)
-}
-
-#[tauri::command]
-pub async fn create_profile(state: State<'_, AppState>, username: String, display_name: String) -> CmdResult<()> {
-    let username = username.trim().to_string();
-    if username.is_empty() || !username.chars().all(|c| c.is_ascii_alphanumeric() || "_@-".contains(c)) {
-        return Err("Identifiant : lettres, chiffres, _ @ - seulement".into());
-    }
-    client(&state.ws)?.create_profile(&username, display_name.trim()).await.map_err(err)
-}
-
-/// Lien vers la page Upload-Post où l'on connecte ses réseaux (l'app l'ouvre dans le navigateur).
-#[tauri::command]
-pub async fn connect_profile(state: State<'_, AppState>, username: String, platforms: Vec<String>) -> CmdResult<String> {
-    let platforms: Vec<String> = platforms.into_iter().filter(|p| config::AUTO_PLATFORMS.contains(&p.as_str())).collect();
-    client(&state.ws)?.connect_url(&username, &platforms).await.map_err(err)
-}
-
 // ——— Brouillons à valider ———
 
 #[tauri::command]
@@ -451,7 +377,7 @@ pub fn strategy_status(state: State<'_, AppState>, game_id: String, section: Str
 
 #[tauri::command]
 pub async fn review_stats(state: State<'_, AppState>, game_id: String) -> CmdResult<review::ReviewStats> {
-    review::with_analytics(&state.ws, &game_id).await.map_err(err)
+    review::local(&state.ws, &game_id).map_err(err)
 }
 
 /// Identifiants de l'app Google Cloud (YouTube), TikTok for Developers ou Meta (Instagram, avec

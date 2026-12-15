@@ -36,6 +36,8 @@ pub struct CommentDraft {
     pub said: String,
     pub kind: Option<String>,
     pub lang: Option<String>,
+    /// Ce qu'Iris en dit quand elle a lu le commentaire (« Analyser les commentaires » ; en-tête `iris`).
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -92,6 +94,10 @@ pub struct Draft {
     /// Publié à la main : où ses images sont allées le jour venu (en-tête `phone`, voir phone.rs), ou ce qui a manqué.
     pub phone: Option<String>,
     pub phone_error: Option<String>,
+    /// Brouillon d'édition d'un modèle (en-tête `model`, blueprint/edit.rs) : le modèle qu'il retouche. Il n'est
+    /// pas un contenu : la liste des brouillons ne le montre pas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 fn drafts_dir(ws: &Workspace, game_id: &str) -> PathBuf {
@@ -164,6 +170,7 @@ pub(super) fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Ra
             said: get(&header, "said").unwrap_or("").to_string(),
             kind: get(&header, "kind").map(String::from),
             lang: get(&header, "lang").map(String::from),
+            note: get(&header, "iris").map(String::from),
         }),
         channel,
         title,
@@ -192,6 +199,7 @@ pub(super) fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Ra
         twins: super::twins::parse(get(&header, "twins")),
         phone: get(&header, "phone").map(String::from),
         phone_error: get(&header, "phone_error").map(String::from),
+        model: get(&header, "model").map(String::from),
     };
     Some((draft, raw))
 }
@@ -210,7 +218,7 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|e| e.to_str()) == Some("md") {
-                if let Some((draft, raw)) = load_one(&game, &path) {
+                if let Some((draft, raw)) = load_one(&game, &path).filter(|(d, _)| d.model.is_none()) {
                     raws.insert((draft.game_id.clone(), draft.id.clone()), raw);
                     out.push(draft);
                 }
@@ -376,6 +384,10 @@ pub fn create_comment(ws: &Workspace, c: &super::comments::Comment, hook: &str) 
     let id = format!("comment-{}-{}", c.network, &super::oauth::sha256_hex(&format!("{}|{}", c.key, c.id))[..10]);
     let dir = drafts_dir(ws, &game_id);
     fs::create_dir_all(&dir)?;
+    // Déjà écrit (un autre passage l'a lu en même temps) : on garde le brouillon et ce qu'on y a mis.
+    if dir.join(format!("{id}.md")).exists() {
+        return Ok(id);
+    }
     let net = super::publish::label(&c.network).to_string();
     let mut header: Vec<(String, String)> = vec![
         ("channel".into(), "comment".into()),

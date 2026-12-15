@@ -235,3 +235,52 @@ body.col-dragging iframe, body.col-dragging .stage-player { pointer-events: none
 .template-chip i { display: inline-flex; color: var(--project, var(--accent)); }
 .template-chip.on i { color: #fff; }
 .template-source { opacity: 0.8; }
+
+/* ---------- éditeurs façon maquette (e-creer.js) : ciel derrière l'aperçu, conversation repliée,
+   barre « Demande une retouche à Iris… » en bas, onglets du panneau en pilule */
+.atelier-stage { position: relative; overflow: hidden;
+  background: radial-gradient(60% 60% at 50% 45%, color-mix(in srgb, var(--project, var(--accent)) 10%, transparent), transparent), var(--bg-sunken); }
+/* Le ciel passe sous le contenu sans toucher à l'empilement de ses outils (barre des diapositives, poignées). */
+.atelier-stage { isolation: isolate; }
+.atelier-stage > .starfield { z-index: -1; }
+.tp-stage { overflow: hidden; }
+.tp-preview-box { flex: 1; min-height: 0; align-self: stretch; overflow-y: auto; display: flex; flex-direction: column; align-items: center; }
+
+.atelier-work:not(.talk-open) .atelier-cols { grid-template-columns: 0 0 minmax(280px, 1fr) 0 minmax(240px, var(--col-side, 340px)); }
+.atelier-work:not(.talk-open) .atelier-cols > .atelier-chat,
+.atelier-work:not(.talk-open) .atelier-cols > .col-handle[data-col='chat'] { visibility: hidden; pointer-events: none; min-width: 0; overflow: hidden; border: 0; }
+.atelier-work.talk-open .ed-ask-wrap { display: none; }
+.ed-talk-close { align-self: flex-start; margin: 10px 0 0 10px; }
+.atelier-work:not(.talk-open) .ed-talk-close { display: none; }
+
+.ed-ask-wrap { flex: none; position: relative; display: grid; justify-items: center; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--border-subtle); background: var(--bg-canvas); }
+.ed-ask {
+  display: flex; align-items: center; gap: 8px; width: min(820px, 100%); padding: 6px 6px 6px 10px; border-radius: 999px;
+  background: var(--bg-surface); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-pop);
+}
+.ed-ask:focus-within { border-color: color-mix(in srgb, var(--project, var(--accent)) 55%, var(--border-subtle)); }
+.ed-ask input { flex: 1; min-width: 120px; border: 0; background: transparent; box-shadow: none; outline: none; font-size: 14px; padding: 6px 4px; }
+.ed-chips { display: inline-flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
+.ed-chips .chip-btn { white-space: nowrap; color: var(--fg-muted); background: transparent; }
+.ed-chips .chip-btn:hover { color: var(--fg); border-color: var(--border-default); }
+.ed-talk-btn { position: relative; }
+.ed-talk-btn span:not(:empty) { position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 16px; background: var(--project, var(--accent)); color: #fff; }
+.ed-send { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; }
+.ed-reply {
+  width: min(820px, 100%); display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 4px 16px 16px 16px;
+  background: var(--bg-surface); border: 1px solid color-mix(in srgb, var(--project, var(--accent)) 35%, var(--border-subtle)); font-size: 13px; line-height: 1.5;
+}
+.ed-reply[hidden] { display: none; }
+.ed-reply p { flex: 1; margin: 0; }
+.ed-reply .link-btn { white-space: nowrap; font-size: 12.5px; }
+@media (max-width: 1180px) { .ed-chips .chip-btn:nth-child(n + 3) { display: none; } }
+@media (max-width: 980px) { .ed-chips { display: none; } }
+
+.side-tabs { gap: 2px; padding: 10px 12px; }
+.side-tab { border-radius: 999px; height: 30px; }
+.side-tab.active { background: var(--bg-raised); box-shadow: 0 1px 2px rgba(0,0,0,.25), inset 0 0 0 1px var(--border-subtle); }
+/* Dans la colonne étroite des éditeurs, la saisie garde ses deux lignes : le texte, puis les outils et l'envoi. */
+.atelier-chat .composer { display: flex; flex-direction: column; border-radius: 18px; padding: 8px 10px; }
+.atelier-chat .composer > textarea { padding: 4px 2px; }
+.atelier-chat .composer-bar { display: flex; justify-content: space-between; align-items: center; }
+.atelier-chat .composer-tools { margin-right: auto; }

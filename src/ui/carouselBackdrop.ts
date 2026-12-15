@@ -65,6 +65,6 @@ export function backdropBox(p: Project, d: CarouselDetail, s: SlideDesign) {
     ${own ? `<div class="cs-bks">${own}</div>` : ''}
     ${photoRow(p, s)}
     ${backKind(d, s) === 'image' ? veilRow(s) : effectRow(d, s)}
-    <p class="muted small-text">${own ? 'Les fonds du projet' : 'Tes fonds (photos, fonds composés, couleurs avec effet)'} se règlent dans <button class="link-btn" data-page="identity">Identité</button>.</p>
+    <p class="muted small-text">${own ? 'Les fonds du projet' : 'Tes fonds (photos, fonds composés, couleurs avec effet)'} se règlent dans <button class="link-btn" data-page="identity" data-identity-fam="slides">Identité</button>.</p>
   </div>`;
 }

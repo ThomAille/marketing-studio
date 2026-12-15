@@ -1,0 +1,132 @@
+/* Réglages du projet, d'après la maquette « La messagère » (ecrans2.css, « Réglages ») :
+   où et comment ça part, rythme, couleur, langues, puis le reste du projet et « Archiver ». */
+.reglages { max-width: 920px; gap: 0; }
+.rsec { margin-top: 34px; }
+.page-head + .rsec { margin-top: 22px; }
+.rsec > .sec-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.rsec > .sec-head h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.rsec > .sec-head p { color: var(--fg-subtle); font-size: 13px; }
+.card.pad { padding: 20px 22px; }
+.rsec > .card.fieldset { padding: 20px 22px; }
+.reglages .link-btn { color: var(--fg); }
+
+/* Un réseau : son sigle, son nom et son adresse, ses quatre modes, ce que le mode fait. */
+.mode-row { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin-bottom: 10px; flex-wrap: wrap; }
+.mode-row .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mode-row b { font-weight: 600; }
+.net-big { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; min-width: 38px; padding: 0 8px; border-radius: 9px; font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
+  background: var(--bg-raised); color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-subtle); flex: none; }
+.net-big i { width: 6px; height: 6px; border-radius: 50%; background: var(--iris); }
+.net-big.you i { background: var(--you); }
+.mr-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--fg-subtle); }
+.mr-addr { border: 0; background: transparent; padding: 0; height: 20px; font-size: 12px; color: var(--fg-muted); width: auto; max-width: 100%; border-radius: 0; }
+.mr-addr::placeholder { color: var(--fg-faint); }
+.mr-addr:hover { color: var(--fg); }
+.mr-addr:focus-visible { box-shadow: none; border-bottom: 1px solid var(--border-strong); color: var(--fg); }
+.mr-link { font-size: 12px; color: var(--you) !important; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.mode-row .who-chip { height: 19px; font-size: 11px; }
+.modes { display: flex; gap: 6px; flex-wrap: wrap; flex-basis: 100%; padding-left: 52px; }
+.mode { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; color: var(--fg-muted); background: transparent; border: 0; box-shadow: inset 0 0 0 1px var(--border-default); }
+.mode:hover:not(.off) { color: var(--fg); }
+.mode.on { background: var(--bg-raised); color: var(--fg); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.mode.off { opacity: 0.35; cursor: not-allowed; }
+.mode-help { flex-basis: 100%; font-size: 12.5px; color: var(--fg-subtle); padding-left: 52px; line-height: 1.5; }
+.mode-note { font-size: 12.5px; color: var(--fg-faint); margin: 2px 0 10px; }
+.notice-row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; margin-bottom: 10px; border-radius: 14px; background: var(--you-soft); font-size: 13px; }
+.notice-row span:nth-child(2) { flex: 1; }
+.pnet-add { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 4px; font-size: 13px; }
+.chip-btn { height: 28px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; background: transparent; border: 0; box-shadow: inset 0 0 0 1px var(--border-default); color: var(--fg-muted); }
+.chip-btn:hover { color: var(--fg); box-shadow: inset 0 0 0 1px var(--border-strong); }
+@media (max-width: 720px) { .modes, .mode-help { padding-left: 0; } }
+
+/* Rythme : sept jours à cocher et l'heure. */
+.rs-card { display: grid; gap: 12px; }
+.rs-strip { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.rs-strip > button { width: 52px; height: 56px; border-radius: 12px; border: 0; background: var(--bg-raised); display: grid; place-items: center; color: var(--fg-faint); font-size: 14px; }
+.rs-strip > button:hover:not(:disabled) { color: var(--fg); }
+.rs-strip > button.on { background: color-mix(in srgb, var(--iris) 15%, transparent); color: var(--fg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--iris) 50%, transparent); }
+.rs-strip > button:disabled { opacity: 1; cursor: default; }
+.rs-strip > button.ghost { width: 30px; height: 30px; background: transparent; }
+.rs-time { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; margin-left: 12px; border-radius: 999px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--border-subtle); color: var(--fg-subtle); }
+.rs-time input { border: 0; background: transparent; padding: 0; width: 70px; font-variant-numeric: tabular-nums; }
+.rs-time input:focus-visible { box-shadow: none; }
+.rs-note { display: flex; align-items: center; gap: 8px; color: var(--fg-muted); font-size: 13px; }
+.rs-note nakiros-iris { flex: none; }
+
+/* Couleur : Iris, six pastilles, et une autre au nuancier. */
+.rs-colors { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.rs-colors nakiros-iris { flex: none; margin-right: 6px; }
+.swatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 0; background: var(--c); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.15); transition: transform 0.2s cubic-bezier(.34, 1.56, .64, 1); cursor: pointer; flex: none; }
+.swatch:hover { transform: scale(1.1); }
+.swatch.on { box-shadow: 0 0 0 3px var(--bg-surface), 0 0 0 5px var(--c); }
+.swatch.other { position: relative; display: grid; place-items: center; color: var(--fg-subtle); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.swatch.other.on { box-shadow: 0 0 0 3px var(--bg-surface), 0 0 0 5px var(--c); }
+.swatch.other input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+/* Langues : une pastille par langue ; le détail de la langue choisie, replié. */
+.lchips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.lchip { height: 30px; padding: 0 13px; border-radius: 999px; font-size: 12.5px; background: transparent; border: 0; color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-default); display: inline-flex; align-items: center; gap: 6px; }
+.lchip:hover { color: var(--fg); }
+.lchip.on { color: var(--fg); background: var(--bg-raised); box-shadow: inset 0 0 0 1px var(--project, var(--border-strong)); }
+.lchips .lang-add { margin-left: 0; }
+.lang-detail { margin-top: 12px; }
+.lang-detail > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 14px 18px; font-size: 13.5px; color: var(--fg-muted); }
+.lang-detail > summary::-webkit-details-marker { display: none; }
+.lang-detail > summary:hover { color: var(--fg); }
+.lang-detail > summary span:nth-child(2) { flex: 1; }
+.lang-detail > summary svg { transition: transform 0.15s; }
+.lang-detail[open] > summary svg { transform: rotate(90deg); }
+.lang-detail > form { padding: 0 18px 4px; border-top: 1px solid var(--border-subtle); }
+.lang-detail .fieldset { padding: 16px 0; border-bottom: 1px solid var(--border-subtle); }
+.lang-detail .form-actions { background: none; position: static; justify-content: flex-end; }
+
+/* Le reste du projet, puis « Archiver ». */
+.reglages-form { display: block; }
+.reglages-form .rs-save { margin-top: 16px; justify-content: flex-end; }
+.pnet-account .choice { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.pnet-account .choice input:not([type]) { width: 200px; }
+.pnet-account .pnet-coulisses { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle, var(--border)); }
+.rsec.archive { margin-top: 30px; display: grid; gap: 6px; justify-items: start; }
+.danger-text { color: var(--critical) !important; }
+.rs-time input::-webkit-calendar-picker-indicator { display: none; }
+
+/* Réglages du studio (maquette : Iris, Pilote automatique, Connexions, Installation, À propos). */
+.settings.reglages { max-width: 920px; margin: 0 auto; }
+.settings.reglages .claude-settings { max-width: none; gap: 0; }
+.who-iris { display: flex; align-items: center; gap: 24px; }
+.who-iris h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+.who-iris .muted { line-height: 1.55; }
+.who-iris nakiros-iris { flex: none; }
+.who-iris.about { gap: 16px; }
+.set-row2 { display: flex; align-items: center; gap: 14px 18px; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.set-row2:last-child { border-bottom: 0; }
+.set-row2 .grow { flex: 1 1 260px; min-width: 0; display: grid; gap: 3px; }
+.set-row2 b { font-weight: 600; font-size: 13.5px; }
+.set-row2 small { color: var(--fg-subtle); font-size: 12px; line-height: 1.45; }
+.set-row2 input[type='time'], .set-row2 select { width: auto; min-width: 110px; }
+.set-row2 select { max-width: 260px; }
+.set-num { display: inline-flex; align-items: center; gap: 8px; color: var(--fg-subtle); font-size: 13px; }
+.set-num input { width: 64px; text-align: right; }
+.claude-settings .opts { display: grid; gap: 8px; }
+.claude-settings .opt { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; border-radius: 16px; background: var(--bg-surface); border: 1px solid var(--border-subtle); font-weight: 400; justify-content: flex-start; }
+.claude-settings .opt:hover:not(.on) { border-color: var(--border-strong); }
+.claude-settings .opt i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--border-strong); flex: none; }
+.claude-settings .opt > span { display: grid; gap: 2px; min-width: 0; }
+.claude-settings .opt b { font-weight: 600; font-size: 13.5px; }
+.claude-settings .opt small { color: var(--fg-subtle); font-size: 12.5px; line-height: 1.45; }
+.claude-settings .opt.on { border-color: color-mix(in srgb, var(--iris) 50%, transparent); background: color-mix(in srgb, var(--iris) 10%, var(--bg-surface)); }
+.claude-settings .opt.on i { box-shadow: inset 0 0 0 5px var(--iris); }
+.shield-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; color: var(--fg-muted); font-size: 13px; line-height: 1.5; }
+.shield-note svg { flex: none; margin-top: 2px; }
+.claude-settings .pseg { flex-wrap: wrap; }
+.pilot { display: flex; align-items: center; gap: 22px; margin-bottom: 14px; }
+.pilot .grow { flex: 1; min-width: 0; }
+.pilot h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 6px; }
+.pilot .muted { line-height: 1.55; }
+.pilot nakiros-iris { flex: none; }
+.pilot.off { background: color-mix(in srgb, var(--you) 5%, var(--bg-surface)); }
+.settings.reglages .net-grid { margin-bottom: 14px; }
+/* Le compte relié d'un réseau, sous son adresse (Réglages du projet). */
+.mr-conn { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
+.mr-conn .x-handle { width: 150px; height: 28px; font-size: 12px; }
+.mr-shared { color: var(--fg-subtle); }

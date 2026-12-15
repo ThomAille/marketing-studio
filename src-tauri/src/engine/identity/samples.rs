@@ -157,7 +157,7 @@ fn layout_tiles(ws: &Workspace, game: &Game, l: &render::Look, base: &str, files
         .map(|t| {
             let s = model::SlideDesign { layout: t.id.clone(), background: t.background.clone(), effect: t.effect.clone(), foot: t.foot, elements: Some(t.elements.clone()), ..Default::default() };
             // Rangée comme une diapositive du milieu d'un carrousel : « 2 / 3 » en bas.
-            let d = Design { ratio: "4:5".into(), slides: vec![s.clone(), s, model::SlideDesign::default()] };
+            let d = Design { ratio: "4:5".into(), slides: vec![s.clone(), s, model::SlideDesign::default()], model: None };
             files.extend(carousel::element::sources(&t.elements).filter_map(image));
             LayoutTile {
                 id: t.id.clone(),
@@ -231,7 +231,7 @@ pub fn build(ws: &Workspace, game: &Game, look: &Look, charter: &Charter, base: 
         }
     }
     let instagram = platforms.iter().any(|x| x == "instagram") && (has("carousel") || has("photo"));
-    if any("story") || instagram {
+    if any("story") || has("story") || instagram {
         match designed("story") {
             Some((d, x)) => p.add("story", "Story", &x, 0, &d.channel),
             None => {

@@ -81,8 +81,11 @@ export function pick(image: string, zone?: string, to?: number | 'new', moment?:
   const count = A.detail?.post?.scenes.length ?? 0;
   if (target === 'new' && count >= 6) return toast('6 scènes au plus', 'error');
   A.pickFor = null;
-  A.tab = 'scenes';
+  // On revient sur la scène qui a reçu le visuel.
+  A.tab = 'style';
   A.selected = target === 'new' ? count : target;
+  A.screen = A.selected === 0 ? 'hook' : 'scene';
+  A.el = null;
   void save((post) => {
     if (target !== 'new' && !post.scenes[target]) return;
     const scene = target === 'new' ? { image } : { ...post.scenes[target], image };
@@ -103,7 +106,7 @@ export function pick(image: string, zone?: string, to?: number | 'new', moment?:
 export async function sendNotes() {
   const d = A.detail;
   if (!d || !A.open) return;
-  if (chat.context !== d.context) return toast('Claude répond dans une autre conversation : envoie tes retours à la fin de sa réponse.', 'error');
+  if (chat.context !== d.context) return toast('Iris répond dans une autre conversation : envoie tes retours à la fin de sa réponse.', 'error');
   const open = d.notes.filter((n) => !n.sent);
   if (!open.length) return;
   const v = d.current ?? d.versions.at(-1)?.n;

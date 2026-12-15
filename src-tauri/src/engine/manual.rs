@@ -79,7 +79,7 @@ pub async fn prepare_instagram(ws: &Workspace, tz: Tz, daily: bool, log: &mut Lo
         } else {
             Err("pas de vidéo".to_string())
         };
-        let whereto = if d.unlinked { "sur instagram.com (Planning › À publier aujourd'hui)" } else { "depuis l'app Instagram" };
+        let whereto = if d.unlinked { "sur instagram.com (Aujourd'hui › Ton tour)" } else { "depuis l'app Instagram" };
         match &done {
             Ok(place) => log.info(format!("Instagram : brouillon de {k} prêt ({place}) — publie-le {whereto} (prévu le {})", local(tz, slot))),
             Err(e) => log.error(format!("Instagram (brouillon), {k} : {e}")),
@@ -185,7 +185,7 @@ pub fn session_text(todo: &[Todo], copied: bool) -> (String, String, String) {
         format!("{} brouillon{} à publier aujourd'hui", todo.len(), if todo.len() > 1 { "s" } else { "" }),
         counts.iter().map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(" · "),
         format!(
-            "Marketing Studio › Planning › À publier : légendes à copier{}{}",
+            "Marketing Studio › Aujourd'hui › Ton tour : légendes à copier{}{}",
             if copied { " (celle-ci est déjà copiée)" } else { "" },
             if waiting > 0 { format!(", {waiting} encore en préparation") } else { String::new() }
         ),

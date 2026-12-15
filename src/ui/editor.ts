@@ -1,5 +1,4 @@
 import { open as pickFolder } from '@tauri-apps/plugin-dialog';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { api, type ProjectForm } from './api';
 import { esc, languageLabel } from './format';
 import { icon } from './icons';
@@ -32,67 +31,82 @@ const folders = (key: 'mediaFolders' | 'chatContext', items: string[]) => `
     <button type="button" class="small" data-add-folder="${key}" style="justify-self:start">${icon('plus', 14)} Ajouter un dossier</button>
   </div>`;
 
-/** Ce qui vaut pour toutes les langues (les langues, comptes et liens sont au-dessus, languages.ts). */
+/** Une section des Réglages du projet, à la façon de la maquette : titre, phrase, puis la carte. */
+const rsec = (title: string, sub: string, body: string) =>
+  `<section class="rsec"><div class="sec-head"><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="card pad fieldset">${body}</div></section>`;
+
+/** Ce qui vaut pour toutes les langues (réseaux, rythme et langues sont au-dessus). */
 function settingsPage(f: ProjectForm) {
   const on = (id: string) => f.platforms.includes(id);
   const others = app.projects.filter((p) => p.id !== f.id);
   return `
-    <h2 class="settings-title">Projet</h2>
-    <section class="card fieldset"><h3>Général</h3>
+    ${rsec('Le projet', 'Ce que c’est, pour qui, et ce qu’Iris en fait.', `
       <div class="grid3">
         <label>Ce que c’est<select data-f="kind">${KINDS.map((k) => opt(k.id, k.label, f.kind)).join('')}</select></label>
         ${hasRelease(f.kind) ? `<label>Statut<select data-f="status">${STATUSES.map((st) => opt(st.id, st.label, f.status)).join('')}</select></label>` : ''}
-        <label>Couleur du projet<input data-f="color" type="color" value="${esc(f.color)}" /></label>
         <label>Langue principale<input value="${esc(languageLabel(f.language))} (celle des posts)" disabled /></label>
       </div>
       <label>En une phrase, pour qui et pourquoi<textarea data-f="pitch" rows="2">${esc(f.pitch)}</textarea></label>
-    </section>
-    <section class="card fieldset"><h3>Publication</h3>
-      <div class="choice">
-        <label class="check"><input type="radio" name="validation" value="hand" ${f.validation === 'hand' ? 'checked' : ''} /> Je publie moi-même : l’app prépare le texte et les images, je copie-colle (rien n’est envoyé)</label>
-        <label class="check"><input type="radio" name="validation" value="me" ${f.validation === 'me' ? 'checked' : ''} /> Je valide chaque post, puis l’app le publie</label>
-        <label class="check"><input type="radio" name="validation" value="auto" ${f.validation === 'auto' ? 'checked' : ''} /> L’app publie seule, à l’heure prévue</label>
-      </div>
       <label>Formats</label>
       <div class="chips">${FORMATS.map((x) => `<label class="chip-check"><input type="checkbox" data-f-set="formats" value="${x.id}" ${f.formats.includes(x.id) ? 'checked' : ''} /><span>${esc(x.label)}</span></label>`).join('')}</div>
-      <p class="hint">Sans « Vidéo 9:16 », l’app ne monte plus de vidéos pour ce projet : ses posts sont des posts texte, images, carrousels ou stories, dans Contenus.</p>
-      <label>Objectif<input data-f="objective" value="${esc(f.objective)}" placeholder="Téléchargements, abonnés, demandes…" /></label>
-    </section>
-    <section class="card fieldset"><h3>Ce que Claude lit pour écrire</h3>
+      <p class="hint">Sans « Vidéo 9:16 », l’app ne monte plus de vidéos pour ce projet : ses posts sont des posts texte, images, carrousels ou stories, dans Contenus. Les stories partent sur Instagram.</p>
+      <label>Objectif<input data-f="objective" value="${esc(f.objective)}" placeholder="Téléchargements, abonnés, demandes…" /></label>`)}
+    ${rsec('Ce qu’Iris lit pour écrire', 'Le code, les documents, les visuels, les autres projets.', `
       <label>Dossier du code, facultatif
-        <div class="inline"><input data-f="source" value="${esc(f.source)}" placeholder="aucun : une marque perso ou une activité n’en a pas" /><button type="button" data-pick-source>${icon('folder', 14)} Choisir…</button></div>
+        <div class="inline"><input data-f="source" value="${esc(f.source)}" placeholder="aucun : une marque perso ou une activité n’en a pas" /><button type="button" class="small" data-pick-source>${icon('folder', 14)} Choisir…</button></div>
       </label>
       <label>Documents (fiches, notes, anciens posts exportés)</label>${folders('chatContext', f.chatContext)}
       <label>Visuels à faire analyser</label>${folders('mediaFolders', f.mediaFolders)}
       ${others.length ? `<label>Autres projets à lire</label><div class="chips">${others.map((p) => `<label class="chip-check" style="--project:${esc(p.color)}"><input type="checkbox" data-f-set="related" value="${esc(p.id)}" ${f.related.includes(p.id) ? 'checked' : ''} /><span><i class="project-dot"></i>${esc(p.name)}</span></label>`).join('')}</div>
-      <p class="hint">Leurs bilans, leurs nouveautés et leurs chiffres nourrissent les posts de ce projet.</p>` : ''}
-    </section>
-    <section class="card fieldset"><h3>Communauté</h3>
-      <p class="hint">Des brouillons à valider dans Aujourd’hui, jamais publiés seuls.</p>
+      <p class="hint">Leurs bilans, leurs nouveautés et leurs chiffres nourrissent les posts de ce projet.</p>` : ''}`)}
+    ${rsec('Communauté et commentaires', 'Des brouillons à valider dans Aujourd’hui, jamais publiés seuls.', `
       <label class="check"><input type="checkbox" data-f-set="platforms" value="discord" ${on('discord') ? 'checked' : ''} /> Discord</label>
       <input type="password" data-secret="discord" autocomplete="off" placeholder="${f.discordWebhookSet ? 'Webhook enregistré ✓ (laisser vide pour le garder)' : 'Webhook du salon d’annonces : https://discord.com/api/webhooks/…'}" />
       <label class="check"><input type="checkbox" data-f-set="platforms" value="reddit" ${on('reddit') ? 'checked' : ''} /> Reddit</label>
       <input type="text" data-f-csv="subreddits" value="${esc(f.subreddits.join(', '))}" placeholder="Communautés visées : indiegames, puzzles" />
-    </section>
-    <section class="card fieldset"><h3>Commentaires</h3>
-      <label class="check"><input type="checkbox" data-f-bool="commentTriage" ${f.commentTriage ? 'checked' : ''} /> Iris trie les commentaires et prépare les réponses (se paie à chaque commentaire ; lit aussi TikTok dans Chrome)</label>
-      <label class="check"><input type="checkbox" data-f-bool="autoReplies" ${f.autoReplies ? 'checked' : ''} /> Réponses automatiques aux commentaires simples (énigme sans dévoiler la solution, merci, question à laquelle la fiche répond ; allume le tri)</label>
-      <p class="hint">Sans tri, chaque commentaire arrive tel quel dans Aujourd’hui et rien ne part chez Claude.</p>
-    </section>
-    <section class="card fieldset"><h3>Identité visuelle</h3>
-      <p class="hint">Couleurs, polices, style des cartes, logo et fond de l’écran de fin des vidéos : <button type="button" class="link-btn" data-page="identity">page Identité visuelle</button>. Les textes de l’écran de fin se règlent par langue, plus haut.</p>
-    </section>
-    <section class="card fieldset"><h3>Zone sensible</h3>
-      <p class="hint">Retirer le projet de l’app déplace sa configuration dans data/trash (récupérable). Ses dossiers ne sont pas touchés.</p>
-      <button type="button" class="danger" data-editor-delete style="justify-self:start">${icon('trash', 14)} ${confirmDelete ? 'Confirmer : retirer le projet de l’app' : 'Retirer le projet'}</button>
+      <p class="hint">Les commentaires YouTube et Instagram arrivent seuls dans Aujourd’hui, tels quels : l’app les relève par leurs API toutes les 30 minutes pendant 48 h, puis une fois par jour jusqu’à J+14, sans rien coûter. Pour qu’Iris les lise (TikTok compris, dans le navigateur), propose une réponse à chacun et en fasse le bilan : « Analyser les commentaires », dans Échos. Aucune réponse ne part sans ta validation.</p>`)}
+    <div class="form-actions rs-save"><button class="primary" type="submit">Enregistrer le projet</button></div>
+    <section class="rsec archive">
+      <button type="button" class="ghost danger-text" data-editor-delete>${icon('trash', 15)} ${confirmDelete ? `Confirmer : archiver ${esc(f.name)}` : `Archiver ${esc(f.name)}`}</button>
+      ${confirmDelete ? '<p class="hint">Sa configuration part dans data/trash (récupérable). Ses dossiers ne sont pas touchés.</p>' : ''}
     </section>`;
 }
 
 /** Dans la page Réglages du projet, sous les langues. */
 export function editorPage(id: string): string {
   if (!form || formFor !== id) return '<p class="muted">Chargement…</p>';
-  return `<form class="form" data-editor-form="settings">${settingsPage(form)}
-    <div class="form-actions"><button class="primary" type="submit">Enregistrer le projet</button></div></form>`;
+  return `<form class="form reglages-form" data-editor-form="settings">${settingsPage(form)}</form>`;
+}
+
+/** Un réglage changé ailleurs sur la page (couleur, qui publie) : reporté dans le formulaire ouvert. */
+export function patchProjectForm(id: string, change: (f: ProjectForm) => void) {
+  if (form && formFor === id) change(form);
+}
+
+/** Les couleurs proposées (maquette « La messagère ») ; une autre se choisit au nuancier. */
+const COLORS = ['#8b6cff', '#ff8a3d', '#3fb6a8', '#f2648c', '#4d9cff', '#e8c547'];
+
+/** « Couleur du projet » : Iris la prend dès qu'on entre dans le projet ; enregistrée au clic. */
+export function colorSection(p: { id: string; color: string }) {
+  const own = !COLORS.includes(p.color.toLowerCase());
+  return `<section class="rsec"><div class="sec-head"><h2>Couleur du projet</h2><p>Iris la prend dès que tu entres dans le projet.</p></div>
+    <div class="card pad rs-colors"><nakiros-iris class="follow" color="${esc(p.color)}" style="width:64px"></nakiros-iris>
+      ${COLORS.map((c) => `<button type="button" class="swatch ${c === p.color.toLowerCase() ? 'on' : ''}" style="--c:${c}" data-color-set="${c}" aria-label="Couleur ${c}" aria-pressed="${c === p.color.toLowerCase()}"></button>`).join('')}
+      <label class="swatch other ${own ? 'on' : ''}" style="--c:${own ? esc(p.color) : 'transparent'}" title="Une autre couleur">${own ? '' : icon('plus', 14)}<input type="color" data-color-pick value="${esc(p.color)}" aria-label="Une autre couleur" /></label>
+    </div></section>`;
+}
+
+async function saveColor(id: string, color: string) {
+  try {
+    const f = await api.projectForm(id);
+    f.color = color;
+    await api.projectSave(f);
+    patchProjectForm(id, (x) => (x.color = color));
+    notify('Iris a changé de couleur.');
+    onSaved(id);
+  } catch (e) {
+    notify(String(e), 'error');
+  }
 }
 
 /** Relit dans `form` les champs présents sur la page affichée. */
@@ -158,6 +172,14 @@ export function initEditor(saved: typeof onSaved, toast: typeof notify) {
     ev.preventDefault();
     void save(root);
   });
+  document.addEventListener('click', (ev) => {
+    const c = (ev.target as HTMLElement).closest<HTMLElement>('[data-color-set]');
+    if (c && app.route.view === 'project') void saveColor(app.route.id, c.dataset.colorSet!);
+  });
+  document.addEventListener('change', (ev) => {
+    const pick = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-color-pick]');
+    if (pick && app.route.view === 'project') void saveColor(app.route.id, pick.value);
+  });
   document.addEventListener('change', (ev) => {
     const t = ev.target as HTMLElement;
     const root = rootOf(t);
@@ -202,17 +224,9 @@ export function initEditor(saved: typeof onSaved, toast: typeof notify) {
       }
       try {
         await api.projectDelete(f.id);
-        notify(`« ${f.name} » retiré de l’app (configuration dans data/trash)`);
+        notify(`« ${f.name} » archivé (configuration dans data/trash)`);
         formFor = null;
         onSaved('');
-      } catch (e) {
-        notify(String(e), 'error');
-      }
-    } else if (t.closest('[data-connect-profile]')) {
-      try {
-        const url = await api.connectProfile(t.closest<HTMLElement>('[data-connect-profile]')!.dataset.connectProfile!, ['tiktok', 'instagram', 'youtube', 'x']);
-        await openUrl(url);
-        notify('Page Upload-Post ouverte dans ton navigateur (lien valable 48 h). Reviens ici ensuite.');
       } catch (e) {
         notify(String(e), 'error');
       }

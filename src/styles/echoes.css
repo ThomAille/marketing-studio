@@ -1,0 +1,117 @@
+/* Échos, d'après la maquette « La messagère » : chiffres clés, le ciel des vidéos et ce qu'Iris en
+   retient, les posts publiés, puis le détail replié. */
+.pseg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-subtle); flex: none; }
+.pseg button { height: 28px; padding: 0 12px; border: 0; border-radius: 999px; font-size: 12.5px; color: var(--fg-muted); background: transparent; display: inline-flex; align-items: center; gap: 6px; }
+.pseg button:hover { color: var(--fg); }
+.pseg button.on { background: var(--bg-raised); color: var(--fg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); }
+
+.ekpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ekpi { padding: 16px 18px; }
+.ekpi p { font-size: 12.5px; color: var(--fg-subtle); }
+.ekpi b { display: block; font-size: 30px; font-weight: 700; letter-spacing: -0.03em; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.ekpi small { color: var(--fg-faint); font-size: 12px; line-height: 1.4; display: block; }
+@media (max-width: 900px) { .ekpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.echo-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; align-items: stretch; }
+.sky-card { padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sky-card .sec-head { display: flex; align-items: flex-start; gap: 10px; }
+.sky-card .sec-head > div { flex: 1; min-width: 0; }
+.sky-card .sec-head h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.sky-card .sec-head p { color: var(--fg-subtle); font-size: 13px; margin-top: 4px; }
+.sky-card .sec-head button { margin-left: auto; flex: none; }
+.sky-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--fg-muted); }
+.sky-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sky-legend i { width: 10px; height: 10px; border-radius: 50%; }
+.sky-legend .faint { color: var(--fg-subtle); }
+/* Le ciel grandit avec la carte (la colonne d'Iris à côté), entre 300 et 620 px. */
+.sky { position: relative; flex: 1; min-height: 300px; max-height: 620px; display: flex; flex-direction: column; padding: 12px 14px 0 44px; }
+.sky-plot { position: relative; flex: 1; }
+.sky-g { position: absolute; left: 0; right: 0; height: 0; font-style: normal; border-top: 1px solid var(--border-subtle); }
+.sky-g span { position: absolute; right: calc(100% + 10px); top: 0; transform: translateY(-50%); font-size: 11px; color: var(--fg-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sky-xs { position: relative; height: 28px; }
+.sky-xs span { position: absolute; top: 10px; transform: translateX(-50%); font-size: 11px; color: var(--fg-subtle); white-space: nowrap; }
+.sky .star { position: absolute; width: calc(var(--r) * 2 + 14px); height: calc(var(--r) * 2 + 14px); transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: 50%; outline: none; cursor: default; }
+.sky .dot { width: calc(var(--r) * 2); height: calc(var(--r) * 2); border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--bg-surface); transition: transform 0.15s, opacity 0.15s; }
+.sky .star.hot { z-index: 2; }
+.sky .star.hot .dot { transform: scale(1.25); }
+.sky .star:focus-visible .dot { outline: 2px solid var(--fg); outline-offset: 2px; }
+.sky:has(.star.hot) .star:not(.hot) .dot { opacity: 0.35; }
+.sky-lbl { position: absolute; transform: translateY(-50%); font-size: 11.5px; font-weight: 500; color: var(--fg-muted); white-space: nowrap; pointer-events: none; }
+.sky-lbl.r { transform: translate(-100%, -50%); }
+.sky-tip { position: absolute; transform: translate(-50%, calc(-100% - 12px)); pointer-events: none; z-index: 3; display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px;
+  background: var(--bg-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-pop); font-size: 12px; white-space: nowrap; max-width: 320px; }
+.sky-tip b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.sky-tip span { color: var(--fg-muted); }
+.sky-tip .num { font-variant-numeric: tabular-nums; color: var(--fg); }
+.sky-key { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+.sky-table { flex: 1; min-height: 0; max-height: 620px; overflow: auto; }
+
+.lessons { padding: 20px 22px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+.lessons-iris { width: 64px; }
+.lessons h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.lessons .faint { color: var(--fg-subtle); font-size: 12px; margin-top: -8px; }
+.insight { display: grid; gap: 6px; justify-items: start; padding: 14px 16px; border-radius: 14px; background: var(--bg-raised); font-size: 13.5px; }
+.insight b { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.35; }
+.insight p { font-size: 13.5px; line-height: 1.5; color: var(--fg-muted); }
+/* Une leçon longue : trois lignes, puis « Lire la suite ». */
+.insight.long:not(.open) p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.insight .more-link { padding: 0; height: auto; border: 0; background: none; color: var(--fg-subtle); font-size: 12.5px; margin-top: -2px; }
+.insight .more-link:hover { color: var(--fg); background: none; }
+.insight .small { margin-top: 4px; }
+/* Les autres leçons et les décisions : repliées sous les trois premières. */
+.lessons-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 13px; padding: 2px 0; }
+.lessons-more > summary::-webkit-details-marker { display: none; }
+.lessons-more > summary:hover { color: var(--fg); }
+.lessons-more > summary svg { transition: transform 0.15s; }
+.lessons-more[open] > summary svg { transform: rotate(90deg); }
+.lessons-more-body { display: grid; gap: 14px; margin-top: 12px; }
+.decided { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.decided li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--fg-muted); }
+.decided svg { color: var(--healthy); margin-top: 3px; }
+@media (max-width: 1100px) { .echo-grid { grid-template-columns: 1fr; } }
+.sky-tip[hidden], .sky-legend[hidden], .sky[hidden], .sky-table[hidden] { display: none; }
+
+.echo-sec .sec-head { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 12px; }
+.echo-sec .sec-head h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+.echo-sec .sec-head p { color: var(--fg-subtle); font-size: 13px; }
+.echo-sec .sec-head .echo-x { margin-left: auto; align-self: center; }
+.etable { padding: 0; overflow: hidden; }
+.tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.tbl th { text-align: left; font-weight: 500; color: var(--fg-subtle); font-size: 12px; padding: 12px 14px; border-bottom: 1px solid var(--border-subtle); }
+.tbl td { padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.tbl tbody tr:last-child td { border-bottom: 0; }
+.tbl tbody tr:hover td { background: var(--bg-raised); }
+.tbl :is(th, td):nth-last-child(-n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+.ep-post { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ep-post > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 460px; }
+.ep-thumb { width: 26px; height: 34px; flex: none; border-radius: 6px; overflow: hidden; background: var(--bg-raised); display: grid; place-items: center; color: var(--fg-subtle); }
+.ep-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ep-thumb .thumb-empty { display: contents; }
+.ep-date { color: var(--fg-muted); white-space: nowrap; }
+.ep-nets { display: inline-flex; gap: 4px; }
+.ep-nets a { text-decoration: none; }
+.net-tag { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; background: var(--bg-raised); color: var(--fg-muted); box-shadow: inset 0 0 0 1px var(--border-subtle); }
+.net-tag i { width: 6px; height: 6px; border-radius: 50%; }
+a:hover > .net-tag { color: var(--fg); box-shadow: inset 0 0 0 1px var(--border-strong); }
+
+.echo-more { margin-top: 26px; border-top: 1px solid var(--border-subtle); padding-top: 14px; }
+.echo-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; color: var(--fg-muted); font-size: 13px; }
+.echo-more > summary::-webkit-details-marker { display: none; }
+.echo-more > summary:hover { color: var(--fg); }
+.echo-more > summary svg { transition: transform 0.15s; }
+.echo-more[open] > summary svg { transform: rotate(90deg); }
+.echo-more-body { display: grid; gap: 12px; margin-top: 14px; }
+
+/* Ce que disent les commentaires : le bilan d'Iris (à la demande) et le bouton qui la fait lire. */
+.ecomments { padding: 18px 20px; display: grid; gap: 14px; }
+.ec-summary { font-size: 14px; line-height: 1.55; color: var(--fg); max-width: 80ch; }
+.ec-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.ec-list, .ec-ideas { padding: 12px 14px; border-radius: 12px; background: var(--bg-raised); min-width: 0; }
+.ecomments h3 { font-size: 12.5px; font-weight: 650; color: var(--fg-muted); margin-bottom: 6px; }
+.ec-list ul { margin: 0; padding-left: 16px; display: grid; gap: 4px; font-size: 13px; line-height: 1.45; }
+.ec-ideas ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ec-ideas li { display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.45; }
+.ec-ideas li span { flex: 1; min-width: 0; }
+.ec-ideas li button { flex: none; }
+.ec-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.ec-foot span { color: var(--fg-subtle); font-size: 12.5px; flex: 1; min-width: 240px; }

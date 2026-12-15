@@ -23,8 +23,8 @@ const on = (nets: string[]) => nets.filter((n) => MUSIC_NETS.includes(n));
 const names = (nets: string[]) => on(nets).map(netName).join(' ou ');
 export const musicLine = (m: MusicPick) => `${m.title} — ${m.artist}`;
 
-const whoOf = (m: MusicPick) => (m.by === 'claude' ? 'Choisi avec Claude' : m.by === 'toi' ? 'Écrit par toi' : `Tendance TikTok${m.country ? ` ${esc(m.country)}` : ''}, usage pro`);
-const ALONE = `<p class="hint warn-text">${icon('alert', 13)} Il part tout seul, et l’API d’Instagram ne pose pas de musique : il partira sans. Pour l’ajouter, publie-le toi-même depuis l’app.</p>`;
+const whoOf = (m: MusicPick) => (m.by === 'claude' ? 'Choisi avec Iris' : m.by === 'toi' ? 'Écrit par toi' : `Tendance TikTok${m.country ? ` ${esc(m.country)}` : ''}, usage pro`);
+const ALONE = `<p class="hint warn-text">${icon('alert', 13)} Iris le publie seule, et l’API d’Instagram ne pose pas de musique : il partira sans. Pour l’ajouter, publie-le toi-même depuis l’app.</p>`;
 const ownForm = (screens: number) => `<form data-music-form class="music-form${screens > 1 ? ' screens' : ''}">${
   screens > 1 ? `<select name="screen" aria-label="Écran">${Array.from({ length: screens }, (_, i) => `<option value="${i + 1}">Écran ${i + 1}</option>`).join('')}</select>` : ''
 }<input name="title" placeholder="Titre" maxlength="120" required /><input name="artist" placeholder="Artiste" maxlength="120" required /><button class="small" type="submit">Garder</button></form>`;
@@ -41,7 +41,7 @@ function screensGroup(screens: (MusicPick | null)[], alone: boolean) {
         : `<li><span class="ms-n">Écran ${n}</span><span class="ms-pick muted">Aucun morceau</span></li>`;
     })
     .join('');
-  const ask = `<button class="ghost small" data-music="ask">${icon('message', 13)} ${kept ? 'D’autres idées' : 'Demander à Claude'}</button>`;
+  const ask = `<button class="ghost small" data-music="ask">${icon('message', 13)} ${kept ? 'D’autres idées' : 'Demander à Iris'}</button>`;
   const all = kept > 1 ? `<button class="ghost small" data-music="copy-all">${icon('copy', 13)} Tout copier</button>` : '';
   const how = alone ? ALONE : kept ? '<p class="hint">Dans Instagram, chaque écran se publie à part : ajoute à chacun son morceau (Musique, puis rechercher le titre).</p>' : '';
   return `<div class="pub-group music-group"><span class="new-label">Musique</span>
@@ -57,7 +57,7 @@ export function musicGroup(t: MusicTarget, opts: { alone: boolean; done: boolean
   if (t.screens && t.screens.length > 1) return screensGroup(t.screens, opts.alone);
   const m = t.pick;
   const who = m ? whoOf(m) : '';
-  const ask = `<button class="ghost small" data-music="ask">${icon('message', 13)} ${m ? 'D’autres idées' : 'Demander à Claude'}</button>`;
+  const ask = `<button class="ghost small" data-music="ask">${icon('message', 13)} ${m ? 'D’autres idées' : 'Demander à Iris'}</button>`;
   const pick = m
     ? `<p class="music-pick">${icon('music', 14)}<span><strong>« ${esc(m.title)} »</strong> — ${esc(m.artist)}<br><small class="muted">${who}${m.why ? ` · ${esc(m.why)}` : ''}</small></span></p>
        <div class="row"><button class="ghost small" data-music="copy">${icon('copy', 13)} Copier le titre</button>${m.url ? `<a class="link-btn" href="${esc(m.url)}" data-link>Écouter</a>` : ''}${ask}<button class="ghost small" data-music="remove">${icon('x', 13)} Retirer</button></div>`
@@ -76,7 +76,7 @@ const save = (t: MusicTarget, title?: string, artist?: string, screen?: number) 
 /** Le morceau de l'écran `n` (story), ou du contenu. */
 const pickOf = (t: MusicTarget, n: number) => (t.screens ? (t.screens[n - 1] ?? null) : t.pick);
 
-/** Ce que Claude reçoit : « Demander à Claude ». */
+/** Ce que Claude reçoit : « Demander à Iris ». */
 function askText(t: MusicTarget) {
   if (t.screens && t.screens.length > 1) {
     const kept = t.screens.map((m, i) => (m ? `écran ${i + 1} : « ${m.title} » — ${m.artist}` : null)).filter(Boolean);

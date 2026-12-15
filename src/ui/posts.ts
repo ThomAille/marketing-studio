@@ -6,7 +6,6 @@ import { PLATFORM_LABEL, esc, fileUrl, shortDay } from './format';
 import { FORMAT_CHIP } from './editorBar';
 import { cleanTitle } from './lexicon';
 import { icon } from './icons';
-import { initials } from './shell';
 import { carouselApi } from './carouselApi';
 import { openCarousel } from './carouselState';
 import { onRefsClick } from './slideRefs';
@@ -24,7 +23,7 @@ export const COMPOSE: Record<string, string> = {
 
 export const netName = (n: string) => PLATFORM_LABEL[n] ?? (n === 'bluesky' ? 'Bluesky' : n);
 export const postKey = (d: Draft) => `${d.gameId}|${d.id}`;
-const kindLabel = (d: Draft) =>
+export const kindLabel = (d: Draft) =>
   d.format === 'carousel' ? `carrousel de ${d.slides.length} image${d.slides.length > 1 ? 's' : ''}`
   : d.format === 'story' ? `story de ${d.slides.length} écran${d.slides.length > 1 ? 's' : ''}`
   : d.format === 'image' ? 'post image' : d.image ? 'post texte avec image' : 'post texte';
@@ -50,7 +49,7 @@ export function postLine(d: Draft, today: string, nowMs = Date.now()) {
   if (d.status === 'done') return { tone: 'pub', text: 'Publié' };
   if (d.status === 'ready') {
     if (d.error) return { tone: 'hand', text: 'Envoi arrêté' };
-    if (d.auto) return past ? { tone: 'prog', text: d.sending ? 'Envoi en cours' : d.note ? 'Nouvel essai sous 15 min' : 'Part dans quelques minutes' } : { tone: 'prog', text: 'Part tout seul' };
+    if (d.auto) return past ? { tone: 'prog', text: d.sending ? 'Envoi en cours' : d.note ? 'Nouvel essai sous 15 min' : 'Part dans quelques minutes' } : { tone: 'prog', text: 'Iris le publie' };
     return past ? { tone: 'hand', text: `À publier sur ${netName(d.channel)}` } : { tone: 'prog', text: 'Validé' };
   }
   return past ? { tone: 'hand', text: 'À valider, en retard' } : { tone: 'val', text: d.localDate ? 'À valider' : 'À valider · sans créneau' };
@@ -59,18 +58,10 @@ export function postLine(d: Draft, today: string, nowMs = Date.now()) {
 // ------------------------------------------------------------------ état
 
 const S = {
-  publishing: null as string | null,
   busy: new Set<string>(),
 };
 
 // ------------------------------------------------------------------ Aujourd'hui
-
-/** « C'est publié » : l'adresse du post, facultative. */
-const doneForm = (k: string) => `<form class="todo-done" data-post-done-form="${k}" novalidate>
-      <input type="url" data-post-url placeholder="Adresse du post (facultatif) : https://…" />
-      <button class="primary small" type="submit">Marquer publié</button>
-      <button class="ghost small" type="button" data-post="cancel|${k}">Annuler</button>
-    </form>`;
 
 /** Petite vignette d'un post : sa première image, sinon l'icône de son format. */
 export function postThumb(d: Draft) {
@@ -80,50 +71,7 @@ export function postThumb(d: Draft) {
   return `<span class="kc-thumb" style="--project:${esc(d.gameColor)}">${first?.imageSrc ? `<img src="${fileUrl(first.imageSrc)}" alt="" loading="lazy" />` : icon(FORMAT_CHIP[d.format]?.[0] ?? 'image', 14)}</span>`;
 }
 
-/** Comment il partira, une fois validé. */
-function going(d: Draft, today: string) {
-  if (!d.slot) return 'pas encore de créneau : ouvre-le pour choisir une date';
-  const at = when(d, today);
-  if (d.auto) return `part tout seul ${at}, dès que tu valides`;
-  if (d.format === 'story' && d.stickers.length) return `à publier ${at} depuis ton téléphone : Instagram ne pose pas les stickers par son API`;
-  return `à publier ${at}, depuis ton Mac ou ton téléphone`;
-}
-
-/** Ligne d'un post dans Aujourd'hui › À valider : aperçu, comment il partira, Valider · Ouvrir · Écarter. */
-export function todoPostRow(d: Draft, today: string, deleteLabel: string) {
-  const k = esc(postKey(d));
-  const [ic, label] = FORMAT_CHIP[d.format] ?? ['file', d.format];
-  const busy = S.busy.has(postKey(d)) ? 'disabled' : '';
-  return `<div class="card today-row" style="--project:${esc(d.gameColor)}">${postThumb(d)}
-    <div class="today-body">
-      <span class="today-line"><span class="project-dot"></span>${esc(d.gameName)}<span class="kc-fmt">${icon(ic, 12)} ${esc(label)}</span><span>${esc(netName(d.channel))}</span></span>
-      <span class="today-title">${esc(cleanTitle(d.title, d.format))}</span>
-      <span class="how-line ${d.auto ? 'auto' : 'main'}">${icon(d.auto ? 'zap' : 'phone', 13)}<span>${esc(going(d, today))}</span></span>
-    </div>
-    <div class="today-acts">
-      <button class="primary small" data-post="validate|${k}" ${busy} ${d.slot ? '' : 'disabled'}>${icon('check', 13)} Valider</button>
-      <button class="small" data-post="atelier|${k}">Ouvrir</button>
-      <button class="ghost small danger" data-draft="delete|${k}">${esc(deleteLabel)}</button>
-    </div>
-  </div>`;
-}
-
 // ------------------------------------------------------------------ Planning
-
-/** Vignette d'un post texte ou carrousel dans la semaine. */
-export function postTile(d: Draft, today: string) {
-  const line = postLine(d, today);
-  const first = (d.format === 'text' ? textOf(d).split('\n').find((l) => l.trim()) : d.slides[0]?.title || d.caption.split('\n')[0]) || d.title;
-  const frame = d.format !== 'text'
-    ? `<span class="tile-frame post carousel"><span class="carousel-band"></span><span class="post-hook">${esc(first)}</span>${d.format === 'carousel' || d.format === 'story' ? `<span class="post-count">1 / ${d.slides.length}</span>` : ''}`
-    : `<span class="tile-frame post text"><span class="post-head"><span class="post-avatar"></span><span class="post-bars"><i></i><i></i></span></span><span class="post-hook">${esc(first)}</span><span class="post-lines"><i></i><i></i><i></i></span>`;
-  return `
-  <button class="tile" data-open-post="${esc(postKey(d))}" style="--project:${esc(d.gameColor)};--project-light:color-mix(in oklch, ${esc(d.gameColor)} 55%, white)" aria-label="${esc(`${d.gameName}, ${d.localTime ?? ''} : ${d.title} (${line.text})`)}">
-    ${frame}<span class="tile-top"><span class="tile-time">${esc(d.localTime ?? '')}</span><span class="tile-dot t-${line.tone}"></span></span></span>
-    <span class="tile-nets"><span class="project-dot"></span><span class="net t-${line.tone}">${esc(netName(d.channel).slice(0, 2).toUpperCase())}</span></span>
-    <span class="tile-line">${esc(line.text)}</span>
-  </button>`;
-}
 
 /** Les réseaux qui laissent ajouter un morceau en publiant (le même tableau que musicPick.ts, sans s'importer l'un l'autre). */
 const MUSIC_ON = ['instagram', 'tiktok'];
@@ -146,24 +94,25 @@ const phoneLine = (d: Draft) =>
   : d.phoneError ? `<span class="hand-meta warn-text">${icon('alert', 12)} Pas arrivé sur le téléphone : ${esc(d.phoneError)}</span>`
   : '';
 
-/** Lignes « à publier » : posts validés dont l'heure est venue (jusqu'à deux jours après). */
-export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now()) {
-  return drafts
-    .filter((d) => d.post && d.status === 'ready' && !goesAlone(d) && d.slot && (d.localDate ?? '') <= today && Date.parse(d.slot) > nowMs - 2 * 86_400_000)
-    .map((d) => {
-      const k = esc(postKey(d));
-      return `<div class="hand-row" style="--project:${esc(d.gameColor)};--project-light:color-mix(in oklch, ${esc(d.gameColor)} 55%, white)">
-        <span class="hand-thumb post-thumb">${esc(initials(d.gameName))}</span>
-        <span class="hand-text">
-          <span class="hand-hook">${esc(d.title)}</span>
-          <span class="hand-meta">${esc(netName(d.channel))} · ${esc(when(d, today))} · ${esc(d.gameName)}</span>
-          <span class="hand-meta">${d.error ? `Envoi automatique arrêté : ${esc(d.error)}` : d.format === 'story' ? `${esc(kindLabel(d))} validée, à publier depuis ton téléphone${d.stickers.length ? ' avec ses stickers' : ''}` : `${esc(kindLabel(d))} validé, à coller sur ${esc(netName(d.channel))}`}</span>
+/**
+ * Posts validés à publier toi-même (ou dont l'envoi s'est arrêté), du jour ou en retard. Ils restent là
+ * tant que tu n'as pas dit « C'est publié » ou « Retirer » : l'app ne peut pas savoir qu'ils sont partis.
+ */
+export const duePosts = (drafts: Draft[], today: string) =>
+  drafts.filter((d) => d.post && d.status === 'ready' && !goesAlone(d) && d.slot && (d.localDate ?? '') <= today);
+
+/** Ce qui se dit d'un post à publier toi-même : sorte, stickers, téléphone, musique. */
+export function handDetails(d: Draft) {
+  return `<span class="hand-meta">${d.error ? `Envoi automatique arrêté : ${esc(d.error)}` : d.format === 'story' ? `${esc(kindLabel(d))} validée, à publier depuis ton téléphone${d.stickers.length ? ' avec ses stickers' : ''}` : `${esc(kindLabel(d))} validé, à coller sur ${esc(netName(d.channel))}`}</span>
           ${d.format === 'story' ? stickerList(d) : ''}
           ${phoneLine(d)}
-          ${picksOf(d).length ? `<span class="hand-meta music-line">${icon('music', 12)} Musique à ajouter : ${picksOf(d).map((x) => `${x.n ? `écran ${x.n} ` : ''}« ${esc(x.pick.title)} » — ${esc(x.pick.artist)}`).join(' · ')}</span>` : ''}
-        </span>
-        <span class="todo-actions">
-          ${copyButton(d, k)}
+          ${picksOf(d).length ? `<span class="hand-meta music-line">${icon('music', 12)} Musique à ajouter : ${picksOf(d).map((x) => `${x.n ? `écran ${x.n} ` : ''}« ${esc(x.pick.title)} » — ${esc(x.pick.artist)}`).join(' · ')}</span>` : ''}`;
+}
+
+/** Les gestes d'un post à publier toi-même, sauf « C'est publié » : copier, images, téléphone, réseau, retirer. */
+export function handTools(d: Draft, withCopy = true) {
+  const k = esc(postKey(d));
+  return `${withCopy ? copyButton(d, k) : ''}
           ${picksOf(d).length ? `<button class="small" data-post="music|${k}" title="Copie le titre et l’artiste, à chercher dans ${esc(netName(d.channel))}">${icon('music', 13)} ${picksOf(d).length > 1 ? 'Morceaux' : 'Morceau'}</button>` : ''}
           ${d.format === 'carousel' ? `<button class="small" data-post="${d.channel === 'linkedin' ? 'pdf' : 'images'}|${k}">${icon('download', 13)} ${d.channel === 'linkedin' ? 'PDF' : 'Images'}</button>` : ''}
           ${d.format === 'image' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Image</button>` : ''}
@@ -171,12 +120,12 @@ export function postHandRows(drafts: Draft[], today: string, nowMs = Date.now())
           ${d.format === 'story' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Images</button>` : ''}
           ${hasVisual(d) ? `<button class="small" data-post="phone|${k}" ${S.busy.has(postKey(d)) ? 'disabled' : ''} title="Ses images dans Photos, album « Marketing Studio »">${icon('phone', 13)} ${d.phone ? 'Renvoyer' : 'Sur le téléphone'}</button>` : ''}
           ${COMPOSE[d.channel] ? `<button class="small" data-post="open|${k}">Ouvrir ${esc(netName(d.channel))}</button>` : ''}
-          <button class="primary small" data-post="done|${k}">C’est publié</button>
-        </span>
-        ${S.publishing === postKey(d) ? doneForm(k) : ''}
-      </div>`;
-    });
+          <button class="ghost small" data-post="withdraw|${k}" title="Il revient en brouillon et ne t’attend plus ici">Retirer</button>`;
 }
+
+/** Ce qu'on colle sur le réseau, et le libellé du bouton qui le copie (rien pour une story sans sticker). */
+export const pasteOf = (d: Draft) => (d.format === 'story' && !d.stickers.length ? null : { text: textOf(d), label: copyLabel(d) });
+export const whenLine = (d: Draft, today: string) => when(d, today);
 
 // ------------------------------------------------------------------ événements
 
@@ -193,6 +142,25 @@ export function initPosts(deps: Deps) {
   document.addEventListener('click', async (ev) => {
     const t = ev.target as HTMLElement;
     if (onRefsClick(t, deps.rerender)) return;
+    // « Faire une story » (menu ⋯ des éditeurs) : la story naît à part, et s'ouvre dans son éditeur.
+    const story = t.closest<HTMLElement>('[data-story-from]');
+    if (story) {
+      const v = story.dataset.storyFrom!;
+      const [pid, source] = [v.slice(0, v.indexOf('|')), v.slice(v.indexOf('|') + 1)];
+      story.closest('details')?.removeAttribute('open');
+      try {
+        const id = await api.storyFrom(pid, source);
+        // Depuis le volet du Planning : il se ferme, l'éditeur de la story prend sa place.
+        story.closest('#drawer')?.querySelector<HTMLElement>('[data-action="close"]')?.click();
+        await deps.changed();
+        showIn(pid, id);
+        deps.openAtelier(pid);
+        deps.toast('Story créée à partir du contenu : retouche-la, puis valide-la');
+      } catch (e) {
+        deps.toast(String(e), 'error');
+      }
+      return;
+    }
     const tile = t.closest<HTMLElement>('[data-open-post]');
     if (tile) {
       const [pid, id] = tile.dataset.openPost!.split('|');
@@ -250,9 +218,13 @@ export function initPosts(deps: Deps) {
         deps.toast(`Une image par ${d.format === 'story' ? 'écran' : 'diapositive'} : ${dir.replace(/^\/Users\/[^/]+/, '~')}`);
         return;
       }
-      if (action === 'done') S.publishing = k;
-      else if (action === 'cancel') S.publishing = null;
-      else if (action === 'atelier') {
+      if (action === 'published') {
+        await api.draftStatus(gameId, id, 'done', null, null);
+        deps.toast(`« ${cleanTitle(d.title, d.format)} » est publié sur ${netName(d.channel)}`);
+        await deps.changed();
+        return;
+      }
+      if (action === 'atelier') {
         showIn(gameId, id);
         deps.openAtelier(gameId);
         return;
@@ -261,8 +233,12 @@ export function initPosts(deps: Deps) {
         if (action === 'validate') {
           await api.draftStatus(gameId, id, 'ready', d.slot, null);
           const at = d.localDate ? `le ${shortDay(d.localDate)} à ${d.localTime}` : '';
-          deps.toast((d.auto ? `Validé : part tout seul sur ${netName(d.channel)} ${at}` : `Validé : à publier ${at}`) + alsoValidated(d));
+          deps.toast((d.auto ? `Validé : Iris le publie sur ${netName(d.channel)} ${at}` : `Validé : à publier ${at}`) + alsoValidated(d));
         } else if (action === 'undo') await api.draftStatus(gameId, id, 'draft', null, null);
+        else if (action === 'withdraw') {
+          await api.draftStatus(gameId, id, 'draft', d.slot, null);
+          deps.toast(`« ${cleanTitle(d.title, d.format)} » est revenu en brouillon : il ne partira pas`);
+        }
         S.busy.delete(k);
         await deps.changed();
         return;
@@ -270,23 +246,6 @@ export function initPosts(deps: Deps) {
       deps.rerender();
     } catch (e) {
       S.busy.delete(k);
-      deps.toast(String(e), 'error');
-    }
-  });
-  document.addEventListener('submit', async (ev) => {
-    const form = ev.target as HTMLFormElement;
-    const k = form.dataset.postDoneForm;
-    if (!k) return;
-    ev.preventDefault();
-    const d = find(k);
-    if (!d) return;
-    try {
-      const url = form.querySelector<HTMLInputElement>('[data-post-url]')?.value.trim() || null;
-      await api.draftStatus(d.gameId, d.id, 'done', null, url);
-      S.publishing = null;
-      deps.toast(`« ${cleanTitle(d.title, d.format)} » est publié sur ${netName(d.channel)}`);
-      await deps.changed();
-    } catch (e) {
       deps.toast(String(e), 'error');
     }
   });

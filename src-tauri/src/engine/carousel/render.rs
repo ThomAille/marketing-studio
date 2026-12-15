@@ -187,6 +187,9 @@ pub fn image_file(ws: &Workspace, game: &Game, reference: &str) -> Option<PathBu
     if r == LOGO {
         return game.end_card.icon.as_deref().filter(|i| i.trim() != LOGO).and_then(|i| image_file(ws, game, i));
     }
+    if r.starts_with(super::story::POSTER) || r.starts_with(super::story::CLIP) {
+        return super::story::video_media(ws, r);
+    }
     let file = match game.images.get(r) {
         Some(def) if def.video.is_some() => return None,
         Some(def) => def.file.replace("{lang}", &game.language),
@@ -361,6 +364,7 @@ mod tests {
                 SlideDesign { layout: "liste".into(), title: "Récap".into(), text: "- un\n2. deux\n\n3) trois".into(), edits, ..Default::default() },
                 SlideDesign { layout: "fin".into(), title: "Abonne-toi".into(), ..Default::default() },
             ],
+            model: None,
         };
         let ctx = Ctx { look: &l, urls: Urls::File, image: &image, app: false, story: false };
         let cover = slide(&ctx, &d, 0);
@@ -374,7 +378,7 @@ mod tests {
         assert!(slide(&ctx, &d, 2).contains(r#"<img src="file:///img/logo.png""#), "le logo du projet sur l'appel à l'action");
         let app = Ctx { look: &l, urls: Urls::Asset("asset://localhost/"), image: &image, app: true, story: false };
         assert!(!slide(&app, &d, 0).contains(r#"data-b="kicker""#), "l'aperçu montre ce que l'export montrera");
-        let wanted = Design { ratio: "4:5".into(), slides: vec![SlideDesign { layout: "image-haut".into(), title: "Vue".into(), ..Default::default() }] };
+        let wanted = Design { ratio: "4:5".into(), slides: vec![SlideDesign { layout: "image-haut".into(), title: "Vue".into(), ..Default::default() }], model: None };
         assert!(slide(&app, &wanted, 0).contains("b-image wanted") && !slide(&ctx, &wanted, 0).contains("b-image"));
         assert!(css(&l, &app.urls).contains(r#"src: url("asset://localhost/%2Ffonts%2FTitre%20Royal.ttf")"#));
         let pdf = page(&ctx, &d, None, "");
@@ -399,7 +403,7 @@ mod tests {
     #[test]
     fn single_slide_has_no_counter() {
         let l = look();
-        let d = Design { ratio: "1:1".into(), slides: vec![SlideDesign { layout: "texte".into(), title: "Seul".into(), ..Default::default() }] };
+        let d = Design { ratio: "1:1".into(), slides: vec![SlideDesign { layout: "texte".into(), title: "Seul".into(), ..Default::default() }], model: None };
         let s = slide(&Ctx { look: &l, urls: Urls::File, image: &|_| None, app: false, story: false }, &d, 0);
         assert!(s.contains("r-1-1") && s.contains("<span>@roi</span><span></span>"));
     }

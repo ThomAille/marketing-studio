@@ -1,3 +1,4 @@
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type { MediaItem, Project } from './api';
 import type { Preview } from './atelierApi';
 import { esc, fileUrl } from './format';
@@ -21,7 +22,16 @@ export type Look = {
   titleFont: string;
   icon: string | null;
   backdrop: string | null;
+  /** L'identité propre aux vidéos ; absente : elles reprennent celle-ci (identityFamilies.ts). */
+  video?: VideoLook | null;
 };
+/** Couleurs, polices et tailles des vidéos, quand elles ont les leurs. */
+export type VideoLook = {
+  gold: string; accent: string; ink: string; parchment: string; shade: string | null; font: string; titleFont: string;
+  titleScale?: number | null; textScale?: number | null;
+};
+/** Ce que règlent les sections Couleurs et Polices : de l'identité des diapositives, ou de celle des vidéos. */
+export type Colors = Pick<Look, 'gold' | 'accent' | 'ink' | 'parchment' | 'shade' | 'font' | 'titleFont'>;
 /** Un fond du projet : une image (photo, fond composé) ou une couleur avec un effet. */
 export type Backdrop = {
   id: string; name: string; image?: string | null; color: string; color2?: string | null; effect?: string | null; veil?: number | null; focus?: [number, number] | null;
@@ -62,8 +72,8 @@ export type Samples = {
   caption: string | null;
   text: { network: string; body: string } | null;
   backdrops: BackdropSwatch[];
-  /** Les mises en page du projet, puis celles de départ ; « libre » ou « strict » (identityLayouts.ts). */
-  layouts: import('./identityLayouts').LayoutTile[];
+  /** Les mises en page du projet, puis celles de départ (la galerie des modèles montre celles hors modèle) ; « libre » ou « strict ». */
+  layouts: { id: string; name: string; by: 'app' | 'claude' | 'toi'; note: string; when: string; used: number; elements: number; html: string }[];
   freedom: string;
 };
 export type Palette = { gold: string; accent: string; ink: string; parchment: string; shade: string };
@@ -72,6 +82,33 @@ export type FontRole = 'font' | 'titleFont';
 export type EndSlot = 'icon' | 'backdrop';
 /** Les grilles de visuels qu'on ouvre dans la page : logo, fond de l'écran de fin, couleurs d'une image, références. */
 export type Picker = EndSlot | 'palette' | 'refs';
+
+type Saved = { look: Look; preview: Preview | null; previewError: string | null };
+
+/** Les appels de la page au moteur. */
+export const api = {
+  load: (gameId: string) => invoke<Identity>('identity_load', { gameId }),
+  save: (gameId: string, look: Look) => invoke<Saved>('identity_save', { gameId, look }),
+  saveCharter: (gameId: string, charter: Charter) => invoke<Charter>('identity_save_charter', { gameId, charter }),
+  samples: (gameId: string, look: Look, charter: Charter) => invoke<Samples>('identity_samples', { gameId, look, charter, assetBase: convertFileSrc('') }),
+  palette: (gameId: string, image: string) => invoke<Palette>('identity_palette', { gameId, image }),
+  addFont: (gameId: string, path: string) => invoke<string>('identity_add_font', { gameId, path }),
+};
+
+// ---------------------------------------------------------------- polices montrées dans la page
+
+const families = new Map<string, string>();
+export function family(f: FontChoice) {
+  let name = families.get(f.path);
+  if (!name) {
+    name = `identity-font-${families.size}`;
+    families.set(f.path, name);
+    const face = new FontFace(name, `url("${convertFileSrc(f.path)}")`);
+    document.fonts.add(face);
+    void face.load().catch(() => {});
+  }
+  return name;
+}
 
 export const ROLES: { key: ColorKey; label: string; use: string }[] = [
   { key: 'gold', label: 'Couleur vive', use: 'Mots en couleur, bandeau et « Glisse » des diapositives, bordure des cartes, accroche des vidéos' },
@@ -88,7 +125,7 @@ export const MOMENTS = [
   { id: 'end', label: 'Fin' },
 ] as const;
 
-export const colorOf = (look: Look, key: ColorKey, defaultShade: string) => (key === 'shade' ? (look.shade ?? defaultShade) : look[key]);
+export const colorOf = (look: Colors, key: ColorKey, defaultShade: string) => (key === 'shade' ? (look.shade ?? defaultShade) : look[key]);
 
 const ORIGIN: Record<FontChoice['origin'], string> = { projet: 'dossier du projet', ajoutée: 'ajoutée', app: 'fournie avec l’app' };
 const FONTS_SHOWN = 8;
@@ -99,20 +136,24 @@ export const sec = (ic: Parameters<typeof icon>[0], title: string, body: string,
 export const skeleton = (p: Project) => `
   <div class="page identity-page" style="--project:${esc(p.color)}">
     <header class="page-head">
-      <div><p class="eyebrow">${esc(p.name)}</p><h1>Identité</h1>
-        <p class="lead">La charte de tout ce que publie le projet : l’éditeur et Claude la suivent pour chaque visuel et chaque texte. Tout se règle ici à la main ; l’aperçu montre tes derniers posts avec elle, à chaque changement.</p></div>
-      <div class="page-actions"><button data-ask="identity|${esc(p.id)}">${icon('sparkles', 15)} Proposer une charte avec Claude</button></div>
+      <div><h1>Identité</h1>
+        <p class="lead">Ce qui fait qu’un post de ${esc(p.name)} se reconnaît au premier coup d’œil. Iris s’y tient pour chaque format ; tout se règle aussi à la main, et l’aperçu montre tes derniers posts à chaque changement.</p></div>
+      <div class="page-actions"><button class="magic" data-ask="identity|${esc(p.id)}">${icon('sparkles', 15)} Proposer une charte avec Iris</button></div>
     </header>
     ${identityTabs(p, 'identity')}
-    <section class="idb" id="identity-board">
-      <div class="idb-head" id="identity-board-head"></div>
-      <div class="idb-row">
-        ${makesVideos(p.formats) ? `<figure class="idb-tile video"><div class="idb-box" style="--w:1080;--h:1920"><div class="stage-player" id="identity-player"></div><div class="stage-message" id="identity-message"></div></div>
-          <figcaption><span>Vidéo</span><span class="idb-moments" id="identity-moments"></span></figcaption></figure>` : ''}
-        <div class="idb-tiles" id="identity-tiles"></div>
-      </div>
-    </section>
-    <div class="identity-form" id="identity-form"><p class="muted">Chargement…</p></div>
+    <div class="id-layout">
+      <div class="identity-form" id="identity-form"><p class="muted">Chargement…</p></div>
+      <aside class="card idb" id="identity-board" aria-label="Aperçu en direct">
+        <p class="eyebrow">Aperçu en direct</p>
+        <div class="idb-head" id="identity-board-head"></div>
+        <div class="idb-row">
+          ${makesVideos(p.formats) ? `<figure class="idb-tile video" data-kind="video"><div class="idb-box" style="--w:1080;--h:1920"><div class="stage-player" id="identity-player"></div><div class="stage-message" id="identity-message"></div></div>
+            <figcaption><span>Vidéo</span><span class="idb-moments" id="identity-moments"></span></figcaption></figure>` : ''}
+          <div class="idb-tiles" id="identity-tiles"></div>
+        </div>
+        <div class="pseg idb-tabs" id="identity-board-tabs" role="group" aria-label="Format de l’aperçu"></div>
+      </aside>
+    </div>
   </div>`;
 
 export const momentsView = (playing: boolean, current: string | null) => `
@@ -134,7 +175,7 @@ export function mediaFor(p: Project, logoFirst: boolean) {
   return p.media.filter((x) => !x.video).sort((a, b) => rank(a) - rank(b));
 }
 
-function colorsCard(p: Project, look: Look, defaultShade: string, picker: Picker | null, undo: string | null, shadeDefault: string) {
+function colorsCard(p: Project, look: Colors, defaultShade: string, picker: Picker | null, undo: string | null, shadeDefault: string) {
   const rows = ROLES.map((r) => {
     const value = colorOf(look, r.key, defaultShade);
     const reset = r.key === 'shade' && look.shade ? `<button class="ghost icon-btn" data-shade-reset title="Revenir au fond d’origine">${icon('undo', 13)}</button>` : '';
@@ -186,7 +227,7 @@ function places(p: Project) {
   return ([['fin', 'Dernière diapositive', slides], ['coin', 'Coin des diapositives et des images', slides], ['video', 'Écran de fin des vidéos', makesVideos(p.formats)]] as const).filter(([, , on]) => on);
 }
 
-function logoCard(p: Project, look: Look, c: Charter, defaultHandle: string, picker: Picker | null) {
+export function logoCard(p: Project, look: Look, c: Charter, defaultHandle: string, picker: Picker | null) {
   const chips = places(p)
     .map(([k, label]) => `<button class="chip-btn ${c.logoOn.includes(k) ? 'on' : ''}" data-logo-on="${k}">${c.logoOn.includes(k) ? icon('check', 12) : ''}${label}</button>`)
     .join('');
@@ -197,7 +238,8 @@ function logoCard(p: Project, look: Look, c: Charter, defaultHandle: string, pic
       <input data-charter-handle value="${esc(c.handle)}" placeholder="${esc(defaultHandle)}" spellcheck="false" /></label>` : ''}`);
 }
 
-function cardsTiles(look: Look, defaultShade: string) {
+/** Les cartes de texte du modèle de chaque vidéo (le style « carte » du rendu par modèle) : claires ou sombres. */
+export function cardsTiles(look: Look, defaultShade: string) {
   const tile = (style: 'light' | 'dark', label: string) => {
     const css = style === 'dark'
       ? `background:${look.shade ?? defaultShade};border:1px solid ${look.gold};border-radius:5px;color:${look.parchment}`
@@ -209,34 +251,39 @@ function cardsTiles(look: Look, defaultShade: string) {
   return `<div class="card-tiles">${tile('light', 'Claires, coins arrondis')}${tile('dark', 'Sombres, coins nets')}</div>`;
 }
 
-function videoCard(p: Project, d: Identity, look: Look, c: Charter, picker: Picker | null) {
+function videoCard(p: Project, look: Look, c: Charter, picker: Picker | null, cards: string) {
   const others = p.languages.length > 1
     ? '<p class="muted small-text">Dans la langue principale ; chaque autre langue a les siens dans <button class="link-btn" data-page="settings">Réglages du projet</button>.</p>'
     : '';
   return sec('clapper', 'Vidéo', `
-    <div class="id-field"><span class="font-role">Cartes de texte</span>${cardsTiles(look, d.defaultShade)}</div>
-    ${endSlot(p, 'backdrop', look.backdrop, picker === 'backdrop', 'Fond de l’écran de fin', look.backdrop ? 'Plein écran, sous un voile du fond sombre' : 'Sans fond : un dégradé de la couleur vive')}
-    <label class="id-field"><span class="font-role">Titre de l’écran de fin <span class="muted">· vide : le nom du projet</span></span>
+    <h4 class="id-sub">Écran de fin</h4>
+    ${endSlot(p, 'backdrop', look.backdrop, picker === 'backdrop', 'Fond', look.backdrop ? 'Plein écran, sous un voile du fond sombre' : 'Sans fond : un dégradé de la couleur vive')}
+    <label class="id-field"><span class="font-role">Titre <span class="muted">· vide : le nom du projet</span></span>
       <input data-charter="endTitle" value="${esc(c.endTitle)}" placeholder="${esc(p.name)}" /></label>
     <label class="id-field"><span class="font-role">Lignes sous le titre <span class="muted">· une par ligne, la première en grand</span></span>
       <textarea rows="2" data-charter="endLines" placeholder="Le lien est dans la bio">${esc(c.endLines.join('\n'))}</textarea></label>
     ${others}
+    <div id="identity-vcover"></div>
+    <h4 class="id-sub">Cartes de texte <span class="muted">· pour les vidéos qui gardent les écrans de leur montage</span></h4>
+    ${cards}
     <div class="row"><button class="ghost small" data-page="voice">${icon('mic', 13)} Voix off</button><button class="ghost small" data-page="music">${icon('music', 13)} Musique</button></div>`,
   '<span class="muted small-text">Seulement dans les vidéos</span>');
 }
 
 export type FormState = { family: (f: FontChoice) => string; allFonts: Set<FontRole>; picker: Picker | null; undo: string | null };
 
-/** La colonne de gauche : couleurs, polices (et taille des textes), fonds des visuels, logo et signature. */
-export function leftColumn(p: Project, d: Identity, look: Look, c: Charter, o: FormState, slides: { sizes: string; backdrops: string }) {
+/**
+ * Couleurs et polices (avec leurs tailles) : celles des diapositives, ou celles des vidéos quand elles ont les
+ * leurs. `linked` : les vidéos reprennent celles des diapositives, montrées sans pouvoir les changer ici.
+ */
+export function colorsAndFonts(p: Project, d: Identity, look: Colors, o: FormState, sizes: string, linked = false) {
   // Sans fond choisi, les vidéos prennent le violet nuit d'origine et les diapositives l'encre.
-  return `${colorsCard(p, look, makesVideos(p.formats) ? d.defaultShade : look.ink, o.picker, o.undo, makesVideos(p.formats) ? 'celui d’origine' : 'l’encre')}
-    ${sec('type', 'Polices', `
-      ${fontsBlock('titleFont', 'Titres <span class="muted">· couvertures, titres des diapositives, écran de fin</span>', c.endTitle || p.name, d.fonts, look.titleFont, o.family, o.allFonts.has('titleFont'))}
+  const videos = makesVideos(p.formats);
+  const fonts = sec('type', 'Polices', `
+      ${fontsBlock('titleFont', 'Titres <span class="muted">· couvertures, titres des diapositives, écran de fin</span>', p.name, d.fonts, look.titleFont, o.family, o.allFonts.has('titleFont'))}
       ${fontsBlock('font', 'Textes <span class="muted">· textes, cartes, accroches, légendes</span>', 'Ton accroche, avec un mot en couleur', d.fonts, look.font, o.family, o.allFonts.has('font'))}
-      ${slides.sizes}`)}
-    ${slides.backdrops}
-    ${logoCard(p, look, c, d.defaultHandle, o.picker)}`;
+      ${sizes}`);
+  return `<div class="id-stack ${linked ? 'id-linked' : ''}">${colorsCard(p, look, videos ? d.defaultShade : look.ink, o.picker, o.undo, videos ? 'celui d’origine' : 'l’encre')}${fonts}</div>`;
 }
 
-export const videoColumn = (p: Project, d: Identity, look: Look, c: Charter, picker: Picker | null) => (makesVideos(p.formats) ? videoCard(p, d, look, c, picker) : '');
+export const videoColumn = (p: Project, look: Look, c: Charter, picker: Picker | null, cards: string) => (makesVideos(p.formats) ? videoCard(p, look, c, picker, cards) : '');

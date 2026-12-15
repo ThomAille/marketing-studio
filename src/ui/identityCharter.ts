@@ -15,9 +15,9 @@ export function styleCard(p: Project, c: Charter, picker: Picker | null) {
         <button class="id-ref-x" data-ref-remove="${esc(id)}" title="Retirer">${icon('x', 11)}</button></span>`;
     })
     .join('');
-  const empty = c.style.refs.length ? '' : '<p class="id-warn small-text">Choisis 3 à 6 images qui ressemblent au projet : c’est ce qui guide le mieux Claude et Codex.</p>';
+  const empty = c.style.refs.length ? '' : '<p class="id-warn small-text">Choisis 3 à 6 images qui ressemblent au projet : c’est ce qui guide le mieux Iris et Codex.</p>';
   return sec('image', `Style des visuels ${NEW}`, `
-    <p class="muted small-text">Claude choisit les visuels des posts dans ce style. Quand Codex dessine une image, ces images lui servent de références si tu n’en choisis pas d’autres.</p>
+    <p class="muted small-text">Iris choisit les visuels des posts dans ce style. Quand Codex dessine une image, ces images lui servent de références si tu n’en choisis pas d’autres.</p>
     <div class="id-refs">${refs}<button class="id-ref add" data-pick="refs">${icon(picker === 'refs' ? 'check' : 'plus', 15)}<span>${picker === 'refs' ? 'Terminé' : 'Depuis la médiathèque'}</span></button></div>
     ${picker === 'refs' ? mediaGrid(mediaFor(p, false), 'data-ref-toggle', c.style.refs) : empty}
     <label class="id-field"><span class="font-role">Ce qui ressemble au projet</span>
@@ -48,5 +48,5 @@ export function toneCard(c: Charter) {
       <span class="font-role">À ne jamais écrire</span>${words(r.avoid, 'avoid', 'Ajouter…')}
       <span class="font-role">Hashtags</span><input data-charter="hashtags" value="${esc(c.hashtags.join(' '))}" placeholder="#projet #thème" spellcheck="false" />
     </div>
-    <p class="muted small-text">Claude écrit chaque légende, chaque post et chaque texte de diapositive ou de vidéo avec ce ton. Les hashtags vont sur chaque post.</p>`);
+    <p class="muted small-text">Iris écrit chaque légende, chaque post et chaque texte de diapositive ou de vidéo avec ce ton. Les hashtags vont sur chaque post.</p>`);
 }

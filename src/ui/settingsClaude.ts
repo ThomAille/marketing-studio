@@ -43,10 +43,8 @@ const linesTable = (lines: Line[], what: string) =>
 
 function costsView() {
   const c = S.costs;
-  const head = `<div class="block-title"><span>${icon('chart', 14)} Ce que coûte Claude</span><span class="muted">${
-    c?.since ? `au prix de l’API, depuis le ${esc(dateShort(c.since))}` : 'au prix de l’API'
-  }</span></div>`;
-  if (!c?.since) return `<section class="card block">${head}<p class="muted">Rien encore : le compteur démarre à la prochaine réponse de Claude.</p></section>`;
+  const head = `<div class="sec-head"><h2>Ce que coûte Iris</h2><p>${c?.since ? `au prix de l’API, depuis le ${esc(dateShort(c.since))}` : 'au prix de l’API'}</p></div>`;
+  if (!c?.since) return `<section class="rsec">${head}<div class="card pad"><p class="muted">Rien encore : le compteur démarre à la prochaine réponse d’Iris.</p></div></section>`;
   const periods = c.periods
     .map((p) => `<div class="cost-tile"><span class="cost-label">${esc(p.label)}</span><strong>${usd(p.usd)}</strong>
       <span class="hint">${plural(p.calls, 'appel', 'appels')}</span>
@@ -66,42 +64,43 @@ function costsView() {
     : '';
   const sources = c.sources.length ? `<p class="cost-h">Sur 30 jours, par usage</p>${linesTable(c.sources, 'Usage')}` : '';
   const projects = c.projects.length > 1 ? `<p class="cost-h">Sur 30 jours, par projet</p>${linesTable(c.projects, 'Projet')}` : '';
-  return `<section class="card block">${head}
+  return `<section class="rsec">${head}<div class="card pad block">
     <div class="cost-periods">${periods}</div>
     ${kinds}${contents}${sources}${projects}
     <p class="hint">Calculé sur les jetons de chaque appel, au prix public de l’API Claude. Avec un abonnement Claude, rien n’est facturé en plus : ce compteur dit ce que coûterait l’app si elle payait Claude à l’usage. « Avec Sonnet 5.5 » et « avec Haiku 5.5 » : les mêmes jetons au prix de ces modèles. Les images de Codex et les réponses interrompues ne sont pas comptées.</p>
-  </section>`;
+  </div></section>`;
 }
+
+/** Les modèles, du plus rapide au plus fin, comme le choix de la maquette. */
+const ENGINE: Record<string, string> = { haiku: 'Rapide · Haiku', sonnet: 'Équilibré · Sonnet', opus: 'Très fin · Opus', fable: 'Le plus fin · Fable' };
 
 export function claudeView() {
   const d = S.d;
   if (!d) return S.error ? `<p class="error-box">${esc(S.error)}</p>` : '<p class="muted">Chargement…</p>';
+  const model = d.model ?? 'sonnet';
   const agreements = chat.agreements.length
     ? chat.agreements
         .map((a) => `<div class="agreement"><code title="${esc(a.pattern)}">${esc(a.pattern)}</code><span class="muted">${esc(dateShort(a.at))}</span>
           <button class="ghost icon-btn" data-agreement-remove="${esc(a.pattern)}" title="Retirer l’accord" aria-label="Retirer l’accord">${icon('x', 12)}</button></div>`)
         .join('')
-    : '<p class="muted">Aucune pour l’instant. Quand Claude demande à lancer une commande, « Toujours… » l’ajoute ici.</p>';
+    : '<p class="muted">Aucune pour l’instant. Quand Iris demande à lancer une commande, « Toujours… » l’ajoute ici.</p>';
   return `<div class="claude-settings">
-    <section class="card block">
-      <div class="block-title"><span>Ce que Claude peut faire</span><span class="muted">quand il veut modifier un contenu, un fichier ou lancer une commande</span></div>
-      <div class="claude-modes">${MODES.map((m) => `<button class="pub-radio ${m.id === d.mode ? 'on' : ''}" data-claude-mode="${m.id}"><span class="o"></span><span><strong>${icon(m.icon, 13)} ${esc(m.label)}</strong><span class="hint">${esc(m.about)}</span></span></button>`).join('')}</div>
-      <p class="hint">Le fichier des secrets (.env) et les commandes risquées se demandent toujours, quel que soit ce choix.</p>
-    </section>
-    <section class="card block">
-      <div class="block-title"><span>Modèle et réflexion</span></div>
-      <div class="cs-row two">
-        <label>Modèle<select data-claude-model>${MODELS.map((m) => `<option value="${esc(m.id)}" ${m.id === d.model ? 'selected' : ''}>${esc(`${m.label} : ${m.about}`)}</option>`).join('')}</select></label>
-        <label>Réflexion<select data-claude-effort>${EFFORTS.map((e) => `<option value="${esc(e.id ?? '')}" ${e.id === d.effort ? 'selected' : ''}>${esc(e.id ? e.label : 'Automatique')}</option>`).join('')}</select></label>
-      </div>
-      <p class="hint">Plus de réflexion aide sur un problème difficile, mais c’est plus lent et prend plus de ton forfait.</p>
-    </section>
+    <div class="card pad who-iris"><nakiros-iris class="follow" state="ready" style="width:120px"></nakiros-iris>
+      <div><h2>Iris, l’assistante du studio</h2><p class="muted">Elle écrit, prépare et publie pour tous tes projets. Elle pense avec Claude, le modèle d’Anthropic, installé sur ce Mac.</p></div></div>
+    <section class="rsec"><div class="sec-head"><h2>Le moteur</h2></div>
+      <div class="card set-list">
+        <div class="set-row2"><span class="grow"><b>Modèle</b><small>${esc(MODELS.find((m) => m.id === model)?.about ?? 'Sonnet suffit pour presque tout.')}</small></span>
+          <div class="pseg" role="group" aria-label="Modèle">${['haiku', 'sonnet', 'opus', 'fable'].filter((id) => MODELS.some((m) => m.id === id)).map((id) => `<button class="${id === model ? 'on' : ''}" data-claude-model-set="${id}">${esc(ENGINE[id])}</button>`).join('')}</div></div>
+        <div class="set-row2"><span class="grow"><b>Réflexion</b><small>Plus de réflexion aide sur un problème difficile, mais c’est plus lent et prend plus de ton forfait.</small></span>
+          <div class="pseg" role="group" aria-label="Réflexion">${EFFORTS.map((e) => `<button class="${e.id === d.effort ? 'on' : ''}" data-claude-effort-set="${esc(e.id ?? '')}">${esc(e.id ? e.label : 'auto')}</button>`).join('')}</div></div>
+      </div></section>
+    <section class="rsec"><div class="sec-head"><h2>Ce qu’Iris fait sans demander</h2><p>quand elle veut modifier un contenu, un fichier ou lancer une commande</p></div>
+      <div class="opts">${MODES.map((m) => `<button class="opt card ${m.id === d.mode ? 'on' : ''}" data-claude-mode="${m.id}" aria-pressed="${m.id === d.mode}"><i></i><span><b>${esc(m.label)}</b><small>${esc(m.about)}</small></span></button>`).join('')}</div>
+      <p class="shield-note">${icon('shieldCheck', 14)} Elle demande toujours avant d’ouvrir le fichier des secrets (.env) ou de lancer une commande risquée. Et rien ne part sur un réseau sans passer par la validation du projet.</p></section>
     ${costsView()}
-    <section class="card block">
-      <div class="block-title"><span>${icon('shieldCheck', 14)} Commandes qu’il lance sans demander</span></div>
-      <div class="agreements">${agreements}</div>
-    </section>
-    <p class="hint">Chaque conversation peut changer ces choix pour elle seule, sous la zone de saisie.</p>
+    <section class="rsec"><div class="sec-head"><h2>Commandes qu’elle lance sans demander</h2></div>
+      <div class="card pad"><div class="agreements">${agreements}</div></div></section>
+    <p class="hint" style="margin-top:18px">Chaque conversation peut changer ces choix pour elle seule.</p>
   </div>`;
 }
 
@@ -111,7 +110,7 @@ async function save(patch: Partial<Defaults>, rerender: () => void, toast: (m: s
   try {
     await invoke('claude_defaults_save', { defaults: next });
     S.d = next;
-    toast('Réglages de Claude enregistrés');
+    toast('Réglages d’Iris enregistrés');
   } catch (e) {
     toast(String(e), 'error');
   }
@@ -120,8 +119,13 @@ async function save(patch: Partial<Defaults>, rerender: () => void, toast: (m: s
 
 export function initClaudeSettings(rerender: () => void, toast: (m: string, k?: 'info' | 'error') => void) {
   document.addEventListener('click', (ev) => {
-    const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-claude-mode]');
+    const t = ev.target as HTMLElement;
+    const b = t.closest<HTMLElement>('[data-claude-mode]');
     if (b) void save({ mode: b.dataset.claudeMode as Mode }, rerender, toast);
+    const m = t.closest<HTMLElement>('[data-claude-model-set]');
+    if (m) void save({ model: m.dataset.claudeModelSet || null }, rerender, toast);
+    const e = t.closest<HTMLElement>('[data-claude-effort-set]');
+    if (e) void save({ effort: e.dataset.claudeEffortSet || null }, rerender, toast);
   });
   document.addEventListener('change', (ev) => {
     const t = ev.target as HTMLSelectElement;

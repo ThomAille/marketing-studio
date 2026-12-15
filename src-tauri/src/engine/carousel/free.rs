@@ -174,6 +174,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign, list: &[Element])
     }
     let timeline = anim::timeline(list);
     let mut body: String = list.iter().filter(|e| ctx.app || !e.hidden).map(|e| el(ctx, e, timeline.as_ref())).collect();
+    body += &super::story::video_tag(ctx, s);
     if ctx.story && ctx.app {
         if let Some(k) = &s.sticker {
             body += &super::story::html(k, s.edits.get("sticker"));

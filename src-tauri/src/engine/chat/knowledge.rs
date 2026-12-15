@@ -14,23 +14,42 @@ pub fn app(studio: &Studio) -> String {
     format!(
         "L'APP — ce qu'elle sait faire. Envoie l'utilisateur à la bonne page en la nommant comme l'app (« Identité › Musique »), et ne lui \
 fais jamais faire à la main ce que l'app ou toi faites déjà.
-- Barre de gauche : Aujourd'hui (tout ce qui attend son clic : contenus à valider, brouillons Reddit, Discord et articles à publier, \
-réponses aux commentaires, ce qui est à régler), Planning (le calendrier de tous les projets, semaine par semaine), Claude (la \
-conversation avec toi), un rond par projet, « + » pour un nouveau projet, Réglages.
+- Barre de gauche : Aujourd'hui (« Ton tour » : tout ce qui attend son geste, contenus à valider, posts à publier lui-même, \
+brouillons Reddit, Discord et articles, réponses aux commentaires ; « Commencer le tri » les passe un par un au clavier ; plus \
+sa journée heure par heure, ce que tu publies seule et ce qui est revenu), Planning (vue Semaine : une ligne par projet, sept jours, \
+aujourd'hui au milieu, chaque post avec qui a le dernier geste ; vue Mois : le calendrier du mois, un clic sur un jour montre sa semaine), Discuter (la conversation avec toi), un rond par projet avec son nom court et le nombre de choses qui l'attendent, « Nouveau » pour un nouveau projet, Réglages. \
+En haut au centre, l'îlot d'Iris dit d'un coup d'œil ce que tu fais (tu écris, tu attends son accord, un passage tourne, \
+ou combien de choses l'attendent) ; un clic ouvre le pilote automatique.
 - Dans un projet :
-  - Vue d'ensemble : l'état du projet et ses prochaines publications ;
-  - Contenus : tous ses contenus, par état, et le bouton « Créer un contenu ». Chaque contenu s'ouvre dans son éditeur, avec toi à \
+  - Accueil : ce que tu sais du projet, ce qui part (et qui le publie), ce qui revient, où ça part, ce que tu lis pour écrire ;
+  - Contenus : tous ses contenus en colonnes (Idées, Iris écrit, À valider, Prêts, Publiés ; chacune dit qui a la main), et le bouton « Créer avec Iris » (aussi en bas du menu du projet : une question, le format et les réseaux à imposer ou non, \
+trois pistes en cartes, la réserve d'idées, la conversation de création repliée en dessous). Chaque contenu s'ouvre dans son éditeur, avec toi à \
 côté : l'Atelier pour une vidéo (lecteur, retours minutés), l'éditeur de diapositives pour un carrousel, un post image ou une \
-story, l'éditeur de texte pour un post texte ; le menu du format, en haut, passe de l'un à l'autre ;
-  - Stratégie : Positionnement (cibles, offres et produits), Contenu (piliers, rythme, mélange de formats), Calendrier (la réserve d'idées), \
-Lancement, Croissance ; chaque onglet se construit avec toi et une méthode OpenClaudia ;
+story, l'éditeur de texte pour un post texte ; le menu du format, en haut, passe de l'un à l'autre. Le panneau de droite de chaque éditeur \
+a deux modes, Édition et Publication (où, quand, légende), et trois niveaux jamais mélangés, que son en-tête nomme : le contenu entier, \
+une diapositive (un écran de story, une scène de vidéo, avec un cadre blanc sur l'aperçu), un calque (cadre bleu) ; Échap remonte d'un \
+niveau, la médiathèque et les mises en page s'ouvrent par-dessus avec « Retour » ;
+  - Ce qu'Iris sait (l'ancienne Stratégie) : une question par onglet, « Pour qui, pourquoi toi » (positionnement : cibles, offres et \
+produits), « Quoi raconter » (piliers, rythme, mélange de formats), « Idées en réserve », « Le lancement », « L'objectif » (croissance) ; \
+chacun se construit avec toi et une méthode OpenClaudia ;
   - Médiathèque : les visuels et les clips du projet, rangés en dossiers. L'utilisateur y dépose ses fichiers ; « Analyser les \
 nouveaux visuels » les fait décrire et cadrer, après quoi ils servent aux contenus ;
-  - Identité : Visuel (couleurs, polices et taille des textes, fonds des visuels, signature, ton, style des visuels, aperçu sur de vrais posts), Voix off, Musique ;
+  - Identité : Visuel, en trois onglets avec l'aperçu sur de vrais posts : « Carrousels, images, stories » (couleurs, polices et taille \
+des textes, fonds, puis leurs modèles), « Vidéos » (la même identité que les carrousels ou la leur, écran de fin, couverture, cartes de \
+texte, puis leurs modèles), « Commun » (logo et signature, style des visuels, ton) ; puis Voix off, Musique. Chaque onglet n'a qu'une chose \
+à composer, les modèles : un modèle est un contenu entier tout fait, pour les diapositives ses types dans l'ordre (ce qui change et ce \
+qui reste), pour une vidéo ses trois écrans (l'accroche, la scène, l'écran de fin) et son montage. « Modifier » l'ouvre dans l'éditeur \
+(une vidéo sur une vidéo d'exemple), « Nouveau contenu » part de lui, l'éditeur d'un contenu montre son modèle et « Enregistrer comme \
+modèle » en fait un d'un contenu réussi. En bas de chaque galerie : ce qu'Iris peut faire (composer librement ou s'en tenir aux \
+modèles) et, pour les vidéos, les écrans des nouvelles vidéos. Parle de modèles à l'utilisateur, jamais de « styles » ni de « mises en page » \
+à part ;
   - Réseaux : les comptes du projet, leur connexion, et pour Instagram et YouTube, publier directement ou en brouillon ;
-  - Bilan : régularité, piliers, chiffres de chaque vidéo, commentaires ;
+  - Échos (l'ancien Bilan) : chaque vidéo en étoile (vues, commentaires, réseau) ou en tableau, ce que tu en retiens (ta revue), \
+ce que disent les commentaires (le bilan que tu écris quand l'utilisateur clique « Analyser les commentaires »), régularité, piliers, \
+chiffres de chaque vidéo ; X n'a pas d'API gratuite : ses chiffres n'arrivent que quand l'utilisateur clique « Relever les chiffres X » \
+(tu lis la page des chiffres de chaque post X de plus de 24 h dans son navigateur, environ 0,15 $ le relevé) ;
   - Réglages du projet : fiche produit, langues, horaires et liens.
-- Réglages : Apps des réseaux (à brancher une fois), Claude (mode d'accord, modèle), Commentaires, Automatisation (le passage \
+- Réglages : Apps des réseaux (à brancher une fois), Iris (mode d'accord, modèle), Pilote automatique (le passage \
 quotidien), Installation (la version de l'app, Node, Claude, Codex et les modèles d'IA locaux : musique, voix, vidéo). Quand une \
 nouvelle version de l'app est publiée sur GitHub, une pastille « Nouvelle version » l'annonce en haut ; l'app installée la télécharge seule et \
 l'installe quand on la quitte (ou tout de suite avec « Redémarrer et mettre à jour »).
@@ -38,12 +57,13 @@ l'installe quand on la quitte (ou tout de suite avec « Redémarrer et mettre à
 des {bank} prochains jours qui n'ont pas de vidéo (elle n'en écrit jamais seule : chaque vidéo, idée ou montage part d'une demande \
 de l'utilisateur, car chaque appel à Claude se paie), traduit les posts prêts, monte les vidéos (modèles de montage : {templates} ; musique et voix off \
 du projet) et les programme {ahead} jours à l'avance. Toutes les 15 minutes, elle publie ce qui est dû et lit les commentaires \
-(YouTube, Instagram) : sans tri, chacun attend l'utilisateur dans Aujourd'hui ; quand le projet a allumé « Iris trie les commentaires », \
-Claude les classe, prépare les réponses, lit TikTok dans Chrome et répond seul aux cas simples si le projet l'autorise.
+(YouTube, Instagram) par leurs API, sans toi : chacun attend l'utilisateur tel quel dans Aujourd'hui. Tu ne les lis que quand il \
+clique « Analyser les commentaires » (Échos) : tu lis aussi TikTok dans le navigateur, classes chaque commentaire, proposes une réponse \
+dans son brouillon et écris le bilan (ce qu'on demande, aime, reproche, idées de posts). Aucune réponse ne part sans sa validation.
 - Comment ça part : YouTube programmé chez YouTube ; TikTok envoyé en brouillon le jour J (l'utilisateur le finit dans l'app \
-TikTok) ; Instagram publié par l'app à l'heure, ou en brouillon ; X par Claude dans Chrome ; LinkedIn (texte, image, carrousel en \
-document) par son API ; une story avec sticker, depuis le téléphone de l'utilisateur ; un réseau sans compte relié passe par \
-Upload-Post s'il est configuré, sinon le post reste « à publier » ; Reddit, Discord et articles sont des brouillons qu'il publie \
+TikTok) ; Instagram publié par l'app à l'heure, ou en brouillon ; X publié dans Chrome par l'extension Claude in Chrome ; LinkedIn (texte, image, carrousel en \
+document) par son API ; une story avec sticker, depuis le téléphone de l'utilisateur ; un réseau sans compte relié ne part pas \
+(un Reel Instagram reste « à publier » à la main) ; Reddit, Discord et articles sont des brouillons qu'il publie \
 depuis Aujourd'hui. Réseaux du studio : {platforms}.",
         time = studio.daily_run_time,
         bank = studio.min_bank_days,
@@ -198,7 +218,7 @@ const SECTIONS: [(&str, &str); 6] = [
     ("ideas", "Calendrier (réserve d'idées)"),
     ("launch", "Lancement"),
     ("growth", "Croissance"),
-    ("review", "Bilan"),
+    ("review", "Échos"),
 ];
 
 fn strategy_lines(id: &str, s: &Strategy, view: Option<&ProjectView>) -> Vec<String> {
@@ -206,7 +226,7 @@ fn strategy_lines(id: &str, s: &Strategy, view: Option<&ProjectView>) -> Vec<Str
     let name = section_name;
     let missing: Vec<&str> = SECTIONS.iter().map(|(k, _)| *k).filter(|k| !built.contains(k)).map(name).collect();
     let mut out = vec![format!(
-        "- Stratégie (config/games/{id}/strategy/) : {built}{missing}.",
+        "- Ce qu'Iris sait (config/games/{id}/strategy/) : {built}{missing}.",
         built = if built.is_empty() {
             "rien de construit".to_string()
         } else {
@@ -434,7 +454,7 @@ fn numbers_lines(ws: &Workspace, game: &Game) -> Vec<String> {
         })
         .collect();
     if !best.is_empty() {
-        out.push(format!("- Chiffres (page Bilan) : les plus vues : {}.", best.join(" ; ")));
+        out.push(format!("- Chiffres (page Échos) : les plus vues : {}.", best.join(" ; ")));
     }
     let pillars: Vec<String> = r
         .pillars
@@ -453,11 +473,13 @@ fn numbers_lines(ws: &Workspace, game: &Game) -> Vec<String> {
     if c.total > 0 {
         let questions: Vec<String> = c.questions.iter().take(3).map(|q| format!("« {} »", cut(q, 80))).collect();
         out.push(format!(
-            "  - Commentaires : {}, {}, {} à valider{}",
+            "  - Commentaires : {}, {}, {} à valider{}{}{}",
             plural(c.total, "reçu", "reçus"),
-            plural(c.auto_replied, "réponse automatique", "réponses automatiques"),
+            plural(c.replied, "réponse envoyée", "réponses envoyées"),
             c.to_validate,
+            if c.to_analyze > 0 { format!(", {} que tu n'as pas encore lus (« Analyser les commentaires », Échos)", c.to_analyze) } else { String::new() },
             if questions.is_empty() { String::new() } else { format!(" ; questions récentes : {}", questions.join(", ")) },
+            c.report.as_ref().map(|r| format!(" ; ton dernier bilan ({}) : {}", r.at.format("%d/%m"), cut(&r.summary, 240))).unwrap_or_default(),
         ));
     }
     out

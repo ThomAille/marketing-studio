@@ -1,5 +1,6 @@
 import type { StyleElement, StyleScreen } from '../video/types';
 import { stylesApi, type Post, type StyleCatalog, type VideoStyleDef } from './atelierApi';
+import { blueprintApi } from './blueprintApi';
 import { save } from './atelierEdit';
 import { A, fail, hooks, projectId } from './atelierState';
 import { toast } from './state';
@@ -36,7 +37,7 @@ export function styleOf(post: Post, cat: StyleCatalog): VideoStyleDef {
   return find(styleId(post, cat)) ?? find(baseOfTemplate(post.template)) ?? cat.styles[cat.styles.length - 1];
 }
 
-/** La scène retouchée : celle choisie dans l'onglet Scènes, sinon la 2e (la 1re est l'accroche). */
+/** La scène retouchée : celle ouverte dans l'éditeur, sinon la 2e (la 1re est l'accroche). */
 export const sceneIndex = (post: Post) => Math.max(1, Math.min(post.scenes.length - 1, A.selected ?? 1));
 /** La scène choisie a sa propre mise en page. */
 export const ownScene = (post: Post) => !!post.layout?.only?.[String(sceneIndex(post))];
@@ -144,19 +145,20 @@ export function revertToStyle() {
   void save((post) => void delete post.layout, 'Retour au style');
 }
 
-/** Enregistre la mise en page de la vidéo dans un style du projet (`into`), ou sous un nouveau nom. */
+/** La mise en page et le montage de la vidéo dans un modèle : un nouveau nommé `name`, ou le modèle `into` mis à jour
+ * (engine/blueprint/video.rs › from_video). La vidéo le suit ensuite, sans retouches à elle. */
 export async function saveStyle(name: string, into: string | null) {
   const p = projectId();
   if (!p || !A.open) return;
   try {
-    const id = await stylesApi.save(p, A.open, name, into);
+    const m = await blueprintApi.fromVideo(p, A.open, name, into);
     await loadStyles(true);
-    // La vidéo suit désormais ce style tel qu'il est enregistré.
     await save((post) => {
-      post.style = id;
+      post.style = m.style ?? undefined;
+      if (m.montage) post.template = m.montage;
       delete post.layout;
-    }, into ? 'Style mis à jour' : `Nouveau style « ${name} »`);
-    toast(into ? 'Style mis à jour : les vidéos qui le suivent sont refaites avec.' : `Style « ${name} » enregistré dans le projet.`);
+    }, into ? `Modèle « ${m.name} » mis à jour` : `Nouveau modèle « ${m.name} »`);
+    toast(into ? `Modèle « ${m.name} » mis à jour : les vidéos qui le suivent sont refaites avec.` : `Modèle « ${m.name} » enregistré : il est dans Identité › Vidéos.`);
   } catch (e) {
     fail(e);
   }

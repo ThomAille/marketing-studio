@@ -211,6 +211,24 @@ pub struct SlideDesign {
     /// Écran de story : le sticker à poser dans Instagram (sondage, question…).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sticker: Option<super::story::Sticker>,
+    /// Écran de story fait d'une vidéo du projet (`<unité>/<post>`) : il part tel que la vidéo est montée
+    /// (60 secondes au plus) ; son image (`@video/…`) en est l'affiche, pour les aperçus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
+    /// Seulement dans le brouillon où l'on retouche un modèle : le type de diapositive que cette diapositive dessine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part: Option<Part>,
+}
+
+/// Un type de diapositive d'un modèle, tel que son brouillon d'édition le tient : son nom, combien de fois il revient.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Part {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    pub name: String,
+    pub min: u8,
+    pub max: u8,
 }
 
 impl SlideDesign {
@@ -235,11 +253,14 @@ pub struct Design {
     pub ratio: String,
     #[serde(default)]
     pub slides: Vec<SlideDesign>,
+    /// Le modèle du contenu (models.json) ; ses diapositives disent leur type par leur mise en page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 impl Default for Design {
     fn default() -> Self {
-        Design { ratio: default_ratio(), slides: Vec::new() }
+        Design { ratio: default_ratio(), slides: Vec::new(), model: None }
     }
 }
 
@@ -284,6 +305,7 @@ pub fn normalize(d: &mut Design) {
     if !RATIOS.iter().any(|(r, _, _)| *r == d.ratio) {
         d.ratio = default_ratio();
     }
+    d.model = d.model.take().map(|m| backdrop::slug(&m)).filter(|m| !m.is_empty());
     d.slides.truncate(MAX_SLIDES);
     for s in &mut d.slides {
         s.background = s.background.take().and_then(|b| background(&b));
@@ -297,7 +319,7 @@ pub fn normalize(d: &mut Design) {
             s.foot = s.foot.filter(|f| !f);
             // Une diapositive libre n'a que ses éléments : les blocs d'une mise en page fixe n'y comptent plus.
             let sticker = s.edits.remove("sticker");
-            *s = SlideDesign { layout: std::mem::take(&mut s.layout), background: s.background.take(), effect: s.effect.take(), veil: s.veil, elements: s.elements.take(), foot: s.foot, sticker: s.sticker.take(), ..Default::default() };
+            *s = SlideDesign { layout: std::mem::take(&mut s.layout), background: s.background.take(), effect: s.effect.take(), veil: s.veil, elements: s.elements.take(), foot: s.foot, sticker: s.sticker.take(), video: s.video.take(), part: s.part.take(), ..Default::default() };
             s.edits.extend(sticker.map(|e| ("sticker".to_string(), e)));
         } else {
             s.layout = alias(&s.layout).to_string();
@@ -395,7 +417,7 @@ pub fn from_slides(slides: &[Slide]) -> Design {
             }
         })
         .collect();
-    Design { ratio: default_ratio(), slides }
+    Design { ratio: default_ratio(), slides, model: None }
 }
 
 /// Le résumé d'une diapositive pour « À valider », le Planning et Codex.
@@ -472,6 +494,7 @@ mod tests {
                 SlideDesign { layout: "image-haut".into(), title: "Vue".into(), image_prompt: "un château".into(), ..Default::default() },
                 SlideDesign { layout: "texte".into(), ..Default::default() },
             ],
+            model: None,
         };
         let p: Vec<(Option<usize>, String)> = problems(&d).into_iter().map(|p| (p.slide, p.text)).collect();
         assert!(p.iter().any(|(s, t)| *s == Some(0) && t.contains("13 mots")));

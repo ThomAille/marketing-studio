@@ -1,10 +1,9 @@
 //! Chiffres du bilan (suivi de la méthode content-calendar) : régularité, couverture des piliers,
-//! part de promotion, et statistiques des réseaux renvoyées par Upload-Post.
+//! part de promotion, chiffres de chaque vidéo et commentaires.
 
 use anyhow::{anyhow, Result};
 use chrono::{Datelike, Days, Duration, NaiveDate, Utc};
 use serde::Serialize;
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 use super::config;
@@ -14,7 +13,6 @@ use super::state;
 use super::stats::{self, Counts};
 use super::strategy;
 use super::time::local_date;
-use super::uploadpost::Client;
 use super::workspace::Workspace;
 
 #[derive(Debug, Clone, Serialize)]
@@ -39,13 +37,6 @@ pub struct PillarStat {
     pub promotional: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PlatformStat {
-    pub platform: String,
-    pub values: Vec<(String, String)>,
-}
-
 /// Chiffres d'une vidéo publiée sur un réseau.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,8 +59,6 @@ pub struct ReviewStats {
     pub promo_share: Option<f64>,
     pub promo_target: Option<f64>,
     pub capacity: Option<f64>,
-    pub platforms: Vec<PlatformStat>,
-    pub analytics_error: Option<String>,
     /// Commentaires : questions fréquentes, énigmes trouvées ou ratées, toutes langues.
     pub comments: super::comments::stats::CommentStats,
     /// Chiffres de chaque vidéo (stats.rs), les plus vues d'abord.
@@ -152,8 +141,6 @@ pub fn local(ws: &Workspace, game_id: &str) -> Result<ReviewStats> {
         promo_share,
         promo_target: content.as_ref().map(|c| c.mix.promo),
         capacity: content.as_ref().and_then(|c| c.capacity_per_week),
-        platforms: Vec::new(),
-        analytics_error: None,
         comments: super::comments::stats::stats(ws, game_id),
         videos: videos(ws, &st, ctx.tz, game_id, posts),
         video_notes: stats::load(ws).notes.into_values().collect(),
@@ -176,69 +163,4 @@ fn videos(ws: &Workspace, st: &state::State, tz: chrono_tz::Tz, game_id: &str, p
     }
     out.sort_by(|a, b| b.counts.views.cmp(&a.counts.views).then_with(|| b.date.cmp(&a.date)));
     out
-}
-
-const METRIC_WORDS: &[&str] = &["follower", "subscriber", "view", "impression", "reach", "like", "comment", "share", "engagement", "save", "watch"];
-
-/// Garde les chiffres parlants d'un objet de statistiques, quelle que soit sa forme exacte.
-fn numbers(v: &Value, prefix: &str, out: &mut Vec<(String, String)>, depth: usize) {
-    let Some(map) = v.as_object() else { return };
-    for (k, val) in map {
-        let name = if prefix.is_empty() { k.clone() } else { format!("{prefix} {k}") };
-        match val {
-            Value::Number(n) if METRIC_WORDS.iter().any(|w| k.to_lowercase().contains(w)) => {
-                out.push((name.replace('_', " "), n.to_string()));
-            }
-            Value::Object(_) if depth < 2 => numbers(val, &name, out, depth + 1),
-            _ => {}
-        }
-    }
-}
-
-pub async fn with_analytics(ws: &Workspace, game_id: &str) -> Result<ReviewStats> {
-    let mut stats = local(ws, game_id)?;
-    let studio = config::load_studio(ws)?;
-    let game = config::load_game(ws, game_id)?;
-    let Some(key) = config::api_key(ws) else {
-        stats.analytics_error = Some("Ajoute ta clé Upload-Post pour voir les statistiques des réseaux.".into());
-        return Ok(stats);
-    };
-    let Some(profile) = game.upload_post_profile.clone().or(studio.studio_profile.clone()) else {
-        stats.analytics_error = Some("Aucun compte Upload-Post pour ce projet.".into());
-        return Ok(stats);
-    };
-    let platforms: Vec<String> = config::auto_platforms(&studio, &game).into_iter().filter(|p| p != "x").collect();
-    match Client::new(key)?.analytics(&profile, &platforms).await {
-        Ok(v) => {
-            let root = v.get("data").or_else(|| v.get("analytics")).unwrap_or(&v);
-            for p in &platforms {
-                let mut values = Vec::new();
-                if let Some(obj) = root.get(p) {
-                    numbers(obj, "", &mut values, 0);
-                }
-                values.truncate(8);
-                if !values.is_empty() {
-                    stats.platforms.push(PlatformStat { platform: p.clone(), values });
-                }
-            }
-            if stats.platforms.is_empty() {
-                stats.analytics_error = Some("Upload-Post n'a pas encore de statistiques pour ce compte.".into());
-            }
-        }
-        Err(e) => stats.analytics_error = Some(format!("{e:#}")),
-    }
-    Ok(stats)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keeps_meaningful_numbers() {
-        let v = serde_json::json!({ "followers": 120, "name": "x", "insights": { "video_views": 3400, "id": 9 } });
-        let mut out = Vec::new();
-        numbers(&v, "", &mut out, 0);
-        assert_eq!(out, vec![("followers".to_string(), "120".to_string()), ("insights video views".to_string(), "3400".to_string())]);
-    }
 }

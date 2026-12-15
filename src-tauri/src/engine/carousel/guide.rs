@@ -238,6 +238,7 @@ qu'on a **envie de câliner**\", \"font\": \"titre\", \"size\": 88, \"x\": 7.4, 
   - Une {unit} sans `elements` (avec `kicker`, `title`, `text`…) suit une ancienne mise en page fixe : laisse-la, ou réécris-la en éléments si tu la changes.
   - {backgrounds}
 {project_layouts}
+{models}
 {plan}
 {caption}
 - Ce qu'il faut dire : {strategy}. Les couleurs, les polices, le logo et la signature viennent de l'identité du projet : l'app les applique.{charter}
@@ -249,6 +250,7 @@ qu'on a **envie de câliner**\", \"font\": \"titre\", \"size\": 88, \"x\": 7.4, 
         plan = plan(&kind),
         backgrounds = backgrounds(ws, project),
         project_layouts = project_layouts(ws, project),
+        models = super::super::blueprint::guide(ws, project, if kind.is_empty() { "carousel" } else { &kind }, design.as_ref().and_then(|d| d.model.as_deref())),
     )
 }
 

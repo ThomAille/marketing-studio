@@ -105,7 +105,7 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
                 }
             }
             if plan.is_empty() {
-                plan = "_Claude n'a pas détaillé son plan : il est dans son dernier message._".into();
+                plan = "_Iris n'a pas détaillé son plan : il est dans son dernier message._".into();
             }
             self.push(Item::Plan { plan });
             return self.write(control_response(&id, deny(PLAN_ANSWER))).await;
@@ -373,7 +373,7 @@ async fn run(
             Some(t) => turn.push(Item::notice(t, true)),
             None => {
                 let code = status.map(|s| s.to_string()).unwrap_or_default();
-                turn.push(Item::notice(format!("Claude n'a pas répondu ({code}). {}", short(&err_out, 400)), true));
+                turn.push(Item::notice(format!("Iris n'a pas répondu ({code}). {}", short(&err_out, 400)), true));
             }
         }
     }

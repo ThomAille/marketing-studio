@@ -31,6 +31,25 @@ impl Ffmpeg {
         let env = bins::ffmpeg_env(&bin);
         Some(Ffmpeg { bin, env })
     }
+
+    /// Les `secs` premières secondes d'une vidéo, sans la réencoder (un écran de story vidéo).
+    pub fn cut(&self, src: &Path, dst: &Path, secs: u32) -> Result<()> {
+        let mut c = Command::new(&self.bin);
+        if let Some((k, v)) = &self.env {
+            c.env(k, v);
+        }
+        let out = c
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
+            .arg(src)
+            .args(["-t", &secs.to_string(), "-c", "copy", "-movflags", "+faststart"])
+            .arg(dst)
+            .output()
+            .context("Lancement de ffmpeg")?;
+        if !out.status.success() {
+            bail!("ffmpeg n'a pas pu couper la vidéo : {}", String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(())
+    }
 }
 
 /// Un MP4 en cours d'écriture : on lui donne ses images en PNG, dans l'ordre.

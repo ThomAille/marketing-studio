@@ -10,7 +10,7 @@ use super::workspace::Workspace;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
-    /// Envoyé (Upload-Post, YouTube, TikTok) avec une date de publication.
+    /// Envoyé (YouTube, TikTok, Instagram, LinkedIn, X) avec une date de publication.
     Scheduled,
     Published,
     Failed,
@@ -28,7 +28,7 @@ pub struct PlatformResult {
     pub message: Option<String>,
 }
 
-/// Où en est un réseau publié sans Upload-Post (YouTube, TikTok, Instagram, X).
+/// Où en est un réseau publié par l'app (YouTube, TikTok, Instagram, LinkedIn, X).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DirectState {
@@ -103,13 +103,11 @@ pub struct PostState {
     pub status: Option<Status>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<DateTime<Utc>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub job_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub platforms: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub results: BTreeMap<String, PlatformResult>,
-    /// Réseaux publiés en direct (sans Upload-Post) et leur avancement.
+    /// Réseaux publiés par leur API (ou à la main) et leur avancement.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub direct: BTreeMap<String, Direct>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

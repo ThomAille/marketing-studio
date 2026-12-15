@@ -3,7 +3,7 @@ import type { MediaItem, Project } from './api';
 import { KIND_LABEL } from './atelierMedia';
 import { createWith } from './create';
 import { fileUrl } from './format';
-import { analyse, analysingOf, waitingOf, type Waiting } from './media';
+import { analyse, analysingOf, dropWaiting, waitingOf, type Waiting } from './media';
 import { app, currentProject, goProject, rerender, toast } from './state';
 
 /**
@@ -21,6 +21,7 @@ const libApi = {
   cover: (gameId: string, id: string, cover: string | null) => invoke<void>('media_folder_cover', { gameId, id, cover }),
   move: (gameId: string, keys: string[], folder: string | null) => invoke<void>('media_move', { gameId, keys, folder }),
   card: (gameId: string, key: string, description: string | null, tags: string[]) => invoke<void>('media_card', { gameId, key, description, tags }),
+  remove: (gameId: string, keys: string[]) => invoke<number>('media_remove', { gameId, keys }),
 };
 
 /** Le dossier ouvert : tous les visuels, ceux sans dossier, ou l'id d'un dossier. */
@@ -44,7 +45,7 @@ export type Entry = {
   label: string;
 };
 
-type Pop = 'move' | 'tag' | 'more' | null;
+type Pop = 'move' | 'tag' | 'more' | 'remove' | null;
 
 export const L = {
   search: new Map<string, string>(),
@@ -61,6 +62,8 @@ export const L = {
   editNote: false,
   rename: false,
   confirmDelete: false,
+  /** La fiche ouverte demande la confirmation de sa suppression. */
+  removeOne: false,
   editDesc: false,
   pickCover: false,
   /** Ce qui est tapé et pas encore enregistré : survit à un rafraîchissement de la page. */
@@ -195,14 +198,14 @@ const saveTags = (p: Project, m: MediaItem, tags: string[]) => libApi.card(p.id,
 
 async function addTag(p: Project, list: Entry[], tag: string) {
   const items = list.filter((e) => e.m && !e.tags.some((t) => fold(t) === fold(tag)));
-  if (!items.length) return toast(list.some((e) => e.m) ? `Déjà étiqueté #${tag}` : 'Ces visuels attendent encore Claude : on les étiquette une fois décrits', 'error');
+  if (!items.length) return toast(list.some((e) => e.m) ? `Déjà étiqueté #${tag}` : 'Ces visuels attendent encore Iris : on les étiquette une fois décrits', 'error');
   await run(() => Promise.all(items.map((e) => saveTags(p, e.m!, [...e.tags, tag]))), `#${tag} ajoutée à ${plural(items.length, 'visuel')}`);
 }
 
 /** Ouvre « Créer un contenu » avec ces visuels (et la note de leur dossier). */
 function createPost(p: Project, list: Entry[]) {
   const ids = list.filter((e) => e.m).map((e) => `\`${e.key}\``);
-  if (!ids.length) return toast('Ces visuels attendent encore Claude : fais-les décrire d’abord', 'error');
+  if (!ids.length) return toast('Ces visuels attendent encore Iris : fais-les décrire d’abord', 'error');
   const folders = [...new Set(list.map((e) => e.folder).filter((f): f is string => !!f))].map((f) => `« ${folderName(p, f)} »`);
   const text = `Je veux un contenu avec ${ids.length > 1 ? 'ces visuels' : 'ce visuel'} de la médiathèque : ${ids.join(', ')}${
     folders.length ? ` (dossier ${folders.join(', ')} : relis sa note dans media.json)` : ''
@@ -213,12 +216,27 @@ function createPost(p: Project, list: Entry[]) {
   goProject(p.id, 'atelier');
 }
 
-const editing = () => L.newFolder || L.editNote || L.rename || L.confirmDelete || L.editDesc || L.pickCover || !!L.pop;
+/** Ce qu'on peut supprimer : pas un fichier qu'Iris regarde, ni l'écran de fin des vidéos. */
+export const removable = (list: Entry[]) => list.filter((e) => !e.scanning && !e.m?.endCard);
+
+/** Supprime des visuels ; ceux ajoutés ou générés dans l'app vont à sa corbeille. */
+function remove(p: Project, list: Entry[]) {
+  const keys = removable(list).map((e) => e.key);
+  L.pop = null;
+  L.removeOne = false;
+  if (!keys.length) return toast('Rien à supprimer : l’écran de fin et les visuels qu’Iris regarde restent', 'error');
+  keys.forEach((k) => selectedOf(p).delete(k));
+  if (L.open && keys.includes(L.open)) L.open = null;
+  const done = `${plural(keys.length, 'visuel')} supprimé${keys.length > 1 ? 's' : ''}`;
+  return run(() => libApi.remove(p.id, keys).then(() => dropWaiting(p.id, keys)), done);
+}
+
+const editing = () => L.newFolder || L.editNote || L.rename || L.confirmDelete || L.removeOne || L.editDesc || L.pickCover || !!L.pop;
 
 /** Abandonne ce qui est en cours : formulaires (et ce qui y était tapé), menus, choix de la couverture. */
 function cancel() {
   L.into = null;
-  Object.assign(L, { newFolder: false, editNote: false, rename: false, confirmDelete: false, editDesc: false, pickCover: false, pop: null });
+  Object.assign(L, { newFolder: false, editNote: false, rename: false, confirmDelete: false, removeOne: false, editDesc: false, pickCover: false, pop: null });
   L.drafts.clear();
 }
 
@@ -227,7 +245,7 @@ function step(p: Project, by: number) {
   const list = visible(p);
   const next = list[list.findIndex((e) => e.key === L.open) + by];
   if (!next) return;
-  Object.assign(L, { open: next.key, editDesc: false });
+  Object.assign(L, { open: next.key, editDesc: false, removeOne: false });
   rerender();
 }
 
@@ -277,11 +295,11 @@ function onClick(ev: MouseEvent) {
       L.pickCover = false;
       return void run(() => libApi.cover(p.id, folder.id, key), 'Couverture choisie');
     }
-    Object.assign(L, { open: L.open === key ? null : key, editDesc: false, zones: false });
+    Object.assign(L, { open: L.open === key ? null : key, editDesc: false, zones: false, removeOne: false });
     return rerender();
   }
   const filter = attr('data-lib-filter');
-  if (filter) return L.filter.set(p.id, filter), rerender();
+  if (filter) return L.filter.set(p.id, L.filter.get(p.id) === filter ? 'all' : filter), rerender();
   const tag = attr('data-lib-tag');
   if (tag !== null) return L.tag.set(p.id, L.tag.get(p.id) === tag ? null : tag), rerender();
   const pop = attr('data-lib-pop') as Pop;
@@ -314,12 +332,12 @@ function onClick(ev: MouseEvent) {
       toast('Clique sur le visuel à prendre comme couverture');
     },
     'cover-this': () => open && folder && run(() => libApi.cover(p.id, folder.id, open.key), 'Couverture du dossier choisie'),
-    close: () => (L.open = null),
+    close: () => Object.assign(L, { open: null, removeOne: false }),
     prev: () => step(p, -1),
     next: () => step(p, 1),
     zones: () => (L.zones = !L.zones),
     'edit-desc': () => (L.editDesc = true),
-    'reset-desc': () => open?.m && run(() => libApi.card(p.id, open.key, null, open.tags), 'Description de Claude remise'),
+    'reset-desc': () => open?.m && run(() => libApi.card(p.id, open.key, null, open.tags), 'Description d’Iris remise'),
     unselect: () => {
       selectedOf(p).clear();
       L.pop = null;
@@ -334,6 +352,9 @@ function onClick(ev: MouseEvent) {
     'post-folder': () => folder && createPost(p, inFolder(entries(p), folder.id)),
     'post-sel': () => createPost(p, chosen),
     'post-one': () => open && createPost(p, [open]),
+    'ask-remove-one': () => (L.removeOne = true),
+    'remove-one': () => open && remove(p, [open]),
+    'remove-sel': () => remove(p, chosen),
   };
   const fn = act ? acts[act] : undefined;
   if (!fn) return void (closed && rerender());
@@ -365,7 +386,7 @@ async function onSubmit(ev: SubmitEvent) {
     done('folder-name', 'folder-note');
     if (into?.length) move(p, into, made.value.id);
   } else if (kind === 'note' && folder) {
-    if (await run(() => libApi.saveFolder(p.id, folder.id, folder.name, field('note')), 'Note enregistrée : Claude la lira')) done(`note:${folder.id}`);
+    if (await run(() => libApi.saveFolder(p.id, folder.id, folder.name, field('note')), 'Note enregistrée : Iris la lira')) done(`note:${folder.id}`);
   } else if (kind === 'rename' && folder) {
     if (await run(() => libApi.saveFolder(p.id, folder.id, field('name'), folder.note ?? ''), 'Dossier renommé')) done(`rename:${folder.id}`);
   } else if (kind === 'desc') {

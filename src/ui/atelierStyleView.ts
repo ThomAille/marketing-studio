@@ -1,13 +1,13 @@
 import type { StyleElement, StyleScreen } from '../video/types';
 import type { Detail, Post, StyleCatalog } from './atelierApi';
-import { A } from './atelierState';
-import { MODEL, curEl, ownScene, sceneIndex, screenOf, styled, styleId, styleOf, type EditScreen } from './atelierStyle';
+import { A, inModel } from './atelierState';
+import { curEl, ownScene, sceneIndex, screenOf, type EditScreen } from './atelierStyle';
+import { edSec } from './editorScope';
 import { esc } from './format';
 import { icon } from './icons';
 
-/** Le panneau « Mise en page » de l'Atelier : le style de la vidéo, ses écrans, leurs éléments et leurs réglages. */
-
-const SCREENS: [EditScreen, string][] = [['hook', 'Accroche'], ['scene', 'Scènes'], ['end', 'Écran de fin']];
+/** La mise en page d'une vidéo, en morceaux que l'éditeur pose à chaque niveau (atelierLevels.ts) : le style de la
+ *  vidéo entière, la mise en page d'une scène et ses calques, les réglages d'un calque. */
 const COLOR_NAMES: Record<string, string> = { encre: 'Encre', papier: 'Papier', vive: 'Couleur vive', accent: 'Mise en avant', sombre: 'Fond sombre', blanc: 'Blanc' };
 const FRAMES: [string, string][] = [['', 'Aucun'], ['contour', 'Contour'], ['carte', 'Carte'], ['pastille', 'Pastille'], ['bandeau', 'Bandeau'], ['surligne', 'Surligné']];
 const MARKS: [string, string][] = [['couleur', 'En couleur'], ['surligne', 'Surligné'], ['souligne', 'Souligné à la main'], ['entoure', 'Entouré']];
@@ -85,20 +85,34 @@ function imageProps(e: StyleElement): string {
     <label class="vs-row"><span>Voile</span><input type="range" min="0" max="0.9" step="0.05" value="${e.veil ?? 0}" data-vs-prop="veil" /></label>`;
 }
 
+const kindProps = (cat: StyleCatalog, e: StyleElement, screen: EditScreen, post: Post) =>
+  e.type === 'text' ? textProps(cat, e, screen, post) : e.type === 'shape' ? `<div class="vs-row"><span>Couleur</span>${swatches(cat, 'color', e.color)}</div>` : imageProps(e);
+const animProps = (e: StyleElement) =>
+  `${select('effect', EFFECTS, e.anim?.effect ?? '')}${e.anim && e.type === 'text' && e.anim.effect !== 'machine' ? select('by', BY, e.anim.by ?? 'tout') : ''}`;
+const placeProps = (e: StyleElement) => `<div class="vs-row"><span>Rotation</span><input type="number" step="1" value="${Math.round(e.rot ?? 0)}" data-vs-prop="rot" /> °</div>
+    <label class="check"><input type="checkbox" data-vs-prop="shadow" ${e.shadow ? 'checked' : ''} /> Ombre</label>`;
+
+/** Les réglages d'un calque, en sections (niveau calque de l'éditeur). */
+export function elSections(cat: StyleCatalog, e: StyleElement, screen: EditScreen, post: Post): string {
+  const title = e.type === 'text' ? 'Texte et style' : e.type === 'shape' ? 'Forme' : 'Image';
+  return `${edSec(title, kindProps(cat, e, screen, post))}
+    ${edSec('Place', `${placeProps(e)}<p class="muted small-text">Glisse-le sur l’aperçu, tire ses poignées pour l’agrandir ou le tourner ; les flèches le poussent.</p>`)}
+    ${screen === 'cover' ? '' : edSec('Apparition', `<div class="vs-sub">${animProps(e)}</div>`)}`;
+}
+
+/** Les réglages d'un élément de la couverture dessinée (Publication). */
 function elProps(cat: StyleCatalog, e: StyleElement, screen: EditScreen, post: Post): string {
-  const kindProps = e.type === 'text' ? textProps(cat, e, screen, post) : e.type === 'shape' ? `<div class="vs-row"><span>Couleur</span>${swatches(cat, 'color', e.color)}</div>` : imageProps(e);
-  const anim = screen === 'cover' ? '' : `<div class="vs-sub"><span class="new-label">Apparition</span>${select('effect', EFFECTS, e.anim?.effect ?? '')}${
-    e.anim && e.type === 'text' && e.anim.effect !== 'machine' ? select('by', BY, e.anim.by ?? 'tout') : ''}</div>`;
+  const anim = screen === 'cover' ? '' : `<div class="vs-sub"><span class="new-label">Apparition</span>${animProps(e)}</div>`;
   return `<div class="pub-group vs-props"><span class="new-label">${esc(elName(e, screen, cat))}</span>
-    ${kindProps}
+    ${kindProps(cat, e, screen, post)}
     ${anim}
-    <div class="vs-row"><span>Rotation</span><input type="number" step="1" value="${Math.round(e.rot ?? 0)}" data-vs-prop="rot" /> °</div>
-    <label class="check"><input type="checkbox" data-vs-prop="shadow" ${e.shadow ? 'checked' : ''} /> Ombre</label>
+    ${placeProps(e)}
     <div class="row"><button class="ghost small" data-vs-act="dup">${icon('duplicate', 13)} Dupliquer</button><button class="ghost small danger" data-vs-act="delete">${icon('trash', 13)} Retirer</button></div>
   </div>`;
 }
 
-function layers(cat: StyleCatalog, screen: StyleScreen, which: EditScreen, post: Post, d: Detail): string {
+/** Les calques d'un écran, devant d'abord, et de quoi en ajouter. */
+export function layerRows(cat: StyleCatalog, screen: StyleScreen, which: EditScreen, post: Post, d: Detail): string {
   const rows = screen.elements
     .map((e, i) => ({ e, i }))
     .reverse()
@@ -113,18 +127,19 @@ function layers(cat: StyleCatalog, screen: StyleScreen, which: EditScreen, post:
     })
     .join('');
   const shapes = cat.shapes.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join('');
-  return `<div class="pub-group"><span class="new-label">Éléments</span>
-    <div class="vs-layers">${rows || '<p class="muted small-text">Aucun élément sur cet écran.</p>'}</div>
-    <div class="vs-add">
-      <button class="ghost small" data-vs-add="text">${icon('plus', 12)} Texte</button>
+  return `<div class="vs-layers">${rows || '<p class="muted small-text">Aucun élément sur cet écran.</p>'}</div>
+    <div class="vs-add"><span class="muted small-text">Ajouter</span>
+      <button class="ghost small" data-vs-add="text">${icon('type', 12)} Texte</button>
       <button class="ghost small" data-vs-add="handle">${icon('plus', 12)} Compte</button>
       <button class="ghost small" data-vs-add="logo">${icon('plus', 12)} Logo</button>
-      <select data-vs-add-shape><option value="">+ Forme…</option>${shapes}</select>
-    </div>
-  </div>`;
+      <select data-vs-add-shape aria-label="Ajouter une forme"><option value="">+ Forme…</option>${shapes}</select>
+    </div>`;
 }
 
-function backgroundGroup(cat: StyleCatalog, screen: StyleScreen, which: EditScreen): string {
+const layers = (cat: StyleCatalog, screen: StyleScreen, which: EditScreen, post: Post, d: Detail) =>
+  `<div class="pub-group"><span class="new-label">Éléments</span>${layerRows(cat, screen, which, post, d)}</div>`;
+
+export function backgroundGroup(cat: StyleCatalog, screen: StyleScreen, which: EditScreen): string {
   if (which === 'cover') return '';
   const image = which === 'end' ? 'Image de fin' : 'Image de la scène';
   return `<div class="vs-row"><span>Fond</span><div class="vs-swatches"><button class="vs-sw img ${!screen.background ? 'on' : ''}" data-vs-color="background|" title="${image}">${icon('image', 12)}</button>${cat.colors
@@ -133,71 +148,14 @@ function backgroundGroup(cat: StyleCatalog, screen: StyleScreen, which: EditScre
     ${screen.background ? '' : `<div class="vs-row"><span>Voile</span>${seg('veil', [['', 'Aucun'], ['haut', 'En haut'], ['bas', 'En bas']], screen.veil ?? '')}</div>`}`;
 }
 
-/** Le choix du style, et ce qu'on fait des retouches de la vidéo. */
-function styleGroup(cat: StyleCatalog, post: Post, naming: boolean): string {
-  const id = styleId(post, cat);
-  const on = styled(post, cat);
-  const st = styleOf(post, cat);
-  const retouched = !!post.layout && Object.keys(post.layout).length > 0;
-  const chips = cat.styles
-    .map((s) => `<button class="vs-chip ${on && st.id === s.id ? 'on' : ''}" data-vs-style="${esc(s.id)}" title="${esc(s.note ?? '')}">${esc(s.name)}${s.by === 'app' ? '' : ' <small>projet</small>'}${cat.default === s.id ? ' <small>par défaut</small>' : ''}</button>`)
-    .join('');
-  const model = `<button class="vs-chip ${on ? '' : 'on'}" data-vs-style="${MODEL}" title="Les textes du modèle de montage, sans éléments à déplacer">Modèle d’origine</button>`;
-  const state = !on
-    ? 'La vidéo garde son modèle de montage : ses textes ne se déplacent pas. Choisis un style, ou retouche le modèle à la main.'
-    : `Elle suit le style « ${esc(st.name)} »${id && id === cat.default && !post.style ? ', celui du projet' : ''}${retouched ? ', retouché pour cette vidéo' : ''}.`;
-  const project = cat.styles.some((s) => s.id === st.id && s.by !== 'app');
-  const actions = !on
-    ? `<button class="small primary" data-vs-act="start">${icon('hand', 13)} Retoucher à la main</button>`
-    : `${retouched && project ? `<button class="ghost small" data-vs-act="save-into">Enregistrer dans « ${esc(st.name)} »</button>` : ''}
-       <button class="ghost small" data-vs-act="name">Nouveau style…</button>
-       ${retouched ? `<button class="ghost small" data-vs-act="revert">Revenir au style</button>` : ''}`;
-  const form = naming
-    ? `<form class="vs-name" data-vs-name><input name="name" placeholder="Nom du style (« Carnet »…)" maxlength="60" autofocus /><button class="primary small">Enregistrer</button><button type="button" class="ghost small" data-vs-act="name-cancel">Annuler</button></form>`
-    : '';
-  return `<div class="pub-group"><span class="new-label">Style</span>
-    <div class="vs-chips">${chips}${model}</div>
-    <p class="muted small-text">${state}</p>
-    <div class="row vs-actions">${actions}</div>${form}</div>`;
-}
-
-function screenGroup(cat: StyleCatalog, post: Post, screen: StyleScreen): string {
-  const scenes = post.scenes.length > 1
-    ? `<div class="vs-scenes">${post.scenes
-        .slice(1)
-        .map((_, k) => {
-          const i = k + 1;
-          return `<button class="${sceneIndex(post) === i ? 'on' : ''}" data-vs-scene="${i}" title="Scène ${i + 1}">${i + 1}${post.layout?.only?.[String(i)] ? '<i></i>' : ''}</button>`;
-        })
-        .join('')}</div>`
-    : '';
-  const scope = A.screen !== 'scene' || post.scenes.length < 2
-    ? ''
-    : ownScene(post)
-      ? `<p class="muted small-text">La scène ${sceneIndex(post) + 1} a sa propre mise en page. <button class="link-btn" data-vs-act="drop-own">Reprendre celle des autres scènes</button></p>`
-      : `<div class="vs-row"><span>Retouches</span>${seg('only', [['', 'Toutes les scènes'], ['1', 'Cette scène seulement']], A.only ? '1' : '')}</div>`;
-  return `<div class="pub-group"><span class="new-label">Écran</span>
-    <div class="vs-seg wide">${SCREENS.map(([id, l]) => `<button class="${A.screen === id ? 'on' : ''}" data-vs-screen="${id}">${l}</button>`).join('')}</div>
-    ${A.screen === 'scene' ? scenes : ''}${scope}
-    ${backgroundGroup(cat, screen, A.screen)}</div>`;
-}
-
-export type StyleOpts = { naming: boolean };
-
-/** L'onglet « Mise en page ». */
-export function styleTab(d: Detail, cat: StyleCatalog | null, opts: StyleOpts): string {
-  const post = d.post!;
-  if (!cat) return '<p class="muted">Chargement des styles…</p>';
-  if (post.scenes.length === 0) return '<p class="muted">Ajoute d’abord des scènes (onglet Scènes).</p>';
-  const head = styleGroup(cat, post, opts.naming);
-  if (!styled(post, cat)) return head;
-  if (A.screen === 'cover') A.screen = 'hook';
-  const screen = screenOf(post, cat);
-  const e = curEl();
-  return `${head}
-    ${screenGroup(cat, post, screen)}
-    ${layers(cat, screen, A.screen, post, d)}
-    ${e ? elProps(cat, e, A.screen, post) : '<p class="muted small-text vs-hint">Clique un élément sur l’aperçu pour le régler. Glisse-le pour le déplacer, tire ses poignées pour l’agrandir ou le tourner. ⌘Z annule, Suppr retire l’élément choisi.</p>'}`;
+/** « Vaut pour » : une retouche d'une scène vaut pour toutes les scènes, ou pour celle-ci seulement. */
+export function vautPour(post: Post): string {
+  // Un modèle n'a qu'un écran « Scène », pour toutes.
+  if (A.screen !== 'scene' || post.scenes.length < 2 || inModel()) return '';
+  const n = sceneIndex(post) + 1;
+  return ownScene(post)
+    ? `<p class="muted small-text ed-vaut">La scène ${n} a sa propre mise en page. <button class="link-btn" data-vs-act="drop-own">Reprendre celle des autres scènes</button></p>`
+    : `<div class="vs-row ed-vaut"><span>Vaut pour</span>${seg('only', [['', 'Toutes les scènes'], ['1', `Scène ${n} seulement`]], A.only ? '1' : '')}</div>`;
 }
 
 /** Les réglages d'un élément de la couverture dessinée (onglet Publication). */

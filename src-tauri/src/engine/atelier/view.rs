@@ -76,6 +76,10 @@ pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
             continue;
         };
         let Ok(meta) = load_meta(ws, project, id) else { continue };
+        // La vidéo d'exemple d'un modèle n'est pas un contenu.
+        if meta.model.is_some() {
+            continue;
+        }
         let work = read_work(ws, project, id).ok().flatten();
         let saved = meta.post_id.as_ref().and_then(|pid| posts.iter().find(|p| &p.id == pid));
         drafts.push(Summary {
@@ -193,6 +197,8 @@ pub struct Detail {
     pub current: Option<u32>,
     pub notes: Vec<Note>,
     pub post_id: Option<String>,
+    /// Post du calendrier, déjà programmé ou parti, dont cette vidéo est la copie à retoucher.
+    pub copy_of: Option<String>,
     pub validated_at: Option<DateTime<Utc>>,
     pub in_sync: bool,
     pub sent: bool,
@@ -203,6 +209,10 @@ pub struct Detail {
     pub music: Option<crate::engine::music::Pick>,
     /// Les autres conversations sur la même vidéo du calendrier (celle de la vidéo d'origine…).
     pub talks: Vec<super::Talk>,
+    /// Le modèle de vidéo dont c'est l'exemple : l'Atelier l'ouvre en éditeur de modèle.
+    pub model: Option<crate::engine::blueprint::Blueprint>,
+    /// Les modèles de vidéo du projet, pour en choisir un (Toute la vidéo › Modèle).
+    pub models: Vec<crate::engine::blueprint::Blueprint>,
 }
 
 /// La voix off de la vidéo : celle du projet, et la phrase de chaque scène.
@@ -277,9 +287,12 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
         versions: meta.versions.iter().map(|v| VersionInfo { n: v.n, at: v.at, by: v.by.clone(), label: v.label.clone() }).collect(),
         notes: meta.notes,
         post_id: meta.post_id,
+        copy_of: meta.copy_of,
         validated_at: meta.validated_at,
         voice,
         music,
         talks: super::talks(ws, project, id),
+        model: meta.model.as_deref().and_then(|m| crate::engine::blueprint::find(ws, project, m)),
+        models: crate::engine::blueprint::video_models(ws, project),
     })
 }

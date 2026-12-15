@@ -37,7 +37,7 @@ pub fn update_dismiss(state: State<'_, AppState>, version: String) -> CmdResult<
 #[tauri::command]
 pub fn update_restart(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
     if state.chat.is_busy() {
-        return Err("Claude répond encore : redémarre quand il a fini".into());
+        return Err("Iris répond encore : redémarre quand elle a fini".into());
     }
     if pipeline::run_in_progress(&state.ws) {
         return Err("Un passage est en cours : redémarre quand il est fini".into());

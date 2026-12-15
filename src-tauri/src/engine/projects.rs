@@ -115,6 +115,8 @@ pub struct ProjectView {
     /// Ce que Claude lit pour écrire : dossier du code (absolu) et documents.
     pub source: Option<String>,
     pub documents: Vec<String>,
+    /// Le logo du projet (Identité › Logo), fichier absolu : il remplace les initiales dans le rail et les en-têtes.
+    pub logo: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -213,6 +215,14 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
             })
             .collect();
         media.sort_by(|a, b| b.usable.cmp(&a.usable).then(b.used_by.cmp(&a.used_by)).then(a.id.cmp(&b.id)));
+        // Le logo : sa copie de la médiathèque (plus légère) si elle existe, sinon le fichier d'origine.
+        let logo = game.end_card.icon.as_deref().filter(|i| i.trim() != super::carousel::render::LOGO).and_then(|icon| {
+            media
+                .iter()
+                .find(|m| m.id == icon && m.video.is_none())
+                .and_then(|m| m.thumb.clone())
+                .or_else(|| super::carousel::render::image_file(ws, game, icon).map(|p| p.to_string_lossy().into_owned()))
+        });
         out.push(ProjectView {
             id: game.id.clone(),
             name: game.name.clone(),
@@ -267,6 +277,7 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
             publish_modes: super::manual::DRAFTABLE.iter().map(|n| (n.to_string(), super::manual::mode_for(&ctx.studio, game, n).to_string())).collect(),
             source: source_dir(ws, game).map(|p| p.to_string_lossy().into_owned()),
             documents: game.chat_context.iter().map(|rel| config_path(ws, game, rel)).collect(),
+            logo,
         });
     }
     Ok(out)

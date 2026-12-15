@@ -85,7 +85,8 @@ async function generate() {
 /** Après un chargement ou une retouche : génère les phrases qui manquent, une fois par texte. */
 export function autoVoice() {
   const d = A.detail;
-  if (!d?.voice?.on || !d.voice.name || V.busy || !A.open) return;
+  // La vidéo d'exemple d'un modèle n'a pas de voix à faire.
+  if (!d?.voice?.on || !d.voice.name || V.busy || !A.open || d.model) return;
   // Pendant que Claude écrit, le texte change encore.
   if (chat.busy && chat.context === d.context) return;
   const left = missing(d);

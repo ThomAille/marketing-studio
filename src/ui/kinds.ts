@@ -27,7 +27,7 @@ export const kindOf = (id: string | null | undefined): Kind => KINDS.find((k) =>
 /** Jeux et logiciels ont un statut (sorti, beta…) et un lancement à préparer. */
 export const hasRelease = (kind: string) => kind === 'jeu' || kind === 'logiciel';
 
-/** Réseaux que le moteur sait servir (publication directe, Upload-Post, navigateur ou brouillon). */
+/** Réseaux que le moteur sait servir (publication par l'API du réseau, navigateur ou brouillon). */
 export const ALL_NETWORKS: { id: string; label: string }[] = [
   { id: 'linkedin', label: 'LinkedIn' },
   { id: 'instagram', label: 'Instagram' },
@@ -47,13 +47,14 @@ export const FORMATS: { id: string; label: string }[] = [
   { id: 'text', label: 'Post texte' },
   { id: 'carousel', label: 'Carrousel' },
   { id: 'photo', label: 'Photo' },
+  { id: 'story', label: 'Story 9:16' },
 ];
 export const formatLabel = (id: string) => FORMATS.find((f) => f.id === id)?.label ?? id;
 
 /** Formats que chaque réseau accueille (le Reel d'Instagram est une vidéo 9:16). */
 const NET_FORMATS: Record<string, string[]> = {
   linkedin: ['text', 'carousel'],
-  instagram: ['carousel', 'photo', 'video'],
+  instagram: ['carousel', 'photo', 'video', 'story'],
   facebook: ['text', 'photo'],
   threads: ['text'],
   tiktok: ['video'],

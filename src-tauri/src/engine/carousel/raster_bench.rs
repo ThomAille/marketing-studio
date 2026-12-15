@@ -22,7 +22,7 @@ const RATIOS: [&str; 3] = ["4:5", "9:16", "1:1"];
 type Case = (String, Design, usize);
 
 fn design(ratio: &str, slides: Vec<SlideDesign>) -> Design {
-    let mut d = Design { ratio: ratio.into(), slides };
+    let mut d = Design { ratio: ratio.into(), slides, model: None };
     model::normalize(&mut d);
     d
 }

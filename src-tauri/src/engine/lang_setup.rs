@@ -114,7 +114,7 @@ fn valid_tag(t: &str) -> bool {
 
 fn first_object(text: &str) -> Result<Value> {
     let (s, e) = (text.find('{').ok_or_else(|| anyhow!("pas d'objet JSON"))?, text.rfind('}').ok_or_else(|| anyhow!("objet JSON non fermé"))?);
-    serde_json::from_str(&text[s..=e]).context("JSON renvoyé par Claude invalide")
+    serde_json::from_str(&text[s..=e]).context("JSON renvoyé par Iris invalide")
 }
 
 /// Claude écrit les textes d'une langue qu'on vient d'ajouter et les enregistre dans `locales.<lang>`.
@@ -157,9 +157,9 @@ pub async fn prepare(ws: &Workspace, studio: &Studio, id: &str, lang: &str, log:
             .to_string(),
         )
         .replace("{{EXAMPLE}}", &example);
-    log.info(format!("{} : Claude prépare les textes en {}…", main.name, language_name(lang)));
+    log.info(format!("{} : Iris prépare les textes en {}…", main.name, language_name(lang)));
     let texts: Texts = serde_json::from_value(first_object(&run_claude(Spend::new(ws, "language").project(id), studio, &prompt, "", &[]).await?)?)
-        .context("Réponse de Claude incomplète")?;
+        .context("Réponse d'Iris incomplète")?;
     let tags: Vec<String> = texts
         .hashtags
         .into_iter()

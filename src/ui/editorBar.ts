@@ -28,6 +28,8 @@ export type Bar = {
   /** Sélecteur de versions, boutons annuler/rétablir : déjà en HTML. */
   versions?: string;
   undo?: string;
+  /** Le bouton « Faire une story » : ses attributs (`data-story-from=…`, `disabled`, `title`) ; absent pour une story. */
+  story?: string;
   /** Les entrées du menu ⋯ (boutons `.ed-item`). */
   more: string;
   /** La partie droite : le menu « Valider ▾ », ou « Repasser en brouillon ». */
@@ -53,6 +55,7 @@ export function edBar(b: Bar) {
     ${stepChip(b.step, b.stepDetail)}
     <span class="bar-spacer"></span>
     ${b.versions ?? ''}${b.undo ?? ''}
+    ${b.story ? `<button class="ghost small ed-story" ${b.story}>${icon('phone', 14)} Faire une story</button>` : ''}
     ${menu('more', `<span class="ghost icon-btn" title="Autres actions">${icon('more', 16)}</span>`, b.more, '', b.openMenu === 'more')}
     ${b.validate}`;
 }
@@ -63,11 +66,11 @@ export const menu = (id: string, summary: string, body: string, cls = '', open =
 
 export const item = (attrs: string, ic: IconName, label: string, cls = '') => `<button class="ed-item ${cls}" ${attrs}>${icon(ic, 14)} ${esc(label)}</button>`;
 
-/** Le bouton principal « Valider ▾ » et son menu : le moment, puis Valider. */
-export const validateMenu = (body: string, disabled = false) =>
+/** Le bouton principal « Valider · mar. 15 déc. 10:00 ▾ » (il dit quand ça part) et son menu : le moment, puis Valider. */
+export const validateMenu = (body: string, disabled = false, when = '') =>
   disabled
     ? `<button class="primary small" disabled>${icon('check', 14)} Valider</button>`
-    : menu('validate', `<span class="primary small ed-validate">${icon('check', 14)} Valider ${icon('chevronDown', 13)}</span>`, `<span class="ed-pop-label">Valider et programmer</span>${body}`, 'right');
+    : menu('validate', `<span class="primary small ed-validate">${icon('check', 14)} Valider${when ? `<span class="ed-validate-when"> · ${esc(when)}</span>` : ''} ${icon('chevronDown', 13)}</span>`, `<span class="ed-pop-label">Valider et programmer</span>${body}`, 'right');
 
 /** Une option du menu Valider : un clic valide pour ce moment. */
 export const whenOption = (attrs: string, label: string, hint: string) =>

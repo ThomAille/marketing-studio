@@ -57,6 +57,12 @@ async function loadWaiting(project: string) {
   rerender();
 }
 
+/** Des fichiers en attente supprimés de la médiathèque : la liste les oublie. */
+export function dropWaiting(project: string, files: string[]) {
+  const list = M.waiting.get(project);
+  if (list) M.waiting.set(project, list.filter((w) => !files.includes(w.file)));
+}
+
 /** Les fichiers en attente du projet ; null pendant le premier chargement. */
 export function waitingOf(project: string): Waiting[] | null {
   const list = M.waiting.get(project);
@@ -153,7 +159,7 @@ export async function addFiles(project: string, paths: string[]): Promise<string
     r.files.forEach((f) => analysingOf(project).add(f));
     const added = r.files.length;
     const skipped = r.skipped.map((s) => `${s.name} : ${s.reason}`);
-    if (added) toast(`${added} fichier${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''} : Claude les regarde${skipped.length ? ` · ${skipped.length} ignoré${skipped.length > 1 ? 's' : ''} (${skipped.join(' ; ')})` : ''}`);
+    if (added) toast(`${added} fichier${added > 1 ? 's' : ''} ajouté${added > 1 ? 's' : ''} : Iris les regarde${skipped.length ? ` · ${skipped.length} ignoré${skipped.length > 1 ? 's' : ''} (${skipped.join(' ; ')})` : ''}`);
     else toast(skipped.length ? `Rien d’ajouté — ${skipped.join(' ; ')}` : 'Rien d’ajouté', 'error');
   } catch (e) {
     toast(String(e), 'error');
@@ -194,7 +200,7 @@ export function waitingBlock(project: string) {
   const pending = [...busy].filter((f) => !list.some((w) => w.file === f)).length;
   const checked = rest.filter((w) => M.checked.has(`${project}|${w.file}`));
   const watching = now.length || pending
-    ? `<div class="media-busy"><p><span class="spinner"></span> Claude regarde ${now.length + pending} visuel${now.length + pending > 1 ? 's' : ''} : description, genre, cadrages et passages des clips…</p>
+    ? `<div class="media-busy"><p><span class="spinner"></span> Iris regarde ${now.length + pending} visuel${now.length + pending > 1 ? 's' : ''} : description, genre, cadrages et passages des clips…</p>
         <div class="wait-grid">${now.map((w) => `<span class="wait-item busy" title="${esc(shortName(w.file))}">${waitThumb(w, '')}</span>`).join('')}</div></div>`
     : '';
   const waiting = rest.length
@@ -234,7 +240,7 @@ function dropOverlay(show: boolean) {
     document.body.appendChild(el);
   }
   const folder = importFolder(p.id);
-  el.innerHTML = `<div>${icon('image', 30)}<p>Dépose pour ajouter à la médiathèque de <strong>${esc(p.name)}</strong>${folder ? `, dans « ${esc(folder.name)} »` : ''}</p><span>Claude regarde chaque image ou clip et propose ses cadrages</span></div>`;
+  el.innerHTML = `<div>${icon('image', 30)}<p>Dépose pour ajouter à la médiathèque de <strong>${esc(p.name)}</strong>${folder ? `, dans « ${esc(folder.name)} »` : ''}</p><span>Iris regarde chaque image ou clip et propose ses cadrages</span></div>`;
   el.classList.add('show');
 }
 
@@ -300,7 +306,7 @@ export async function initMedia(refresh: () => Promise<void>) {
       const p = dropTarget();
       if (p && e.paths.length) void addFiles(p.id, e.paths).then((files) => dropped.forEach((fn) => fn(p.id, files)));
       else if (toChat && e.paths.length) void attachToChat(e.paths);
-      else if (e.paths.length) toast('Ouvre la médiathèque ou l’atelier d’un projet pour y ajouter des fichiers, ou Claude pour les joindre à la conversation.', 'error');
+      else if (e.paths.length) toast('Ouvre la médiathèque ou l’atelier d’un projet pour y ajouter des fichiers, ou Discuter pour les joindre à la conversation.', 'error');
     }
   });
 }

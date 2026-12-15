@@ -2,16 +2,16 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Project, Skill } from './api';
-import { matchingSkills, menuView, toolsBar } from './chatComposer';
+import { composerNote, matchingSkills, menuView, toolsBar } from './chatComposer';
 import { onAttached, pickChatFiles, removeChatFile } from './chatFiles';
 import { forgetMedia, initChatMedia, refreshMedia, repaint, resolveMedia } from './chatMedia';
-import { suggestions } from './chatSide';
-import { cardOf, cards, chat, hooks, ui, type Agreement, type ChatEvent, type Status, type Store } from './chatState';
+import { emptyChat } from './chatSide';
+import { cardOf, cards, chat, hooks, onCardInput, ui, type Agreement, type ChatEvent, type Status, type Store } from './chatState';
 import { initConversations, loadConversations, projectOf } from './chatThreads';
-import { answerOf, fileChip, itemsView, liveView, modeOf, requestView, type Mode } from './chatView';
-import { esc } from './format';
+import { answerOf, fileChip, itemsView, liveBody, liveView, modeOf, requestView, type Mode } from './chatView';
+import { dateAgo, esc } from './format';
 import { icon } from './icons';
-import { initIris, irisTurnDone, syncIris } from './iris';
+import { initIris, irisColor, irisTurnDone, syncIris } from './iris';
 
 export { chatSidebar } from './chatSide';
 
@@ -29,17 +29,8 @@ const scrollDown = () => requestAnimationFrame(() => ($('#chat-log').scrollTop =
 
 function renderItems() {
   const el = $('#chat-items');
-  const custom = !chat.items.length && !chat.busy ? hooks.emptyView(chat.context) : null;
-  if (custom) {
-    el.innerHTML = custom;
-    return;
-  }
   if (!chat.items.length && !chat.busy) {
-    el.innerHTML = `<div class="chat-empty">
-      <h2>Sur quoi travaille-t-on aujourd’hui ?</h2>
-      <p>Choisis une idée ou pose ta question. Claude utilise les méthodes OpenClaudia et respecte les autorisations du mode choisi.</p>
-      <div class="suggestions">${suggestions(hooks.projects().find((p) => p.id === projectOf(chat.context))).map((s) => `<button class="suggestion" data-suggest="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-    </div>`;
+    el.innerHTML = hooks.emptyView(chat.context) ?? emptyChat(hooks.projects().find((p) => p.id === projectOf(chat.context)));
     return;
   }
   const view = itemsView(chat.items, {
@@ -50,7 +41,14 @@ function renderItems() {
     live: chat.busy,
   });
   repaint(el, view);
+  paintAvatars(el);
   void resolveMedia(mediaChanged);
+}
+
+/** Iris aux couleurs du projet de la conversation, jusque dans ses messages (les vignettes gardées d'un rendu aussi). */
+function paintAvatars(el: Element) {
+  const color = irisColor();
+  for (const n of el.querySelectorAll('nakiros-iris.msg-iris')) if (n.getAttribute('color') !== color) n.setAttribute('color', color);
 }
 
 /** Change la hauteur du fil sans perdre sa fin de vue. */
@@ -61,7 +59,18 @@ function keepDown(change: () => void) {
 }
 const mediaChanged = () => keepDown(renderItems);
 
-const renderLive = () => ($('#chat-live').innerHTML = chat.busy && (chat.streaming || !chat.requests.length) ? liveView(chat.streaming) : '');
+/** Iris reste la même pendant la réponse : seul son texte change, pour que son animation continue. */
+function renderLive() {
+  const el = $('#chat-live');
+  if (!chat.busy || (!chat.streaming && chat.requests.length)) return void (el.innerHTML = '');
+  const body = el.querySelector('#chat-live-body');
+  if (!body) {
+    el.innerHTML = liveView(chat.streaming);
+    return paintAvatars(el);
+  }
+  body.innerHTML = liveBody(chat.streaming);
+  el.querySelector('nakiros-iris')?.setAttribute('state', chat.streaming ? 'awake' : 'thinking');
+}
 
 function renderRequests() {
   const queued = chat.queue
@@ -74,7 +83,7 @@ function renderRequests() {
 }
 
 function renderComposer() {
-  $('#chat-tools').innerHTML = toolsBar(chat.mode, chat.model, chat.effort);
+  $('#chat-tools').innerHTML = toolsBar();
   $('#chat-skill-chip').innerHTML = chat.skill
     ? `<span class="skill-chip">${icon('slash', 12)} ${esc(chat.skill)}<button type="button" class="ghost" data-skill-clear aria-label="Retirer la méthode">${icon('x', 12)}</button></span>`
     : '';
@@ -83,11 +92,10 @@ function renderComposer() {
   m.hidden = !ui.menu;
   m.innerHTML = ui.menu ? menuView(ui.menu, chat) : '';
   $('#chat-stop').hidden = !chat.busy;
-  $('#chat-hint').textContent = chat.requests.length
-    ? 'Claude attend ta réponse ci-dessus.'
-    : chat.busy
-      ? 'Ton message partira à la fin de la réponse · ■ arrête Claude'
-      : 'Entrée pour envoyer · Maj+Entrée pour aller à la ligne · / pour une méthode OpenClaudia · dépose des fichiers pour les joindre';
+  const hint = $('#chat-hint');
+  if (chat.requests.length) hint.textContent = 'Iris attend ta réponse ci-dessus.';
+  else if (chat.busy) hint.textContent = 'Ton message partira à la fin de la réponse · ■ arrête Iris';
+  else hint.innerHTML = composerNote(chat.mode, chat.model, chat.effort);
 }
 
 function render() {
@@ -97,9 +105,12 @@ function render() {
   renderRequests();
   renderComposer();
   const project = hooks.projects().find((p) => p.id === projectOf(chat.context));
-  $('#chat-title').textContent = project ? project.name : 'Tout le studio';
+  const conv = chat.conversations.find((c) => c.context === chat.context);
+  $('#chat-title').textContent = conv?.title ?? (chat.items.length ? 'Conversation' : 'Nouvelle conversation');
+  $('#chat-sub').innerHTML = `<span class="project-dot" style="--project:${esc(project?.color ?? 'var(--iris)')}"></span>${esc(project ? project.name : 'Tout le studio')}${conv?.updated ? ` · ${esc(dateAgo(conv.updated))}` : ''}`;
   syncIris();
   if (stick || chat.busy) scrollDown();
+  hooks.rendered();
 }
 
 async function loadHistory() {
@@ -237,6 +248,10 @@ export async function setChatContext(context: string) {
   render();
 }
 
+/** Efface une conversation (« Effacer et repartir » de Créer avec Iris). */
+export const resetChat = (context: string) =>
+  invoke('chat_reset', { context }).then(async () => void (chat.context === context && (await loadHistory(), hooks.changed(), render())));
+
 /** Choisit la méthode OpenClaudia lancée avec le prochain message. */
 export function setChatSkill(name: string) {
   if (!chat.skills.some((k) => k.name === name)) return;
@@ -304,25 +319,6 @@ function onLogClick(ev: MouseEvent) {
     $<HTMLTextAreaElement>('[data-plan-note]')?.focus();
   } else if (plan === 'send' && ui.revising?.trim()) {
     void send(ui.revising);
-  }
-}
-
-/** Ce qui s'écrit dans les cartes : gardé sans tout redessiner. */
-function onLogInput(t: HTMLInputElement | HTMLTextAreaElement) {
-  if (t.matches('[data-plan-note]')) return void (ui.revising = t.value);
-  const card = t.closest<HTMLElement>('[data-req]');
-  const r = card && chat.requests.find((x) => x.requestId === card.dataset.req);
-  if (!r) return;
-  const s = cardOf(r);
-  if (t.matches('[data-req-note]')) s.note = t.value;
-  if (t.matches('[data-req-always]')) {
-    s.always = t.value;
-    card.querySelector<HTMLButtonElement>('[data-req-act="always"]')!.disabled = !t.value.trim();
-  }
-  if (t.matches('[data-q-other-text]') && r.kind === 'question') {
-    s.choices[s.step].other = t.value;
-    const next = card.querySelector<HTMLButtonElement>('[data-q-act="send"], [data-q-act="next"]');
-    if (next) next.disabled = !answerOf(s.choices[s.step]);
   }
 }
 
@@ -436,6 +432,8 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
       await loadAgreements();
       return hooks.changed();
     }
+    // La note sous la saisie ouvre les mêmes menus (mode, modèle) que la saisie.
+    if (t.closest('#chat-hint [data-menu]')) return onComposerClick(t);
     // Un bouton redessiné par le clic n'est plus dans la page : ce n'est pas un clic à côté.
     if (ui.menu && t.isConnected && !t.closest('#chat-form')) {
       ui.menu = null;
@@ -446,7 +444,7 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
   const log = $('#chat-log');
   log.addEventListener('click', onLogClick);
   initChatMedia(log, keepDown);
-  log.addEventListener('input', (ev) => onLogInput(ev.target as HTMLInputElement));
+  log.addEventListener('input', (ev) => onCardInput(ev.target as HTMLInputElement));
   // Les volets d'étapes restent ouverts d'un rendu à l'autre (« toggle » ne remonte pas : capture).
   const toggled = (d: HTMLDetailsElement) => ui.openSteps[d.open ? 'add' : 'delete'](Number(d.dataset.steps));
   log.addEventListener('toggle', (ev) => (ev.target as HTMLElement).matches?.('details[data-steps]') && toggled(ev.target as HTMLDetailsElement), true);

@@ -22,7 +22,7 @@ fn check_project(ws: &Workspace, game_id: &str) -> Result<()> {
     Ok(())
 }
 
-fn edit<T>(ws: &Workspace, game_id: &str, f: impl FnOnce(&mut MediaFile) -> Result<T>) -> Result<T> {
+pub(super) fn edit<T>(ws: &Workspace, game_id: &str, f: impl FnOnce(&mut MediaFile) -> Result<T>) -> Result<T> {
     check_project(ws, game_id)?;
     let mut media = config::load_media(ws, game_id);
     let out = f(&mut media)?;
@@ -103,7 +103,7 @@ pub fn delete_folder(ws: &Workspace, game_id: &str, id: &str) -> Result<()> {
     })
 }
 
-fn check_key(key: &str) -> Result<()> {
+pub(super) fn check_key(key: &str) -> Result<()> {
     if key.trim().is_empty() || key.len() > 300 || key.contains("..") {
         bail!("Visuel inconnu : {key}");
     }

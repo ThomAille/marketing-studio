@@ -7,8 +7,11 @@ import { blockSize, fitFrame, renderStage, sizesNow } from './carouselCanvas';
 import { C, creatingIn, forgetCarousel, openCarouselOf, type SideTab } from './carouselState';
 import { fromTemplate } from './carouselFreeActs';
 import { ensurePreviews } from './carouselFreeEvents';
+import { ensureTrials } from './carouselModelEvents';
 import { newId } from './carouselFree';
-import { barView, sideView, stripView, toolsView, workView } from './carouselView';
+import { groupEls } from './carouselFreeGroup';
+import { BLOCK_LABEL, barView, sideView, stripView, toolsView, workView } from './carouselView';
+import { setAbout } from './editorAsk';
 import { setChatContext } from './chat';
 import { chat } from './chatState';
 import { draftList } from './drafts';
@@ -17,7 +20,7 @@ import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { refsOf } from './slideRefs';
 import { app, currentProject, toast } from './state';
-import { MAX_SCREENS, isStory } from './storyView';
+import { MAX_SCREENS, isStory, unitOf } from './storyView';
 import { alsoValidated } from './twins';
 
 /**
@@ -59,6 +62,8 @@ export async function load() {
 /** Nouvelle version venue du moteur ; `outside` : Claude, Codex ou un retour en arrière (l'historique d'annulation repart de là). */
 export function take(d: CarouselDetail, outside: boolean) {
   C.detail = d;
+  if (C.goSlide != null) C.slide = C.goSlide;
+  C.goSlide = null;
   C.slide = Math.min(C.slide, Math.max(0, d.design.slides.length - 1));
   if (outside) {
     C.undo = [];
@@ -82,7 +87,7 @@ const refreshSoon = () => {
 
 function reset(project: string, id: string | null) {
   Object.assign(C, {
-    project, open: id, detail: null, slide: 0, block: null, editing: null, tab: 'slide' as SideTab, commenting: false, pin: null,
+    project, open: id, detail: null, slide: 0, block: null, editing: null, tab: 'slide' as SideTab, whole: false, commenting: false, pin: null,
     undo: [], redo: [], confirmRemove: false, filter: '', el: null, shapes: false, naming: false, previews: null,
   });
   lastKey = '';
@@ -225,9 +230,12 @@ export function addSlide() {
       ? fromTemplate(d, 'couverture', { title })
       : fromTemplate(d, 'texte', { title: 'Titre', text: isStory(d) ? 'Une phrase.' : 'Deux phrases au plus.' });
   const legacy: SlideDesign = first ? { layout: 'couverture', title } : { layout: 'texte', title: 'Titre', text: 'Deux phrases au plus.' };
+  // Dans un modèle qu'on retouche, une diapositive ajoutée est un nouveau type.
+  const slide = s ?? legacy;
+  if (d.editing) slide.part = { name: `Type ${d.design.slides.length + 1}`, min: 1, max: 1 };
   change((design) => {
     const at = first ? 0 : C.slide + 1;
-    design.slides.splice(at, 0, s ?? legacy);
+    design.slides.splice(at, 0, slide);
     C.slide = at;
   }, { label: isStory(d) ? 'écran ajouté' : 'diapositive ajoutée' });
   Object.assign(C, { block: null, el: null });
@@ -248,7 +256,7 @@ export async function ensureChat() {
   if (chat.context !== d.context) await setChatContext(d.context);
   paint(
     $('#atelier-chat-note'),
-    chat.context === d.context ? '' : '<p class="chat-elsewhere">Claude répond dans une autre conversation : celle de ce carrousel s’ouvrira à la fin de sa réponse.</p>',
+    chat.context === d.context ? '' : '<p class="chat-elsewhere">Iris répond dans une autre conversation : celle de ce carrousel s’ouvrira à la fin de sa réponse.</p>',
   );
 }
 
@@ -304,9 +312,38 @@ export function renderCarousel(stale = false) {
   paint($('#cs-tools'), toolsView(d));
   renderStage(d);
   paint($('#cs-strip'), stripView(d));
+  scopeMarks(d);
   if (C.tab === 'layouts') ensurePreviews();
+  if (C.tab === 'models') ensureTrials();
   const side = $('#cs-side');
   if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), makesVideos(p.formats), sizesNow()));
+}
+
+/** Ce que le panneau règle, montré sur l'image : la diapositive (cadre blanc et son nom), un calque (cadre bleu,
+ *  posé par le canevas), ou tout le contenu (toute la pellicule). */
+/** Le calque choisi, nommé comme dans le panneau : son rôle, le bloc d'une mise en page fixe, ou le nombre choisi. */
+function layerName(d: CarouselDetail) {
+  const n = groupEls().length;
+  if (n > 1) return `${n} calques`;
+  if (C.block) return `bloc ${BLOCK_LABEL[C.block] ?? C.block}`;
+  const e = d.design.slides[C.slide]?.elements?.find((x) => x.id === C.el);
+  const role = e?.role ? [...d.textRoles, ...d.imageRoles].find(([id]) => id === e.role)?.[1] : null;
+  return (role ?? { text: 'texte', image: 'image', shape: 'forme', decor: 'décor' }[e?.type ?? 'text'] ?? 'calque').toLowerCase();
+}
+
+function scopeMarks(d: CarouselDetail) {
+  const single = d.format === 'image' && d.design.slides.length <= 1;
+  const layer = !!(C.el || C.block || groupEls().length);
+  const level = C.tab === 'post' || !d.design.slides.length ? '' : layer ? 'layer' : C.whole && !single ? 'whole' : 'unit';
+  $('#cs-box')?.setAttribute('data-scope', level);
+  $('#cs-strip')?.setAttribute('data-scope', level);
+  const tag = $('#cs-scope-tag');
+  if (!tag) return;
+  const unit = single ? 'L’image' : `${unitOf(d)} ${C.slide + 1}`;
+  const text = level === 'unit' ? unit : level === 'whole' ? (isStory(d) ? 'Toute la story' : 'Tout le carrousel') : '';
+  setAbout(level === 'unit' ? unit.toLowerCase() : level === 'layer' ? `${unit.toLowerCase()} › ${layerName(d)}` : null);
+  tag.hidden = !text;
+  if (tag.textContent !== text) tag.textContent = text;
 }
 
 /** Changement de page : le chat retourne à l'assistant. */
@@ -342,7 +379,7 @@ export async function status(to: 'ready' | 'draft' | 'done', slot?: string) {
     await api.draftStatus(d.gameId, d.id, to, to === 'ready' ? (slot ?? d.slot) : null, null);
     const [day, time] = slot ? slot.split('T') : [d.localDate, d.localTime];
     const at = day ? ` ${shortDay(day)} à ${time ?? ''}` : '';
-    if (to === 'ready') toast((d.auto ? `Validé : part tout seul sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`) + alsoValidated(d));
+    if (to === 'ready') toast((d.auto ? `Validé : Iris le publie sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`) + alsoValidated(d));
     if (to === 'done') toast(`« ${d.title} » est publié sur ${netName(d.channel)}`);
     await hooks.refresh();
     await load();
