@@ -59,7 +59,7 @@ export function phoneBox(d: Post) {
     ? `${icon('ok', 13)} Sur ton téléphone : ${esc(d.phone)}`
     : d.phoneError
       ? `${icon('alert', 13)} Pas envoyé sur le téléphone : ${esc(d.phoneError)}`
-      : `${icon('phone', 13)} ${d.status === 'ready' ? 'Le jour venu' : 'Une fois validé, le jour venu'}, ${what} arrive${d.format === 'image' || d.format === 'text' ? '' : 'nt'} dans Photos sur ton téléphone (album « Marketing Studio »)${d.format === 'carousel' ? ', dans l’ordre' : ''}.`;
+      : `${icon('phone', 13)} ${d.status === 'ready' ? 'Le jour venu' : 'Une fois validé, le jour venu'}, ${what} arrive${d.format === 'image' || d.format === 'text' ? '' : 'nt'} dans Photos sur ton téléphone (album « Marketing Studio »)${d.format === 'carousel' ? ', la première en tête quand tu choisis les photos' : ''}.`;
   return `<div class="phone-box"><p class="hint ${d.phoneError ? 'warn-text' : ''}">${line}</p>
     <button class="small" data-phone-send>${icon('phone', 13)} ${d.phone ? 'Renvoyer sur le téléphone' : 'Envoyer sur le téléphone maintenant'}</button></div>`;
 }

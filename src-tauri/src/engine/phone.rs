@@ -1,5 +1,5 @@
 //! Les posts publiés à la main partent sur le téléphone le jour venu : leurs images dans Photos (album
-//! « Marketing Studio », synchronisé par iCloud avec l'iPhone), dans l'ordre des diapositives, et le PDF
+//! « Marketing Studio », synchronisé par iCloud avec l'iPhone), dans l'ordre où Instagram les montre, et le PDF
 //! d'un carrousel LinkedIn dans iCloud Drive (app Fichiers). Il reste à ouvrir l'app du réseau, choisir
 //! les images et coller la légende copiée depuis Marketing Studio.
 //!
