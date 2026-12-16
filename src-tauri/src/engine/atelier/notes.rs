@@ -50,7 +50,7 @@ pub fn add_note(ws: &Workspace, project: &str, id: &str, note: NewNote) -> Resul
     meta.notes.push(Note {
         id: format!("c{}", Utc::now().timestamp_millis()),
         at: Utc::now(),
-        version: meta.versions.last().map_or(0, |v| v.n),
+        version: meta.shown().map_or(0, |v| v.n),
         frame: note.frame,
         x: clamp(note.x),
         y: clamp(note.y),

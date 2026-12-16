@@ -147,13 +147,21 @@ pub fn save(ws: &Workspace, project: &str, id: &str, design: &Design, caption: O
     Ok(())
 }
 
-/// Revient à une version (qui devient la dernière).
+/// Revient à une version : rien ne s'ajoute à la liste tant qu'on n'y change rien.
 pub fn restore(ws: &Workspace, project: &str, id: &str, n: u32) -> Result<()> {
     check(ws, project, id)?;
     let v = history::get(ws, project, id, n).ok_or_else(|| anyhow!("Version {n} introuvable"))?;
+    // Ce qu'aucune version ne garde encore (une légende changée ailleurs, un fichier écrit hors de l'app) ne se perd pas.
+    if let (Ok((now, _)), Ok(draft)) = (load(ws, project, id), drafts::one(ws, project, id)) {
+        history::push(ws, project, id, "toi", Some(format!("avant la version {n}")), &now, &draft.caption)?;
+    }
     let (d, caption) = write(ws, project, id, &v.design, Some(&v.caption))?;
-    history::push(ws, project, id, "toi", Some(format!("retour à la version {n}")), &d, &caption)?;
-    Ok(())
+    if d.ratio != v.design.ratio {
+        // D'avant un changement de format : elle prend le cadre d'une story, et l'ancienne garde le sien.
+        history::push(ws, project, id, "toi", Some(format!("version {n}, en story")), &d, &caption)?;
+        return Ok(());
+    }
+    history::go(ws, project, id, n, &d, &caption)
 }
 
 /// L'image d'une diapositive arrive (Codex) : elle s'y place, avec la mise en page qu'il faut. Sur une diapositive
@@ -335,7 +343,7 @@ pub fn after_turn(ws: &Workspace, context: &str) -> Option<String> {
             None
         }
         Ok(None) => None,
-        Err(e) => Some(match history::last(ws, project, id) {
+        Err(e) => Some(match history::shown(ws, project, id) {
             Some(v) => {
                 let _ = write(ws, project, id, &v.design, Some(&v.caption));
                 format!("La maquette écrite ne se lisait pas ({e:#}) : le carrousel est revenu à la version {}.", v.n)
@@ -423,9 +431,38 @@ mod tests {
         set_image(&ws, &project, &id, 1, None, "un bureau", "@generated/x.png").unwrap();
         let s = &read_design(&ws, &project, &id).unwrap().slides[1];
         assert_eq!((s.layout.as_str(), s.image.as_deref()), ("image-haut", Some("@generated/x.png")));
-        let before = history::list(&ws, &project, &id).len();
-        restore(&ws, &project, &id, history::list(&ws, &project, &id)[before - 2].n).unwrap();
-        assert_eq!(read_design(&ws, &project, &id).unwrap().slides[1].layout, "texte");
+        // Revenir à une version n'en ajoute pas : on s'y place.
+        let seen = |id: &str| {
+            let d = detail(&ws, &project, id, "asset://localhost/").unwrap();
+            (d.versions.iter().map(|v| v.n).collect::<Vec<_>>(), d.current, d.design)
+        };
+        let (all, last, newest) = seen(&id);
+        assert_eq!(last, all.last().copied());
+        let back = all[all.len() - 2];
+        restore(&ws, &project, &id, back).unwrap();
+        let (now, at, older) = seen(&id);
+        assert_eq!((&now, at, older.slides[1].layout.as_str()), (&all, Some(back), "texte"));
+        // Ni repartir vers la plus récente, ni réenregistrer la même chose, ni annuler (⌘Z) ce retour.
+        restore(&ws, &project, &id, all[all.len() - 1]).unwrap();
+        save(&ws, &project, &id, &newest, None, None).unwrap();
+        assert_eq!(seen(&id), (all.clone(), last, newest.clone()));
+        save(&ws, &project, &id, &older, None, None).unwrap();
+        assert_eq!(seen(&id), (all.clone(), Some(back), older.clone()));
+        // Une retouche faite de là est une nouvelle version, à la fin ; les autres restent telles quelles.
+        let mut design = older.clone();
+        design.slides[0].title = "Une autre accroche".into();
+        save(&ws, &project, &id, &design, None, None).unwrap();
+        let (now, at, _) = seen(&id);
+        assert_eq!((now.len(), at), (all.len() + 1, now.last().copied()));
+        assert_eq!(history::get(&ws, &project, &id, all[all.len() - 1]).unwrap().design, newest);
+        restore(&ws, &project, &id, back).unwrap();
+        assert!(restore(&ws, &project, &id, 999).is_err());
+        // Ce qu'aucune version ne garde encore est mis de côté avant de partir.
+        drafts::update(&ws, &project, &id, &[], Some("Une légende écrite ailleurs")).unwrap();
+        restore(&ws, &project, &id, all[0]).unwrap();
+        assert!(history::list(&ws, &project, &id).iter().any(|v| history::get(&ws, &project, &id, v.n).unwrap().caption == "Une légende écrite ailleurs"));
+        assert_eq!(seen(&id).1, Some(all[0]));
+        restore(&ws, &project, &id, back).unwrap();
 
         settings(&ws, &project, &id, Some("Carrousel · bilan"), Some("instagram"), Some("2026-12-20T12:00")).unwrap();
         let listed = drafts::list(&ws).unwrap().into_iter().find(|x| x.id == id).unwrap();

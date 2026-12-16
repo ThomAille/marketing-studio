@@ -195,6 +195,27 @@ async function persist() {
   }
 }
 
+/** Va à cette version : rien ne s'ajoute à la liste tant qu'on n'y change rien, et ⌘Z en revient. */
+export async function goVersion(n: number) {
+  await flush();
+  const d = C.detail;
+  if (!d) return;
+  try {
+    const fresh = await carouselApi.restore(d.gameId, d.id, n);
+    if (C.detail?.id !== fresh.id) return;
+    snapshot();
+    take(fresh, false);
+    Object.assign(C, { block: null, el: null, editing: null });
+    refreshSoon();
+  } catch (e) {
+    fail(e);
+    // La liste revient sur la version où l'on est resté.
+    painted.delete($('#cs-bar')!);
+  }
+  painted.delete($('#cs-side')!);
+  renderCarousel(true);
+}
+
 export function undoRedo(back: boolean) {
   const d = C.detail;
   const from = back ? C.undo : C.redo;
@@ -207,7 +228,8 @@ export function undoRedo(back: boolean) {
   lastKey = '';
   C.block = null;
   C.slide = Math.min(C.slide, Math.max(0, d.design.slides.length - 1));
-  save(0, back ? 'annulation' : null);
+  // Le moteur retrouve la version qui dit la même chose : annuler n'en ajoute pas.
+  save(0, null);
   painted.delete($('#cs-side')!);
   renderCarousel();
 }

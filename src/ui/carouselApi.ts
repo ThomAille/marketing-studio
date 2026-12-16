@@ -165,6 +165,8 @@ export type CarouselDetail = {
   phone: string | null;
   phoneError: string | null;
   versions: Version[];
+  /** La version qu'on a sous les yeux (null : aucune ne dit la même chose). */
+  current: number | null;
   /** Le modèle que suit le contenu, et ceux de son format qu'il pourrait prendre. */
   model: import('./blueprintApi').Following | null;
   models: import('./blueprintApi').Choice[];

@@ -211,7 +211,7 @@ mod tests {
         assert_eq!((d.format.as_str(), d.channel.as_str(), d.body.as_str()), ("text", "linkedin", "Mon texte"), "Instagram ne prend pas de post texte");
         assert_eq!(d.image.as_deref(), Some("@medias/x.png"));
         assert!(!carousel::design_file(&ws, &p, &id).exists());
-        assert!(carousel::history::list(&ws, &p, &id).len() >= 3);
+        assert_eq!(carousel::history::list(&ws, &p, &id).len(), 2, "la photo en 4:5 et en 9:16, une fois chacune");
         // Une retouche de carrousel partie avant ne lui redonne pas de diapositives.
         assert!(carousel::save(&ws, &p, &id, &Design::default(), None, None).is_err());
         assert_eq!(drafts::one(&ws, &p, &id).unwrap().format, "text");

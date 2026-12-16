@@ -43,7 +43,7 @@
 .atelier-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 40%; }
 .bar-spacer { flex: 1; }
 .bar-project { font-size: 12px; }
-.version-select { width: auto; max-width: 280px; font-size: 12.5px; padding: 4px 8px; }
+.version-select { width: auto; max-width: 280px; font-size: 12.5px; padding: 4px 28px 4px 10px; text-overflow: ellipsis; }
 .split-btn { display: inline-flex; gap: 4px; }
 
 /* Conversation | poignée | contenu | poignée | outils. Les largeurs glissées (columns.ts) passent par

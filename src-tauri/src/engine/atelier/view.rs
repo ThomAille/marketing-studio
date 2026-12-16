@@ -359,7 +359,10 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
     Ok(Detail {
         id: id.to_string(),
         context: context(project, id),
-        current: meta.versions.iter().rev().find(|v| post.as_ref().is_some_and(|p| same_content(&v.post, p))).map(|v| v.n),
+        current: {
+            let same = |v: &&super::Version| post.as_ref().is_some_and(|p| same_content(&v.post, p));
+            meta.shown().filter(same).or_else(|| meta.versions.iter().rev().find(same)).map(|v| v.n)
+        },
         in_sync: matches!((&post, saved), (Some(w), Some(s)) if content::same_post(w, s)),
         status: saved.map(|s| status_of(&game, &st, s).to_string()),
         slot: saved.and_then(|s| st.posts.get(&state::key(project, &s.id)).and_then(|e| e.slot).or_else(|| planned_slots(ws, &game, &posts, &st).remove(&s.id))),

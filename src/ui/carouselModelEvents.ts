@@ -18,7 +18,7 @@ let closing = false;
 export function ensureTrials() {
   const d = C.detail;
   if (!d || d.editing) return;
-  const key = `${d.id}:${d.versions[d.versions.length - 1]?.n ?? 0}:${d.design.slides.length}`;
+  const key = `${d.id}:${d.current ?? 0}:${d.design.slides.length}`;
   if (C.trials?.key === key || asking === key) return;
   asking = key;
   blueprintApi

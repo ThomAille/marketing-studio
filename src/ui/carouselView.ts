@@ -64,7 +64,7 @@ export function barView(_p: Project, d: CarouselDetail) {
   const versions = d.versions
     .slice()
     .reverse()
-    .map((v) => `<option value="${v.n}">v${v.n} · ${v.by === 'claude' ? 'Iris' : v.by === 'codex' ? 'Codex' : 'toi'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
+    .map((v) => `<option value="${v.n}" ${v.n === d.current ? 'selected' : ''}>v${v.n} · ${v.by === 'claude' ? 'Iris' : v.by === 'codex' ? 'Codex' : 'toi'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
     .join('');
   const off = C.exporting || !n ? 'disabled' : '';
   const moving = d.durations.some((t) => t != null);
@@ -88,7 +88,7 @@ export function barView(_p: Project, d: CarouselDetail) {
     nets: [d.channel],
     step,
     stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
-    versions: d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Revenir à une version (la version actuelle reste dans la liste)"><option selected>Versions…</option>${versions}</select>` : '',
+    versions: d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Choisis une version pour y aller. Rien ne s’ajoute à la liste tant que tu ne changes rien.">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
     undo: `<button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
       <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>`,
     story: story ? undefined

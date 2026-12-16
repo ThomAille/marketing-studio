@@ -2,10 +2,10 @@ import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
 import { $ } from './atelierState';
 import {
-  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, hooks, load, moveSlide, playSlide, reloadSoon,
-  renderCarousel, save, settings, snapshot, status, take, undoRedo,
+  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, goVersion, hooks, load, moveSlide, playSlide, reloadSoon,
+  renderCarousel, save, settings, snapshot, status, undoRedo,
 } from './carousel';
-import { carouselApi, type CarouselDetail } from './carouselApi';
+import type { CarouselDetail } from './carouselApi';
 import { bindCanvas, blockSize, nudge, pinMessage, place, sizesNow } from './carouselCanvas';
 import { C, openCarousel, type SideTab } from './carouselState';
 import { free } from './carouselFree';
@@ -265,8 +265,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
     const t = ev.target as HTMLInputElement;
     if (!C.detail || !t.closest('.cs-work') || onModelChange(t, C.detail) || onFreeChange(t)) return;
     if (t.matches('[data-cs-version]')) {
-      const d = C.detail;
-      return void carouselApi.restore(d.gameId, d.id, Number(t.value)).then((x) => (take(x, true), renderCarousel(true))).catch(fail);
+      return void goVersion(Number(t.value));
     }
     const set = t.dataset.csSet as 'title' | 'channel' | 'slot' | undefined;
     if (set) return void settings(set, t.value);

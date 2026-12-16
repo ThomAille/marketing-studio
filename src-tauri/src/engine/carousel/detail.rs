@@ -75,6 +75,8 @@ pub struct Detail {
     pub phone: Option<String>,
     pub phone_error: Option<String>,
     pub versions: Vec<history::Info>,
+    /// La version qu'on a sous les yeux.
+    pub current: Option<u32>,
     /// Le modèle que suit le contenu (blueprint) : le type de chaque diapositive, les calques retouchés ; et ceux
     /// qu'il pourrait prendre.
     pub model: Option<crate::engine::blueprint::view::Following>,
@@ -121,7 +123,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
     let game = config::load_game(ws, project)?;
     let (design, error) = match load(ws, project, id) {
         Ok((d, _)) => (d, None),
-        Err(e) => (history::last(ws, project, id).map(|v| v.design).unwrap_or_default(), Some(format!("{e:#}"))),
+        Err(e) => (history::shown(ws, project, id).map(|v| v.design).unwrap_or_default(), Some(format!("{e:#}"))),
     };
     if error.is_none() {
         // Ce que Claude (ou un éditeur) a écrit depuis la dernière version.
@@ -199,6 +201,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         phone: draft.phone,
         phone_error: draft.phone_error,
         versions: history::list(ws, project, id),
+        current: history::shown(ws, project, id).map(|v| v.n),
         model: following,
         models,
         editing: draft.model,
