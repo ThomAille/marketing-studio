@@ -22,7 +22,7 @@ import { analyse } from './media';
 import { prefillChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { PILLAR_LABEL, esc } from './format';
-import { app, currentProject } from './state';
+import { app, currentProject, toast } from './state';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 import { onFollowClick } from './atelierFollow';
 import { onModelClick, onModelInput } from './atelierModel';
@@ -314,10 +314,7 @@ function onClick(t: HTMLElement) {
   const openId = data('data-atelier-open');
   if (openId) return open(openId);
   const post = data('data-atelier-post');
-  if (post) {
-    const [id, how] = post.split('|');
-    return void atelierApi.openPost(p, id, how === 'copy').then(open).catch(fail);
-  }
+  if (post) return void atelierApi.openPost(p, post).then(open).catch(fail);
   if (t.closest('[data-atelier-back]')) return close();
   const cal = data('data-atelier-calendar');
   if (cal) return void toCalendar(cal);
@@ -326,7 +323,7 @@ function onClick(t: HTMLElement) {
       A.confirmRemove = true;
       return renderAtelier();
     }
-    return void atelierApi.remove(p, A.open!).then(close).catch(fail);
+    return void atelierApi.remove(p, A.open!).then((done) => (toast(done), close())).catch(fail);
   }
   if (t.closest('[data-atelier-play]')) return A.player?.toggle();
   const template = data('data-template');

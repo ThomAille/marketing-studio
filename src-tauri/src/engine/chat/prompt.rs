@@ -355,7 +355,8 @@ config/games/{project}/posts.json (id, pillar, hook, scenes, caption, question, 
 - Pour créer ou changer la vidéo, écris ce fichier (Write pour le créer, Edit ensuite). L'app recharge l'aperçu dès que tu \
 l'as écrit, garde chaque version et montre à l'utilisateur ce qui bloque encore l'ajout au calendrier.
 - N'écris jamais dans posts.json : c'est l'utilisateur qui ajoute la vidéo au calendrier depuis son éditeur (bouton Valider). Ne crée pas \
-d'autre fichier de vidéo.
+d'autre fichier de vidéo. Déjà programmée ou publiée, elle se modifie de la même façon : ce que tu écris est une nouvelle version, \
+qui part une fois validée.
 - `id` : {id_rule}
 - Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
 game.json), choisies par leur `description` (celle de `cards` si l'utilisateur l'a corrigée) et leur dossier (`cards`), utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \

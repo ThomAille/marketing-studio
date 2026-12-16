@@ -124,8 +124,10 @@ impl<E: Fn(ChatEvent)> Turn<'_, E> {
             return self.write(control_response(&id, deny("Personne ne peut répondre à cette question ici."))).await;
         }
         let decision = rights::decide(self.mode, &tool, &input, &self.ws.root, &rights::patterns(self.ws));
-        let Decision::Ask { warning, suggestion } = decision else {
-            return self.write(control_response(&id, allow(&input))).await;
+        let (warning, suggestion) = match decision {
+            Decision::Allow => return self.write(control_response(&id, allow(&input))).await,
+            Decision::Refuse(why) => return self.write(control_response(&id, deny(why))).await,
+            Decision::Ask { warning, suggestion } => (warning, suggestion),
         };
         if !self.interactive {
             let refusal = "Personne ne peut valider ici (ligne de commande) : propose le changement en texte.";

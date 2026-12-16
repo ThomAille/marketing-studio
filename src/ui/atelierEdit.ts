@@ -4,6 +4,7 @@ import { A, fail, hooks, projectId } from './atelierState';
 import { noteTag } from './atelierView';
 import { sendChat } from './chat';
 import { chat } from './chatState';
+import { dateShort } from './format';
 import { currentProject, toast } from './state';
 import { autoVoice } from './atelierVoice';
 import { templateName } from './templates';
@@ -170,9 +171,11 @@ export async function toCalendar(kind: string) {
   if (!d || !A.open) return;
   try {
     const postId = await atelierApi.toCalendar(projectId(), A.open, kind !== 'end');
-    toast(kind === 'approve' ? 'Validée : elle entre dans la file d’attente.' : kind === 'update' ? 'Calendrier mis à jour.' : kind === 'next' ? 'Ajoutée : elle part au prochain créneau libre.' : 'Ajoutée à la fin de la réserve.');
     void api.render(projectId(), postId).catch(() => {});
     await Promise.all([hooks.loadDetail(), hooks.refresh()]);
+    // Dire quand et où la retrouver : validée, elle quitte « À valider ».
+    const at = A.detail?.postId === postId ? A.detail.slot : null;
+    toast(`Validée${at ? ` : elle part le ${dateShort(at)}` : ', en attente d’un créneau libre'}. Elle est dans Contenus, colonne « Prêts ».`);
   } catch (e) {
     fail(e);
   }

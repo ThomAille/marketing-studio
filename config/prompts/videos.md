@@ -12,12 +12,14 @@ Deux règles avant tout :
 | Fichier | Ce qu'il contient | Qui l'écrit |
 |---|---|---|
 | `config/games/<projet>/atelier/<id>.json` | Une vidéo ouverte dans son éditeur : UN post | Toi, dans la conversation de cette vidéo |
-| `config/games/<projet>/posts.json` | La réserve : une liste de posts | Toi, depuis Discuter ; jamais depuis l'éditeur d'une vidéo |
+| `config/games/<projet>/posts.json` | La réserve : une liste de posts | Toi, depuis Discuter, pour une vidéo pas encore partie ; jamais depuis l'éditeur d'une vidéo |
 | `config/games/<projet>/video-styles.json` | Les écrans : la mise en page de l'accroche, des scènes et de l'écran de fin | Toi, sur demande ; l'utilisateur, à la souris |
 | `config/games/<projet>/models.json` | Les modèles : un nom, quand s'en servir, des écrans et un montage | Toi, sur demande ; l'utilisateur, dans Identité |
 | `config/games/<projet>/media.json` | Les visuels et les clips décrits, avec leurs cadrages et leurs passages | L'app seule : lis-le, n'y écris jamais |
 
 Lis toujours le fichier avant de le modifier, et garde tel quel ce que tu ne changes pas.
+
+Modifier une vidéo, c'est en faire une nouvelle version, même déjà publiée : l'app garde les versions et n'a qu'une fiche par contenu. Ne crée jamais de copie, et n'efface jamais un de ces fichiers (`studio retirer` met un contenu à la corbeille).
 
 ## 2. Une vidéo
 
