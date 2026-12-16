@@ -101,7 +101,7 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
     nets: p.platforms.filter((n) => VIDEO_NETS.has(n)),
     step,
     stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync ? 'nouvelle version' : d.slot && (step === 'programme' || step === 'publie') ? dateShort(d.slot) : '',
-    versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Revenir à une version (la version actuelle reste dans la liste)">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
+    versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Choisis une version pour y aller. Rien ne s’ajoute à la liste tant que tu ne changes rien.">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
     story: d.postId || d.publishedPost
       ? `data-story-from="${esc(`${p.id}|video:${p.id}/${d.postId ?? d.publishedPost}`)}" title="Une story Instagram avec la vidéo du calendrier, telle qu’elle est montée (60 s au plus) : elle s’ouvre à côté, à retoucher puis valider"`
       : 'disabled title="Mets d’abord la vidéo au calendrier (Valider) : la story reprend sa vidéo montée"',

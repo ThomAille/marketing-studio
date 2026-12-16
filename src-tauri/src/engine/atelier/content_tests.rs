@@ -226,6 +226,42 @@ async fn a_lost_file_comes_back_from_its_last_version() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+/// Choisir une version y mène sans en ajouter ; la suivante naît de la retouche d'après.
+#[test]
+fn going_back_to_a_version_adds_nothing() {
+    let (tmp, ws, project) = project("back");
+    let id = open_post(&ws, &project, "duel").unwrap();
+    edit(&ws, &project, &id, "Deux");
+    edit(&ws, &project, &id, "Trois");
+    let seen = || {
+        let d = detail(&ws, &project, &id).unwrap();
+        (d.versions.iter().map(|v| v.n).collect::<Vec<_>>(), d.current, d.post.unwrap()["caption"].as_str().unwrap().to_string())
+    };
+    assert_eq!(seen(), (vec![1, 2, 3], Some(3), "Trois".into()));
+    atelier::restore(&ws, &project, &id, 2).unwrap();
+    assert_eq!(seen(), (vec![1, 2, 3], Some(2), "Deux".into()));
+    // Un fichier perdu revient à la version où l'on était, pas à la plus récente.
+    fs::remove_file(atelier::work_file(&ws, &project, &id)).unwrap();
+    assert_eq!(seen(), (vec![1, 2, 3], Some(2), "Deux".into()));
+    // ⌘Z retrouve la version qui dit la même chose.
+    edit(&ws, &project, &id, "Trois");
+    assert_eq!(seen(), (vec![1, 2, 3], Some(3), "Trois".into()));
+    atelier::restore(&ws, &project, &id, 2).unwrap();
+    edit(&ws, &project, &id, "Quatre");
+    assert_eq!(seen(), (vec![1, 2, 3, 4], Some(4), "Quatre".into()));
+    assert!(atelier::restore(&ws, &project, &id, 9).is_err());
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// Les copies qu'ajoutait un retour en arrière jusqu'à la 0.7.0 s'enlèvent.
+#[test]
+fn copies_made_by_going_back_are_removed() {
+    let version = |n: u32, label: Option<&str>, hook: &str| atelier::Version { n, at: Utc::now(), by: "toi".into(), label: label.map(String::from), post: serde_json::json!({ "hook": hook }) };
+    let mut meta = Meta { versions: vec![version(1, None, "a"), version(2, None, "b"), version(3, Some("Retour à la version 1"), "a")], ..Meta::default() };
+    meta.tidy();
+    assert_eq!((meta.versions.len(), meta.shown().map(|v| v.n)), (2, Some(1)));
+}
+
 #[test]
 fn versions_are_told_by_their_name() {
     for (id, of) in [("duel-bis", Some("duel")), ("duel-bis-3", Some("duel")), ("duel-v2", Some("duel")), ("bisou", None), ("nouvelle-video-1", None), ("avent-vin", None)] {

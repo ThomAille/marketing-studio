@@ -67,11 +67,42 @@ struct Meta {
     validated_at: Option<DateTime<Utc>>,
     #[serde(default)]
     versions: Vec<Version>,
+    /// La version où l'on est revenu ; absente : la dernière.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current: Option<u32>,
     #[serde(default)]
     notes: Vec<Note>,
     /// Le modèle de vidéo dont c'est l'exemple caché (model.rs) : hors des contenus, jamais au calendrier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
+}
+
+impl Meta {
+    /// La version qu'on a sous les yeux.
+    fn shown(&self) -> Option<&Version> {
+        self.current.and_then(|n| self.versions.iter().find(|v| v.n == n)).or(self.versions.last())
+    }
+
+    fn go(&mut self, n: u32) {
+        self.current = Some(n).filter(|n| self.versions.last().is_some_and(|v| v.n != *n));
+    }
+
+    /// Jusqu'à la 0.7.0, revenir à une version la recopiait à la fin (« Retour à la version 3 ») : ces copies s'enlèvent.
+    fn tidy(&mut self) {
+        let copy_of = |v: &Version, all: &[Version]| {
+            let n: u32 = v.label.as_deref()?.strip_prefix("Retour à la version ")?.parse().ok()?;
+            all.iter().find(|o| o.n == n && o.n < v.n && same_content(&o.post, &v.post)).map(|o| o.n)
+        };
+        // Les plus récentes d'abord : la copie d'une copie mène à l'originale.
+        for i in (0..self.versions.len()).rev() {
+            let Some(n) = copy_of(&self.versions[i], &self.versions) else { continue };
+            let here = self.shown().is_some_and(|v| v.n == self.versions[i].n);
+            self.versions.remove(i);
+            if here {
+                self.go(n);
+            }
+        }
+    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -138,7 +169,9 @@ fn write_atomic(path: &PathBuf, text: &str) -> Result<()> {
 fn load_meta(ws: &Workspace, project: &str, id: &str) -> Result<Meta> {
     let path = meta_file(ws, project, id);
     let text = fs::read_to_string(&path).with_context(|| format!("Lecture de {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("Suivi illisible : {}", path.display()))
+    let mut meta: Meta = serde_json::from_str(&text).with_context(|| format!("Suivi illisible : {}", path.display()))?;
+    meta.tidy();
+    Ok(meta)
 }
 
 fn save_meta(ws: &Workspace, project: &str, id: &str, meta: &Meta) -> Result<()> {
@@ -166,14 +199,14 @@ fn read_work(ws: &Workspace, project: &str, id: &str) -> Result<Option<Value>> {
     Ok(Some(value))
 }
 
-/// Le fichier de travail ; s'il a disparu (effacé hors de l'app) alors que le suivi a des versions, la
-/// dernière le remet : une vidéo ne se vide jamais, elle se retire (`remove`).
+/// Le fichier de travail ; s'il a disparu (effacé hors de l'app) alors que le suivi a des versions, celle
+/// où l'on était le remet : une vidéo ne se vide jamais, elle se retire (`remove`).
 fn work_or_last(ws: &Workspace, project: &str, id: &str, meta: &Meta) -> Result<Option<Value>> {
     let found = read_work(ws, project, id)?;
-    match (&found, meta.versions.last()) {
-        (None, Some(last)) => {
-            write_work(ws, project, id, &last.post)?;
-            Ok(Some(last.post.clone()))
+    match (&found, meta.shown()) {
+        (None, Some(v)) => {
+            write_work(ws, project, id, &v.post)?;
+            Ok(Some(v.post.clone()))
         }
         _ => Ok(found),
     }
@@ -210,10 +243,18 @@ fn same_content(a: &Value, b: &Value) -> bool {
     bare(a) == bare(b)
 }
 
+/// Garde cette version si elle diffère de celle qu'on a sous les yeux. Si une autre version dit déjà la même
+/// chose (⌘Z), on s'y place au lieu de la refaire.
 fn push_version(meta: &mut Meta, by: &str, label: Option<String>, post: Value) -> bool {
-    if meta.versions.last().is_some_and(|v| same_content(&v.post, &post)) {
+    if meta.shown().is_some_and(|v| same_content(&v.post, &post)) {
         return false;
     }
+    if let Some(n) = meta.versions.iter().rev().find(|v| same_content(&v.post, &post)).map(|v| v.n) {
+        meta.go(n);
+        meta.updated_at = Some(Utc::now());
+        return true;
+    }
+    meta.current = None;
     let n = meta.versions.last().map_or(1, |v| v.n + 1);
     meta.versions.push(Version { n, at: Utc::now(), by: by.into(), label, post });
     if meta.versions.len() > MAX_VERSIONS {
@@ -252,6 +293,7 @@ pub fn save_post(ws: &Workspace, project: &str, id: &str, mut post: Value, label
     save_meta(ws, project, id, &meta)
 }
 
+/// Revient à une version : rien ne s'ajoute à la liste tant qu'on n'y change rien.
 pub fn restore(ws: &Workspace, project: &str, id: &str, n: u32) -> Result<()> {
     check(ws, project, id)?;
     let mut meta = load_meta(ws, project, id)?;
@@ -259,8 +301,13 @@ pub fn restore(ws: &Workspace, project: &str, id: &str, n: u32) -> Result<()> {
     if let Some(pid) = &meta.post_id {
         post["id"] = Value::String(pid.clone());
     }
+    // Ce qu'aucune version ne garde encore (un fichier écrit hors de l'app) ne se perd pas.
+    if let Ok(Some(work)) = read_work(ws, project, id) {
+        push_version(&mut meta, "toi", Some(format!("Avant la version {n}")), work);
+    }
     write_work(ws, project, id, &post)?;
-    push_version(&mut meta, "toi", Some(format!("Retour à la version {n}")), post);
+    meta.go(n);
+    meta.updated_at = Some(Utc::now());
     save_meta(ws, project, id, &meta)
 }
 
@@ -289,7 +336,7 @@ pub fn after_turn(ws: &Workspace, context: &str) -> Option<String> {
         },
         Err(e) => format!("{e:#}"),
     };
-    let message = match meta.versions.last() {
+    let message = match meta.shown() {
         Some(v) => {
             let _ = write_work(ws, project, id, &v.post);
             format!("La vidéo écrite n'avait pas le format d'un post ({problem}) : elle est revenue à la version {}.", v.n)

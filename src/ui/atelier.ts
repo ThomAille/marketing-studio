@@ -428,7 +428,21 @@ export async function initAtelier(refresh: () => Promise<void>) {
     const t = ev.target as HTMLInputElement;
     if (onStyleChange(t) || onCoverChange(t)) return;
     if (t.matches('[data-atelier-version]') && A.open) {
-      return void atelierApi.restore(projectId(), A.open, Number(t.value)).then((d) => ((A.detail = d), renderAtelier())).catch(fail);
+      const before = A.detail?.post;
+      return void atelierApi.restore(projectId(), A.open, Number(t.value)).then(
+        (d) => {
+          // ⌘Z revient à la version d'où l'on vient.
+          if (before) A.undo = [...A.undo.slice(-59), before];
+          A.detail = d;
+          renderAtelier();
+        },
+        (e) => {
+          fail(e);
+          // La liste revient sur la version où l'on est resté.
+          painted.delete($('#atelier-bar')!);
+          renderAtelier();
+        },
+      );
     }
     const scene = t.dataset.sceneField;
     if (scene) {

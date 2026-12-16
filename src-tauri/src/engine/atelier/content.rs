@@ -185,7 +185,7 @@ pub(super) fn follow(ws: &Workspace, project: &str, id: &str, meta: &mut Meta, p
     if !same_post(&work, saved) {
         let waiting = match &meta.calendar {
             Some(before) => mark_of(&work, &saved.id).as_ref() != Some(before),
-            None => !meta.versions.last().is_some_and(|v| v.by == "calendrier" && same_content(&v.post, &work)),
+            None => !meta.shown().is_some_and(|v| v.by == "calendrier" && same_content(&v.post, &work)),
         };
         if waiting {
             return Ok(());
