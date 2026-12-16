@@ -1,8 +1,9 @@
 import type { Project } from './api';
 import { stylesApi, type Detail } from './atelierApi';
 import { save } from './atelierEdit';
+import { pickCoverImage } from './atelierPick';
 import { A, fail, hooks, projectId } from './atelierState';
-import { loadStyles, pushUndo, screenOf } from './atelierStyle';
+import { loadStyles, screenOf } from './atelierStyle';
 import { coverElProps } from './atelierStyleView';
 import { sceneStart } from './atelierView';
 import { fileUrl } from './format';
@@ -42,11 +43,11 @@ export function coverGroup(p: Project, d: Detail): string {
       : '';
     body = `${strip}
       <label class="vs-row"><span>Moment</span><input type="range" min="0" max="${Math.max(0.1, seconds(d) - 0.1).toFixed(1)}" step="0.1" value="${at}" data-cover-slider /><output>${at.toFixed(1)} s</output></label>
-      <p class="muted small-text">L’aperçu montre l’image choisie. Sans choix, la première image de la vidéo (l’accroche).</p>`;
+      <p class="muted small-text">L’aperçu montre l’image choisie. Sans choix, la première image de la vidéo (l’accroche). Pour y poser une image ou un texte, passe à « Une couverture dessinée ».</p>`;
   } else if (cat) {
     const editingCover = A.screen === 'cover';
-    body = `<p class="muted small-text">L’image de la scène 1 et l’accroche, dans le cadre que la grille de ton profil montre (3:4, au milieu).</p>
-      <div class="row">${editingCover ? `<button class="small" data-cover-edit="off">${icon('check', 13)} Revenir à la vidéo</button>` : `<button class="small primary" data-cover-edit="on">${icon('hand', 13)} Retoucher sur l’aperçu</button>`}
+    body = `<p class="muted small-text">L’image de la scène 1, l’accroche et ce que tu y poses, dans le cadre que la grille de ton profil montre (3:4, au milieu).</p>
+      <div class="row">${editingCover ? `<button class="small" data-cover-edit="off">${icon('check', 13)} Revenir à la vidéo</button>` : `<button class="small primary" data-cover-edit="on">${icon('hand', 13)} Retoucher sur l’aperçu</button><button class="small" data-cover-act="image">${icon('image', 13)} Ajouter une image</button>`}
         <button class="ghost small" data-cover-act="project" title="Les vidéos qui choisissent une couverture dessinée partiront avec celle-ci">Garder pour le projet</button>
         ${post.cover?.elements ? `<button class="ghost small" data-cover-act="reset">Reprendre celle du projet</button>` : ''}</div>
       ${editingCover ? coverElProps(d, cat) : ''}`;
@@ -66,13 +67,20 @@ function editCover(on: boolean) {
   hooks.render();
 }
 
+/** Les réglages du calque qu'on vient de choisir sur la couverture : ils viennent sous les yeux, au milieu de la Publication. */
+let shown: string | null = null;
+export function revealCoverEl(side: HTMLElement | null) {
+  const props = A.tab === 'texts' ? side?.querySelector('.vs-props') : null;
+  if (props && A.el !== shown) props.scrollIntoView({ block: 'nearest' });
+  shown = props ? A.el : null;
+}
+
 export function onCoverClick(t: HTMLElement): boolean {
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
   const d = A.detail;
   if (!d?.post) return false;
   const kind = data('data-cover-kind');
   if (kind) {
-    pushUndo(d.post);
     void save((post) => {
       post.cover = kind === 'dessin' ? { kind: 'dessin', ...(post.cover?.elements ? { elements: post.cover.elements } : {}) } : { kind: 'image', ...(post.cover?.at ? { at: post.cover.at } : {}) };
     }, kind === 'dessin' ? 'Couverture dessinée' : 'Couverture : une image de la vidéo').then(() => editCover(kind === 'dessin'));
@@ -83,8 +91,8 @@ export function onCoverClick(t: HTMLElement): boolean {
   const edit = data('data-cover-edit');
   if (edit) return editCover(edit === 'on'), true;
   const act = data('data-cover-act');
+  if (act === 'image') return pickCoverImage(), true;
   if (act === 'reset') {
-    pushUndo(d.post);
     void save((post) => void (post.cover = { kind: 'dessin' }), 'Couverture du projet');
     return true;
   }

@@ -20,6 +20,9 @@ pub const EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm", "mkv", "avi"];
 pub const MAX_SECONDS: f64 = 600.0;
 /// La plus longue scène tirée d'un clip.
 pub const MAX_SCENE_SECONDS: f64 = 10.0;
+/// La vitesse d'un clip dans une scène, du ralenti à l'accéléré.
+pub const MIN_SPEED: f64 = 0.25;
+pub const MAX_SPEED: f64 = 4.0;
 /// Dossier partagé par les langues d'un projet (data/assets/_clips) : un clip n'est préparé qu'une fois.
 pub const CLIPS_DIR: &str = "_clips";
 

@@ -13,6 +13,7 @@ const Visual: React.FC<{ scene: SceneInput; style: React.CSSProperties }> = ({ s
     <OffthreadVideo
       src={asset(scene.src)}
       trimBefore={Math.round(scene.video.start * fps)}
+      playbackRate={scene.video.speed ?? 1}
       muted={scene.video.muted}
       volume={0.9}
       style={{ ...style, objectFit: 'fill' }}

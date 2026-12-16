@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
-use super::assets::Manifest;
+use super::assets::{self, Manifest};
 use super::carousel::backdrop;
 use super::carousel::element::{self, Element};
 use super::config::{Game, Post};
@@ -352,10 +352,32 @@ pub fn used(ws: &Workspace, project: &str) -> BTreeMap<String, usize> {
     out
 }
 
+/// Les images que cette vidéo pose elle-même sur ses écrans, ses scènes ou sa couverture (logo compris).
+fn pictures(post: &Post) -> impl Iterator<Item = &str> {
+    let layout = post.layout.iter().flat_map(|l| [&l.hook, &l.scene, &l.end].into_iter().flatten().chain(l.only.values())).flat_map(|s| &s.elements);
+    let blocks = post.scenes.iter().flat_map(|s| &s.blocks);
+    layout.chain(blocks).chain(cover_elements(post)).filter_map(|e| e.src.as_deref())
+}
+
+fn cover_elements(post: &Post) -> impl Iterator<Item = &Element> {
+    post.cover.iter().filter(|c| c.kind == "dessin").flat_map(|c| c.elements.iter().flatten())
+}
+
+/// Cette vidéo montre ce visuel de la médiathèque, désigné par son id ou par son fichier : dans une scène, ou posé dessus.
+pub fn shows(post: &Post, id: &str, file: &str) -> bool {
+    post.scenes.iter().any(|s| s.image == id) || pictures(post).any(|src| src == id || src == file)
+}
+
+/// Les images de la couverture dessinée que la médiathèque n'a pas (supprimées, ou mal nommées) ; un clip n'en est pas une.
+pub fn cover_unknown<'a>(game: &Game, post: &'a Post) -> Vec<&'a str> {
+    let known = |src: &str| src == "@logo" || src.starts_with(super::config::GENERATED) || src.starts_with(super::config::IMPORTED) || game.images.get(src).is_some_and(|d| d.video.is_none());
+    cover_elements(post).filter(|e| !e.hidden).filter_map(|e| e.src.as_deref()).filter(|src| !known(src)).collect()
+}
+
 // ------------------------------------------------------------------ pour le rendu
 
 /// Les couleurs, tailles, compte et images que les éléments désignent par leur nom.
-fn look(game: &Game, manifest: &Manifest, screens: &[&[Element]]) -> Value {
+fn look(ws: &Workspace, game: &Game, manifest: &Manifest, screens: &[&[Element]]) -> Value {
     let b = &game.brand;
     let handle = b.handle.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(String::from).unwrap_or_else(|| super::carousel::render::handle(game, "instagram"));
     let mut images = BTreeMap::new();
@@ -367,8 +389,8 @@ fn look(game: &Game, manifest: &Manifest, screens: &[&[Element]]) -> Value {
         }
         let Some(src) = e.src.as_deref() else { continue };
         let id = if src == "@logo" { game.end_card.icon.as_deref() } else { Some(src) };
-        if let Some(entry) = id.and_then(|id| manifest.get(id)) {
-            images.insert(src.to_string(), entry.path.clone());
+        if let Some(path) = id.and_then(|id| manifest.get(id).map(|entry| entry.path.clone()).or_else(|| assets::sync_file(ws, game, id))) {
+            images.insert(src.to_string(), path);
         }
     }
     json!({
@@ -385,8 +407,9 @@ fn look(game: &Game, manifest: &Manifest, screens: &[&[Element]]) -> Value {
 }
 
 /// Ce que la vidéo d'un post ajoute aux props du rendu : `style` (ses écrans, s'il a un style ou des retouches),
-/// `cover` (sa couverture, si elle en a une), et `look` (ce que leurs éléments désignent par leur nom). Rien pour
-/// une vidéo sans style ni couverture : ses props, donc son empreinte, ne changent pas.
+/// `cover` (sa couverture, si elle en a une), et `look` (ce que leurs éléments, et les blocs de texte des scènes,
+/// désignent par leur nom). Rien pour une vidéo sans style, ni couverture, ni bloc : ses props, donc son empreinte,
+/// ne changent pas.
 pub fn props(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest, total_frames: u32) -> Option<Value> {
     let p = load(ws, &game.id);
     // « modele » : la vidéo garde son modèle, même quand le projet a un style par défaut.
@@ -415,11 +438,17 @@ pub fn props(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest, tota
             out.insert("cover".into(), json!({ "kind": "dessin", "elements": list }));
         }
     }
-    if out.is_empty() {
+    // Les blocs de texte d'une scène se dessinent avec les mêmes noms (couleurs, tailles, images), style ou pas.
+    let blocks: Vec<Vec<Element>> = post.scenes.iter().filter(|s| !s.blocks.is_empty()).map(|s| s.blocks.clone()).collect();
+    if out.is_empty() && blocks.is_empty() {
         return None;
     }
+    for mut list in blocks {
+        element::normalize(&mut list);
+        lists.push(list);
+    }
     let refs: Vec<&[Element]> = lists.iter().map(Vec::as_slice).collect();
-    out.insert("look".into(), look(game, manifest, &refs));
+    out.insert("look".into(), look(ws, game, manifest, &refs));
     Some(Value::Object(out))
 }
 
@@ -448,7 +477,7 @@ pub fn catalog(ws: &Workspace, project: &str) -> Catalog {
     let all: Vec<VideoStyle> = p.styles.iter().cloned().chain(base().iter().cloned()).collect();
     let mut lists: Vec<&[Element]> = all.iter().flat_map(|t| [t.hook.elements.as_slice(), t.scene.elements.as_slice(), t.end.elements.as_slice()]).collect();
     lists.push(&cover_design);
-    let look = game.as_ref().map(|g| look(g, &super::assets::read_manifest(ws, &g.unit()), &lists)).unwrap_or(Value::Null);
+    let look = game.as_ref().map(|g| look(ws, g, &assets::read_manifest(ws, &g.unit()), &lists)).unwrap_or(Value::Null);
     let colors = game
         .as_ref()
         .map(|g| {
@@ -471,7 +500,7 @@ pub fn catalog(ws: &Workspace, project: &str) -> Catalog {
 }
 
 mod guide;
-pub use guide::guide;
+pub use guide::{brief, guide};
 
 #[cfg(test)]
 mod tests;

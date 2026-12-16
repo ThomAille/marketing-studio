@@ -23,12 +23,13 @@ Ton du jeu (à adapter aux usages de la langue visée) : {{TONE}}
 - Une énigme doit rester solvable avec ce que montrent les captures ; ne donne pas la réponse dans une énigme.
 - N'invente rien : ni chiffre, ni avis, ni récompense, ni fonctionnalité, ni promesse.
 - Mets entre *astérisques* les 1 à 3 mots à colorer, comme dans l'original.
-- Pas d'emoji dans `hook` ni dans `texts` (la police ne les affiche pas). Un ou deux dans `caption`, c'est bien.
+- Pas d'emoji dans `hook`, dans `texts` ni dans `blocks` (la police ne les affiche pas). Un ou deux dans `caption`, c'est bien.
 
 ## Format de chaque traduction
 - `id` : celui du post d'origine, sans le changer.
 - `hook` : l'accroche, 70 caractères max.
 - `texts` : un texte par scène, dans l'ordre des scènes du post d'origine, autant d'éléments qu'il a de scènes. Le premier est toujours `null` (l'accroche s'affiche sur la scène 1) ; `null` aussi pour une scène sans texte dans l'original. 90 caractères max, idéalement moins de 50.
+- `blocks` : seulement si le post d'origine en a (les blocs de texte posés en plus sur ses scènes) : la même liste de listes, une par scène, avec autant de textes dans chacune et dans le même ordre ; 90 caractères max par texte. N'écris pas ce champ pour un post qui n'en a pas.
 - `caption` : la légende (2 à 4 phrases, 400 caractères max), sans hashtag.
 - `question` : la question qui pousse à commenter.
 - `hashtags` : 2 ou 3 hashtags de niche utilisés par ce public (sans tiret ni espace) ; ceux de la marque ({{BRAND_TAGS}}) sont ajoutés automatiquement.
@@ -38,4 +39,4 @@ Ton du jeu (à adapter aux usages de la langue visée) : {{TONE}}
 {{POSTS}}
 
 ## Ta réponse
-Adapte les {{COUNT}} posts. Réponds UNIQUEMENT par un tableau JSON valide de {{COUNT}} objets `{ "id", "hook", "texts", "caption", "question", "hashtags", "youtubeTitle" }`, sans texte avant ni après, sans bloc de code.
+Adapte les {{COUNT}} posts. Réponds UNIQUEMENT par un tableau JSON valide de {{COUNT}} objets `{ "id", "hook", "texts", "caption", "question", "hashtags", "youtubeTitle" }` (avec `"blocks"` pour ceux qui en ont), sans texte avant ni après, sans bloc de code.

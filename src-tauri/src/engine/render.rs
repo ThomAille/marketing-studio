@@ -11,9 +11,10 @@ use tokio::process::Command;
 
 use super::assets::{self, Manifest};
 use super::bins;
+use super::carousel::element::{self, Element};
 use super::config::{Game, Post, Scene, VideoDef, Zone};
 use super::journal::Logger;
-use super::media::video::MAX_SCENE_SECONDS;
+use super::media::video::{MAX_SCENE_SECONDS, MAX_SPEED, MIN_SPEED};
 use super::soundtrack;
 use super::state::{self, key, PostState, RenderInfo};
 use super::voice;
@@ -26,6 +27,8 @@ const DEFAULT_SCENE_SECONDS: f64 = 2.8;
 /// Un clip sans passage choisi : ses premières secondes.
 const DEFAULT_CLIP_SECONDS: f64 = 4.0;
 const END_CARD_FRAMES: u32 = 81;
+/// Le plus gros zoom d'un cadrage fait à la main.
+const MAX_CROP_ZOOM: f64 = 5.0;
 
 pub struct RenderJob {
     pub key: String,
@@ -78,16 +81,43 @@ fn pick_music(ws: &Workspace, project: &str, post_key: &str) -> Result<Option<St
     Ok(Some(rel))
 }
 
-/// Le passage d'un clip joué par une scène : (début, durée) en secondes, dans les limites du clip.
+/// La vitesse d'un clip dans une scène : 1 si elle n'en dit rien.
+pub fn speed_of(scene: &Scene) -> f64 {
+    scene.speed.filter(|s| s.is_finite()).map(|s| (s.clamp(MIN_SPEED, MAX_SPEED) * 100.0).round() / 100.0).unwrap_or(1.0)
+}
+
+/// Un bloc dit son propre texte : les rôles `text` et `number` lui feraient montrer celui de la scène, ou son numéro.
+/// Il garde l'allure que ce rôle lui donnait.
+fn own_words(b: &mut Element) {
+    if matches!(b.role.as_deref(), Some("text" | "number")) {
+        b.size = b.size.or(Some(element::default_size(b.role.as_deref())));
+        b.font = b.font.take().or_else(|| element::title_font(b).then(|| "titre".to_string()));
+        b.role = None;
+    }
+}
+
+/// Le cadrage fait à la main pour une scène, dans les limites de l'image.
+fn crop_of(scene: &Scene) -> Option<Zone> {
+    scene.crop.as_ref().filter(|c| [c.x, c.y, c.zoom].iter().all(|v| v.is_finite())).map(|c| Zone {
+        x: c.x.clamp(0.0, 1.0),
+        y: c.y.clamp(0.0, 1.0),
+        zoom: c.zoom.clamp(1.0, MAX_CROP_ZOOM),
+        fit: c.fit.clone().filter(|f| f == "contain" || f == "cover"),
+    })
+}
+
+/// Le passage d'un clip joué par une scène : (début dans le clip, durée à l'écran) en secondes, dans les limites du
+/// clip. Accéléré, un même passage dure moins longtemps à l'écran ; ralenti, plus longtemps.
 pub fn clip_window(v: &VideoDef, duration: f64, scene: &Scene) -> (f64, f64) {
+    let speed = speed_of(scene);
     let moment = match (&scene.moment, scene.start) {
         (Some(name), _) => v.moments.get(name),
         (None, None) => v.ordered().first().map(|(_, m)| *m),
         (None, Some(_)) => None,
     };
-    let start = scene.start.or(moment.map(|m| m.start)).unwrap_or(0.0).clamp(0.0, (duration - 1.2).max(0.0));
-    let natural = moment.map(|m| m.end - m.start).unwrap_or(DEFAULT_CLIP_SECONDS);
-    let seconds = scene.seconds.unwrap_or(natural).clamp(1.2, MAX_SCENE_SECONDS).min((duration - start).max(1.2));
+    let start = scene.start.or(moment.map(|m| m.start)).unwrap_or(0.0).clamp(0.0, (duration - 1.2 * speed).max(0.0));
+    let natural = moment.map(|m| m.end - m.start).unwrap_or(DEFAULT_CLIP_SECONDS) / speed;
+    let seconds = scene.seconds.unwrap_or(natural).clamp(1.2, MAX_SCENE_SECONDS).min(((duration - start) / speed).max(1.2));
     ((start * 100.0).round() / 100.0, (seconds * 10.0).round() / 10.0)
 }
 
@@ -102,12 +132,8 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
     for (i, scene) in post.scenes.iter().enumerate() {
         let asset = entry(&scene.image)?;
         let def = game.images.get(&scene.image).ok_or_else(|| anyhow!("{} : image « {} » inconnue", post.id, scene.image))?;
-        let focus = scene.zone.as_ref().and_then(|z| def.zones.get(z)).or_else(|| def.zones.values().next()).cloned().unwrap_or(Zone {
-            x: 0.5,
-            y: 0.5,
-            zoom: 1.0,
-            fit: None,
-        });
+        let named = || scene.zone.as_ref().and_then(|z| def.zones.get(z)).or_else(|| def.zones.values().next()).cloned();
+        let focus = crop_of(scene).or_else(named).unwrap_or(Zone { x: 0.5, y: 0.5, zoom: 1.0, fit: None });
         let clip_len = def.video.as_ref().map(|v| asset.duration.unwrap_or(v.duration));
         let clip = def.video.as_ref().zip(clip_len).map(|(v, len)| clip_window(v, len, scene));
         let seconds = match &clip {
@@ -119,7 +145,7 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
         if let Some((_, said_secs)) = &said {
             // La scène dure au moins sa phrase, sans dépasser la fin du clip ni 10 secondes.
             let room = match (clip, clip_len) {
-                (Some((start, _)), Some(len)) => len - start,
+                (Some((start, _)), Some(len)) => ((len - start) / speed_of(scene)).min(MAX_SCENE_SECONDS),
                 _ => MAX_SCENE_SECONDS,
             };
             let need = voice::LEAD_FRAMES + (said_secs * FPS).ceil() as u32 + voice::TAIL_FRAMES;
@@ -142,6 +168,17 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
         // Seulement pour un clip : les vidéos faites d'images ne changent pas.
         if let Some((start, _)) = clip {
             item["video"] = json!({ "start": start, "muted": scene.sound != Some(true), "poster": asset.poster });
+            let speed = speed_of(scene);
+            if speed != 1.0 {
+                item["video"]["speed"] = json!(speed);
+            }
+        }
+        // De même, les blocs de texte de la scène : seulement s'il y en a.
+        if !scene.blocks.is_empty() {
+            let mut blocks = scene.blocks.clone();
+            element::normalize(&mut blocks);
+            blocks.iter_mut().for_each(own_words);
+            item["blocks"] = json!(blocks);
         }
         scenes.push(item);
     }
@@ -310,5 +347,44 @@ mod tests {
         assert_eq!(clip_window(&v, 12.0, &scene(Some("victoire"), Some(10.0), Some(6.0))), (10.0, 2.0));
         assert_eq!(clip_window(&v, 12.0, &scene(None, Some(30.0), None)), (10.8, 1.2));
         assert_eq!(clip_window(&v, 12.0, &scene(None, Some(2.0), Some(20.0))), (2.0, 10.0));
+    }
+
+    #[test]
+    fn a_clip_plays_faster_or_slower() {
+        let mut v = VideoDef { duration: 12.0, audio: true, ..Default::default() };
+        v.moments.insert("victoire".into(), Moment { start: 4.0, end: 8.0, description: String::new() });
+        let scene = |speed: f64, start: Option<f64>, seconds: Option<f64>| Scene { image: "clip".into(), start, seconds, speed: Some(speed), ..Default::default() };
+        // Deux fois plus vite, le passage de 4 s dure 2 s à l'écran ; à moitié vitesse, 8 s.
+        assert_eq!(clip_window(&v, 12.0, &scene(2.0, None, None)), (4.0, 2.0));
+        assert_eq!(clip_window(&v, 12.0, &scene(0.5, None, None)), (4.0, 8.0));
+        // La durée s'arrête à la fin du clip, comptée à cette vitesse.
+        assert_eq!(clip_window(&v, 12.0, &scene(2.0, Some(8.0), Some(5.0))), (8.0, 2.0));
+        assert_eq!(clip_window(&v, 12.0, &scene(2.0, Some(11.5), None)), (9.6, 1.2));
+        // Une vitesse hors limites y revient.
+        assert_eq!(speed_of(&scene(40.0, None, None)), MAX_SPEED);
+        assert_eq!(speed_of(&Scene::default()), 1.0);
+    }
+
+    #[test]
+    fn a_block_shows_its_own_words() {
+        let text = |role: Option<&str>| Element { kind: "text".into(), role: role.map(String::from), text: "12 €".into(), ..Default::default() };
+        let mut b = text(Some("number"));
+        own_words(&mut b);
+        assert_eq!((b.role, b.size, b.font.as_deref()), (None, Some(240.0), Some("titre")));
+        let mut b = Element { size: Some(50.0), font: Some("texte".into()), ..text(Some("text")) };
+        own_words(&mut b);
+        assert_eq!((b.role, b.size, b.font.as_deref()), (None, Some(50.0), Some("texte")));
+        let mut b = text(Some("handle"));
+        own_words(&mut b);
+        assert_eq!(b.role.as_deref(), Some("handle"));
+    }
+
+    #[test]
+    fn a_hand_made_crop_stays_inside_the_image() {
+        let crop = |x: f64, zoom: f64, fit: Option<&str>| Scene { crop: Some(Zone { x, y: 0.2, zoom, fit: fit.map(String::from) }), ..Default::default() };
+        assert_eq!(crop_of(&crop(1.4, 0.2, Some("plein"))), Some(Zone { x: 1.0, y: 0.2, zoom: 1.0, fit: None }));
+        assert_eq!(crop_of(&crop(0.3, 2.0, Some("contain"))).and_then(|c| c.fit).as_deref(), Some("contain"));
+        assert_eq!(crop_of(&crop(f64::NAN, 2.0, None)), None);
+        assert_eq!(crop_of(&Scene::default()), None);
     }
 }

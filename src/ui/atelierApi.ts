@@ -15,6 +15,12 @@ export type Scene = {
   moment?: string;
   start?: number;
   sound?: boolean;
+  /** Clip vidéo : sa vitesse (0.25 à 4) ; absente : normale. */
+  speed?: number;
+  /** Le cadrage fait à la main sur l'aperçu ; il passe avant `zone`. */
+  crop?: { x: number; y: number; zoom: number; fit?: string };
+  /** Les blocs de texte posés en plus sur cette scène, par-dessus le montage. */
+  blocks?: StyleElement[];
   /** Voix off : la phrase dite sur la scène, quand ce n'est pas son texte (l'accroche sur la première). */
   say?: string;
 };
@@ -77,13 +83,20 @@ export type DraftSummary = {
   hook: string | null;
   image: string | null;
   scenes: number;
+  /** Le début de la légende. */
+  caption: string;
   updatedAt: string | null;
   versions: number;
   openNotes: number;
   postId: string | null;
   validatedAt: string | null;
   inSync: boolean;
-  sent: boolean;
+  /** Sa fiche dans Contenus : une version en cours, pas encore validée. Sinon le contenu se montre par son post. */
+  shown: boolean;
+  /** La dernière fois que ce contenu est sorti, dans une version d'avant. */
+  published: string | null;
+  /** La version d'avant part à cette date si celle-ci n'est pas validée. */
+  leaving: string | null;
 };
 
 export type CalendarPost = {
@@ -91,10 +104,16 @@ export type CalendarPost = {
   hook: string;
   pillar: string;
   image: string | null;
+  caption: string;
   /** pending : écrite par Claude, attend ton accord (projet où tu valides) ; planned : validée, dans la file d'attente. */
   status: 'pending' | 'planned' | 'scheduled' | 'published' | 'failed' | 'skipped';
   slot: string | null;
-  draft: string | null;
+  /** Dans la file d'attente : le créneau libre qu'elle prendra. */
+  planned: string | null;
+  validatedAt: string | null;
+  /** Sa fiche dans Contenus : un contenu n'en a qu'une, celle de sa dernière version. */
+  shown: boolean;
+  published: string | null;
 };
 
 export type Listing = { drafts: DraftSummary[]; calendar: CalendarPost[] };
@@ -119,22 +138,26 @@ export type Detail = {
   problems: string[];
   preview: Preview | null;
   previewError: string | null;
-  versions: { n: number; at: string; by: string; label: string | null }[];
+  /** `state` : published (sortie sur les réseaux), validated (celle qui va partir). */
+  versions: { n: number; at: string; by: string; label: string | null; state: 'published' | 'validated' | null }[];
   current: number | null;
   notes: Note[];
   postId: string | null;
-  /** Le post du calendrier dont cette vidéo est la copie à retoucher. */
-  copyOf: string | null;
   validatedAt: string | null;
   inSync: boolean;
-  sent: boolean;
+  /** Où en est son post du calendrier, et quand il part ou est parti. */
+  status: CalendarPost['status'] | null;
+  slot: string | null;
+  /** La dernière fois que ce contenu est sorti, et le post de cette sortie. */
+  published: string | null;
+  publishedPost: string | null;
   /** Vidéo du calendrier qui attend ton accord : le bouton Valider le donne. */
   awaiting: boolean;
   /** Voix off : celle du projet (nom), le choix de la vidéo, et la phrase de chaque scène. */
   voice: VoiceState | null;
   /** Morceau à ajouter dans Instagram ou TikTok en publiant. */
   music: MusicPick | null;
-  /** Les autres conversations sur la même vidéo du calendrier : celle de la vidéo d'origine, des copies. */
+  /** Les conversations tenues sur ce contenu dans ses copies d'avant. */
   talks: Talk[];
   /** La vidéo d'exemple d'un modèle de vidéo : l'Atelier devient l'éditeur de ce modèle (atelierModel.ts). */
   model?: import('./blueprintApi').Blueprint | null;
@@ -150,7 +173,8 @@ export type VoiceState = { name: string | null; on: boolean; byTemplate: boolean
 export const atelierApi = {
   list: (gameId: string) => invoke<Listing>('atelier_list', { gameId }),
   create: (gameId: string) => invoke<string>('atelier_create', { gameId }),
-  openPost: (gameId: string, postId: string, duplicate: boolean) => invoke<string>('atelier_open_post', { gameId, postId, duplicate }),
+  /** Le contenu d'un post, publié ou non, à sa dernière version. */
+  openPost: (gameId: string, postId: string) => invoke<string>('atelier_open_post', { gameId, postId }),
   detail: (gameId: string, id: string) => invoke<Detail>('atelier_detail', { gameId, id }),
   save: (gameId: string, id: string, post: Post, label: string | null) => invoke<Detail>('atelier_save', { gameId, id, post, label }),
   restore: (gameId: string, id: string, n: number) => invoke<Detail>('atelier_restore', { gameId, id, n }),
@@ -159,5 +183,6 @@ export const atelierApi = {
   removeNote: (gameId: string, id: string, noteId: string) => invoke<Note[]>('atelier_note_remove', { gameId, id, noteId }),
   notesSent: (gameId: string, id: string, ids: string[]) => invoke<Note[]>('atelier_notes_sent', { gameId, id, ids }),
   toCalendar: (gameId: string, id: string, next: boolean) => invoke<string>('atelier_to_calendar', { gameId, id, next }),
-  remove: (gameId: string, id: string) => invoke<void>('atelier_remove', { gameId, id }),
+  /** Retire le contenu (corbeille) ; renvoie ce qui a été fait. */
+  remove: (gameId: string, id: string) => invoke<string>('atelier_remove', { gameId, id }),
 };

@@ -16,7 +16,7 @@ fn backgrounds(ws: &Workspace, project: &str) -> String {
     let effects = super::backdrop::EFFECTS.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ");
     let mut out = format!(
         "`background`, facultatif : clair, sombre, vive, accent (les couleurs de l'identité visuelle du projet), #rrggbb, `photo:<visuel>` \
-(une photo de la médiathèque en fond){}. `effect`, sur un fond de couleur : {effects}. `veil`, sur une photo de fond : de -0.85 (voile \
+(une photo de la médiathèque en fond, cadrée au besoin par `focus` [x, y] en % et `zoom` de 1 à 5, écrits à côté de `background`){}. `effect`, sur un fond de couleur : {effects}. `veil`, sur une photo de fond : de -0.85 (voile \
 clair, texte sombre) à 0.85 (voile sombre, texte clair) ; sans `veil`, l'app pose le plus léger qui rend le texte lisible : n'en écris que sur demande.",
         if own.is_empty() { "" } else { ", ou un fond du projet, `fond:<id>`" }
     );
@@ -57,7 +57,7 @@ pub fn short(project: &str) -> String {
     format!(
         "Un carrousel : le brouillon (format: carousel) a la légende pour corps, et sa maquette est dans config/games/{project}/drafts/<identifiant>.slides.json \
 ({{\"ratio\": \"4:5\", \"slides\": [{{\"layout\": …, \"elements\": [textes, images, formes, décors posés en %]}}, …]}} ; les mises en page du projet \
-sont dans config/games/{project}/layouts.json). Un post image est la même chose avec `format: image` et une seule diapositive ; une story \
+sont dans config/games/{project}/layouts.json, ses modèles dans config/games/{project}/models.json). Un post image est la même chose avec `format: image` et une seule diapositive ; une story \
 Instagram, avec `format: story`, 1 à 7 écrans en 9:16. Le mieux est de les monter dans l'Atelier du projet (« Créer un contenu ») : \
 l'utilisateur les voit et les retouche pendant que tu les écris, et tu y as toutes les consignes."
     )
@@ -218,7 +218,8 @@ center, right), `lh` (interligne, 1 à 1.5), `ls` (espacement des lettres en em,
 La taille des textes réglée dans l'identité du projet s'applique en plus : ne la compense pas.
   - Une image : `src` (un visuel de la médiathèque : une clé `images` de config/games/{project}/media.json ou de game.json, choisie par sa \
 `description`, utilisable, pas un clip vidéo ; ou un fichier `@generated/<nom>.png`, `@medias/<nom>` ; ou `@logo`, le logo du projet ; n'invente \
-jamais de clé), `frame` ({frames}), `fit` (\"cover\" par défaut, \"contain\" pour l'image entière), `focus` [x, y] en %, `veil` (0 à 0.95 : un voile \
+jamais de clé), `frame` ({frames}), `fit` (\"cover\" par défaut, \"contain\" pour l'image entière), `focus` [x, y] en % (la partie gardée au cadrage) et `zoom` (1 à 5 : l'image recadrée, agrandie autour de `focus` ; l'utilisateur \
+règle les deux en la glissant dans son cadre : garde-les), `veil` (0 à 0.95 : un voile \
 sombre qui monte du bas, pour un texte posé sur la photo). Plein cadre : x 0, y 0, w 100, h 100. Pas d'image sur chaque {unit} : là où elle aide.
   - Une forme : `shape` ({shapes}) et `color`. Un scotch sur le coin d'une photo, une carte blanche sous une note, une flèche vers un détail, \
 une pastille : c'est ce qui donne un style.

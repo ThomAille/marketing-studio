@@ -89,6 +89,13 @@ pub fn media_download(state: State<'_, AppState>, game_id: String, file: String)
     media::download::download(&state.ws, &game_id, &file).map(|p| p.to_string_lossy().into_owned()).map_err(err)
 }
 
+/// La pellicule d'un clip (entière, ou entre deux instants), pour y poser le curseur de début et de fin.
+#[tauri::command]
+pub async fn media_clip_strip(state: State<'_, AppState>, game_id: String, image_id: String, from: Option<f64>, to: Option<f64>) -> CmdResult<media::strip::Strip> {
+    let ws = state.ws.clone();
+    tauri::async_runtime::spawn_blocking(move || media::strip::of(&ws, &game_id, &image_id, from, to)).await.map_err(|e| e.to_string())?.map_err(err)
+}
+
 /// Règle (ou crée, sans `name`) un passage d'un clip ; renvoie son nom.
 #[tauri::command]
 pub fn media_set_moment(state: State<'_, AppState>, game_id: String, image_id: String, name: Option<String>, start: f64, end: f64) -> CmdResult<String> {

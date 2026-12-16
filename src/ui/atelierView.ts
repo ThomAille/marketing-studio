@@ -1,6 +1,5 @@
 import type { Project } from './api';
 import type { Detail, Note, Post, Talk } from './atelierApi';
-import { mediaTab } from './atelierMedia';
 import { chatHandle, sideHandle } from './columns';
 import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
@@ -11,15 +10,14 @@ import { netName } from './posts';
 import { checksGroup, howBox, type Check } from './publishTab';
 import { musicGroup, type MusicTarget } from './musicPick';
 import { VIDEO_NETS } from './kinds';
-import { counter, mediaHead, sceneLevel, wholeLevel } from './atelierLevels';
+import { counter, sceneLevel, wholeLevel } from './atelierLevels';
 import { editModes, pubHead } from './editorScope';
 import { coverGroup } from './atelierCover';
-import type { StyleCatalog } from './atelierApi';
 import { modelBar, modelWhole } from './atelierModel';
 
 /** Les morceaux de l'Atelier en HTML : la liste des vidéos, et l'espace de travail d'une vidéo. */
 
-export type SideTab = 'scenes' | 'style' | 'texts' | 'media';
+export type SideTab = 'scenes' | 'style' | 'texts';
 
 export const thumbOf = (p: Project, image: string | null) => {
   const m = image ? p.media.find((x) => x.id === image) : null;
@@ -48,6 +46,8 @@ export const workView = (p: Project) => `
             <div class="stage-player" id="atelier-player"></div>
             <div class="stage-pins" id="atelier-pins" title="Clique sur la vidéo à l'arrêt pour commenter cet endroit"></div>
             <div class="stage-vedit" id="atelier-vedit" aria-label="Mise en page : clique un élément, glisse-le, tire ses poignées"></div>
+            <div class="stage-crop" id="atelier-crop" aria-label="Recadrer : glisse l’image, molette pour grossir"></div>
+            <button class="small stage-crop-btn" id="atelier-crop-btn" data-crop-toggle hidden title="Déplacer et grossir le visuel dans l’écran">${icon('crop', 13)} Recadrer</button>
             <div class="stage-message" id="atelier-message"></div>
           </div>
         </div>
@@ -60,13 +60,15 @@ export const workView = (p: Project) => `
     ${askBar('video', p.color)}
   </div>`;
 
-/** Étape d'une vidéo : publiée, dans le calendrier, modifiée depuis, prête ou en cours. */
+/** Étape d'une vidéo : sa version en cours attend ta validation ; sinon, là où en est son post du calendrier. */
 export const videoStep = (d: Detail) =>
-  d.sent ? 'publie' as const
-  : d.awaiting ? 'valider' as const
-  : d.postId && d.inSync ? 'programme' as const
+  d.postId && d.inSync && !d.awaiting
+    ? d.status === 'published' ? 'publie' as const : d.status === 'failed' ? 'echec' as const : 'programme' as const
   : d.postId || (d.post?.hook && d.post.scenes.length) ? 'valider' as const
   : 'brouillon' as const;
+
+/** Déjà sortie, et changée depuis : validée, cette version part à son tour. */
+const again = (d: Detail) => d.status === 'published' && !d.inSync;
 
 /** La barre de la vidéo : « Valider ▾ » la met au prochain créneau libre ou à la fin de la file d'attente. */
 export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: number) => {
@@ -75,19 +77,19 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
   const versions = d.versions
     .slice()
     .reverse()
-    .map((v) => `<option value="${v.n}" ${v.n === d.current ? 'selected' : ''}>v${v.n} · ${v.by === 'claude' ? 'Iris' : v.by === 'toi' ? 'toi' : 'calendrier'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}</option>`)
+    .map((v) => `<option value="${v.n}" ${v.n === d.current ? 'selected' : ''}>v${v.n} · ${v.by === 'claude' ? 'Iris' : v.by === 'toi' ? 'toi' : 'calendrier'} · ${esc(dateShort(v.at))}${v.label ? ` · ${esc(v.label)}` : ''}${v.state === 'published' ? ' · ✓ publiée' : v.state === 'validated' ? ' · ✓ validée' : ''}</option>`)
     .join('');
   const ready = !!post && !d.problems.length && !d.previewError;
   const blocked = d.problems.length || d.previewError
     ? `<span class="ed-blocked">${d.problems.length || 1} point${d.problems.length > 1 ? 's' : ''} à régler d’abord : <button class="link-btn" data-side-tab="texts">voir Publication</button></span>`
     : '';
   const off = ready ? '' : 'disabled';
-  const validate = d.sent || (d.postId && d.inSync && !d.awaiting)
+  const validate = d.postId && d.inSync && !d.awaiting
     ? ''
     : d.awaiting
       ? `<button class="primary small" data-atelier-calendar="approve" ${off} title="Rien ne part sans ton accord : une fois validée, elle entre dans la file d’attente">${icon('check', 14)} Valider</button>${blocked}`
-    : d.postId
-      ? `<button class="primary small" data-atelier-calendar="update" ${off} title="Le calendrier a une version plus ancienne">${icon('check', 14)} Mettre à jour le calendrier</button>`
+    : d.postId && !again(d)
+      ? `<button class="primary small" data-atelier-calendar="update" ${off} title="Cette version prend la place de celle d’avant${d.slot ? `, prévue le ${dateShort(d.slot)}` : ''}">${icon('check', 14)} Valider cette version</button>`
       : validateMenu(`${whenOption(`data-atelier-calendar="next" ${off}`, 'Au prochain créneau libre', 'elle passe avant les vidéos de la file d’attente')}
           ${whenOption(`data-atelier-calendar="end" ${off}`, 'À la fin de la file', queued ? `elle attend son tour, après ${queued} vidéo${queued > 1 ? 's' : ''}` : 'la file est vide : elle prend le prochain créneau')}${blocked}`, !post);
   const step = videoStep(d);
@@ -98,14 +100,15 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
     format: 'video',
     nets: p.platforms.filter((n) => VIDEO_NETS.has(n)),
     step,
-    stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync && !d.sent ? 'modifiée depuis' : '',
+    stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync ? 'nouvelle version' : d.slot && (step === 'programme' || step === 'publie') ? dateShort(d.slot) : '',
     versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Revenir à une version (la version actuelle reste dans la liste)">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
-    // Une copie à retoucher reprend la vidéo de son original, celle qui est au calendrier.
-    story: d.postId || d.copyOf
-      ? `data-story-from="${esc(`${p.id}|video:${p.id}/${d.postId ?? d.copyOf}`)}" title="Une story Instagram avec la vidéo du calendrier, telle qu’elle est montée (60 s au plus) : elle s’ouvre à côté, à retoucher puis valider"`
+    story: d.postId || d.publishedPost
+      ? `data-story-from="${esc(`${p.id}|video:${p.id}/${d.postId ?? d.publishedPost}`)}" title="Une story Instagram avec la vidéo du calendrier, telle qu’elle est montée (60 s au plus) : elle s’ouvre à côté, à retoucher puis valider"`
       : 'disabled title="Mets d’abord la vidéo au calendrier (Valider) : la story reprend sa vidéo montée"',
     more: `${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}
-      ${item('data-atelier-remove', 'trash', confirmRemove ? 'Vraiment retirer ? (le calendrier la garde)' : 'Retirer des contenus', 'danger')}`,
+      ${step === 'publie' ? '' : item('data-atelier-remove', 'trash', again(d)
+        ? confirmRemove ? 'Vraiment l’abandonner ? (la vidéo publiée reste)' : 'Abandonner cette nouvelle version'
+        : confirmRemove ? `Vraiment retirer ?${d.postId ? ' Elle ne partira pas' : ''} (corbeille)` : 'Retirer des contenus', 'danger')}`,
     openMenu: confirmRemove ? 'more' : undefined,
     validate,
   });
@@ -219,9 +222,12 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
     ...(d.previewError ? [{ ok: false, label: 'Aperçu', text: d.previewError }] : []),
     ...d.problems.map((x) => ({ ok: false, label: x, text: '' })),
   ];
-  const when = d.sent ? 'Déjà publiée.'
+  const at = d.slot ? dateShort(d.slot) : '';
+  const when = d.status === 'published' && d.inSync ? `Publiée${at ? ` le ${at}` : ''}. La modifier en fait une nouvelle version, à valider, qui part à son tour.`
+    : again(d) ? `Nouvelle version d’une vidéo publiée${d.published ? ` le ${dateShort(d.published)}` : ''} : une fois validée, elle part à son tour. Ce qui est en ligne ne change pas.`
     : d.awaiting ? 'Proposée, pas encore validée : rien ne part sans ton accord. Une fois validée, elle entre dans la file d’attente et prend le prochain créneau libre.'
-    : d.postId ? 'Dans le calendrier : elle part à son créneau (voir le Planning).'
+    : d.postId && !d.inSync ? `Nouvelle version, pas encore validée : c’est celle d’avant qui part${at ? ` le ${at}` : ' à son créneau'}. Validée, celle-ci prend sa place.`
+    : d.postId ? `Validée : elle part${at ? ` le ${at}` : ' au prochain créneau libre'} (voir le Planning).`
     : 'Tu choisis en validant : au prochain créneau libre, ou à la fin de la file d’attente.';
   return `
     <div class="pub-group"><span class="new-label">Où</span><div class="pub-nets">${nets.map((n) => `<span class="chip">${esc(netName(n))}</span>`).join('') || '<span class="muted small-text">Aucun réseau vidéo choisi dans les réglages du projet.</span>'}</div></div>
@@ -233,19 +239,17 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
       <label>Hashtags (5 au plus)<input data-post-field="hashtags" value="${esc(post.hashtags.join(' '))}" placeholder="#exemple #autre" /></label>
       <p class="muted small-text">Les traductions des autres langues sont refaites toutes seules après un changement de texte.</p></div>
     ${nets.includes('instagram') ? coverGroup(p, d) : ''}
-    ${musicGroup(videoMusic(p, d), { alone: false, done: d.sent })}
+    ${musicGroup(videoMusic(p, d), { alone: false, done: d.status === 'published' && d.inSync })}
     <label>Pilier<select data-post-field="pillar">${list.map((x) => `<option value="${esc(x)}" ${x === post.pillar ? 'selected' : ''}>${esc(PILLAR_LABEL[x] ?? x)}</option>`).join('')}</select></label>
     ${howBox(true, 'Part toute seule à son créneau sur les réseaux reliés du projet, une fois validée : le passage du matin la programme.')}
     ${checksGroup(checks)}`;
 };
 
 export type SideOpts = {
-  selected: number | null; pickFor: number | 'new' | null; filter: string; pillars: string[];
-  sheet: string | null; zone: string | null; moment: string | null; all: boolean;
+  pillars: string[];
   /** Les modèles que la stratégie de contenu donne au pilier de la vidéo. */
   advised: string[];
-  /** Les styles vidéo du projet (Toute la vidéo › Style des textes), et le nom d'un nouveau style en cours de saisie. */
-  styles: StyleCatalog | null;
+  /** On écrit le nom d'un nouveau modèle. */
   naming: boolean;
 };
 
@@ -253,8 +257,6 @@ export const sideView = (p: Project, d: Detail, tab: SideTab, opts: SideOpts) =>
   if (!d.post) {
     return `<div class="side-empty"><p>Pas encore de vidéo.</p><p class="muted">Décris-la à Iris dans la conversation : elle l’écrit, et l’aperçu apparaît au centre.</p></div>`;
   }
-  // La médiathèque se pose sur le panneau, avec « Retour » et ce pour quoi on choisit.
-  if (tab === 'media') return `<div class="side-body ed-sheet">${mediaHead(d)}${mediaTab(p, { ...opts, scenes: d.post.scenes.length })}</div>`;
   // La vidéo d'exemple d'un modèle : pas de Publication, le niveau du haut est tout le modèle.
   if (d.model) return tab === 'style' ? sceneLevel(p, d) : modelWhole(p, d);
   const modes = editModes(tab === 'texts', 'data-side-tab', 'scenes', 'texts');

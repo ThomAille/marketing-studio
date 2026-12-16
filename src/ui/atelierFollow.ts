@@ -1,7 +1,7 @@
 import type { Detail, Post } from './atelierApi';
 import { openVideoModel } from './atelierModel';
 import { A, projectId } from './atelierState';
-import { MODEL, pushUndo, saveStyle, styleId, styleOf } from './atelierStyle';
+import { MODEL, saveStyle, styleId, styleOf } from './atelierStyle';
 import { save } from './atelierEdit';
 import type { Blueprint } from './blueprintApi';
 import { esc } from './format';
@@ -69,7 +69,6 @@ export function modelSection(d: Detail, advised: string[], naming: boolean): str
 function apply(m: Blueprint) {
   const post = A.detail?.post;
   if (!post) return;
-  pushUndo(post);
   A.el = null;
   void save((p) => {
     p.style = m.style ?? undefined;

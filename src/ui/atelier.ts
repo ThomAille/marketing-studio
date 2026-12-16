@@ -1,16 +1,18 @@
 import { makesVideos } from './kinds';
 import { listen } from '@tauri-apps/api/event';
 import { atelierApi, type Detail } from './atelierApi';
-import { onClipClick } from './atelierClip';
+import { trimming, paintTrims } from './clipTrim';
+import { pickMedia } from './atelierPick';
+import { cropScene, onCropClick, onCropKey, wireCrop } from './atelierCrop';
 import { autoVoice, onVoiceClick, stopVoice } from './atelierVoice';
-import { addNote, pick, save, sendNotes, setPostField, setSceneField, toCalendar } from './atelierEdit';
+import { addNote, save, sendNotes, setPostField, setSceneField, setSpeed, toCalendar } from './atelierEdit';
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
 import { coverComponent, montageOf, mountPlayer, playerProps } from './atelierPlayer';
 import { loadStyles } from './atelierStyle';
-import { levelUp, onLevelClick, stageMarks } from './atelierLevels';
+import { clipHead, initSceneTrim, levelUp, onLevelClick, stageMarks, unitNow } from './atelierLevels';
 import { onStyleChange, onStyleClick, onStyleInput, onStyleKey, onStyleSubmit, ui as styleUi } from './atelierStyleEvents';
 import { editing, renderOverlay, seekScreen, wireOverlay } from './atelierStage';
-import { coverOnStage, onCoverChange, onCoverClick, onCoverInput } from './atelierCover';
+import { coverOnStage, onCoverChange, onCoverClick, onCoverInput, revealCoverEl } from './atelierCover';
 import {
   barView, clock, emptyChat, notesView, pinsView, sideView, transportView, videoMusic, workView, type SideTab,
 } from './atelierView';
@@ -20,7 +22,7 @@ import { analyse } from './media';
 import { prefillChat, setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { PILLAR_LABEL, esc } from './format';
-import { app, currentProject } from './state';
+import { app, currentProject, toast } from './state';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 import { onFollowClick } from './atelierFollow';
 import { onModelClick, onModelInput } from './atelierModel';
@@ -74,10 +76,9 @@ function open(id: string) {
   A.detail = null;
   A.pin = null;
   A.selected = null;
-  A.pickFor = null;
-  A.sheet = null;
   A.confirmRemove = false;
   A.tab = 'scenes';
+  A.crop = false;
   Object.assign(A, { el: null, undo: [], screen: 'hook', only: false });
   if (A.project) localStorage.setItem(`atelier:${A.project}`, id);
   renderAtelier();
@@ -213,18 +214,30 @@ function onFrame(f: number) {
   if (time) time.textContent = clock(f, d.preview.fps);
   const head = $('#atelier-playhead');
   if (head) head.style.left = `${(f / d.preview.frames) * 100}%`;
+  clipHead();
   renderPins();
 }
 
+/** Le niveau que montre le panneau (la vidéo, une scène, un calque ; la Publication n'en a qu'un) : il s'ouvre en haut quand on en change. */
+let level = '';
+
 function renderSide(d: Detail, p: NonNullable<ReturnType<typeof currentProject>>) {
+  // On règle le passage d'un clip : le panneau attend le relâché.
+  if (trimming()) return;
+  const side = $('#atelier-side');
   paint(
-    $('#atelier-side'),
+    side,
     sideView(p, d, A.tab, {
-      selected: A.selected, pickFor: A.pickFor, filter: A.filter, pillars: Object.keys(PILLAR_LABEL), sheet: A.sheet, zone: A.zone, moment: A.moment, all: A.showAll,
-      styles: A.styles, naming: styleUi.naming,
+      pillars: Object.keys(PILLAR_LABEL), naming: styleUi.naming,
       advised: (app.strategyFor === p.id && app.strategy?.content?.pillars.find((x) => x.id === d.post?.pillar)?.formats) || [],
     }),
   );
+  if (side) paintTrims(side);
+  const now = [d.id, A.tab, ...(A.tab === 'texts' ? [] : [A.el, d.post ? unitNow(d.post) : ''])].join('|');
+  if (side && now !== level) side.scrollTop = 0;
+  level = now;
+  revealCoverEl(side);
+  clipHead();
   stageMarks();
 }
 
@@ -236,7 +249,7 @@ export function renderAtelier() {
   if (!root || !p || !makesVideos(p.formats)) return;
   if (A.project !== p.id) {
     unmountWork();
-    Object.assign(A, { project: p.id, listing: null, open: localStorage.getItem(`atelier:${p.id}`), detail: null, filter: '', styles: null, undo: [], el: null, screen: 'hook', only: false });
+    Object.assign(A, { project: p.id, listing: null, open: localStorage.getItem(`atelier:${p.id}`), detail: null, styles: null, undo: [], el: null, crop: false, screen: 'hook', only: false });
     void loadListing();
     if (A.open) void loadDetail();
   }
@@ -256,6 +269,7 @@ export function renderAtelier() {
     root.innerHTML = workView(p);
     A.mounted = key;
     wireOverlay();
+    wireCrop();
     attachChat();
     resizer.disconnect();
     resizer.observe($('#atelier-stage-box')!);
@@ -293,17 +307,14 @@ const musicTarget = () => {
 
 function onClick(t: HTMLElement) {
   if (onModelClick(t) || onFollowClick(t) || onLevelClick(t) || onVoiceClick(t)) return;
-  if (onStyleClick(t) || onCoverClick(t)) return;
+  if (onCropClick(t) || onStyleClick(t) || onCoverClick(t)) return;
   if (onMusicClick(t, musicTarget(), () => void loadDetail())) return;
   const data = (sel: string) => t.closest<HTMLElement>(`[${sel}]`)?.getAttribute(sel) ?? null;
   const p = projectId();
   const openId = data('data-atelier-open');
   if (openId) return open(openId);
   const post = data('data-atelier-post');
-  if (post) {
-    const [id, how] = post.split('|');
-    return void atelierApi.openPost(p, id, how === 'copy').then(open).catch(fail);
-  }
+  if (post) return void atelierApi.openPost(p, post).then(open).catch(fail);
   if (t.closest('[data-atelier-back]')) return close();
   const cal = data('data-atelier-calendar');
   if (cal) return void toCalendar(cal);
@@ -312,7 +323,7 @@ function onClick(t: HTMLElement) {
       A.confirmRemove = true;
       return renderAtelier();
     }
-    return void atelierApi.remove(p, A.open!).then(close).catch(fail);
+    return void atelierApi.remove(p, A.open!).then((done) => (toast(done), close())).catch(fail);
   }
   if (t.closest('[data-atelier-play]')) return A.player?.toggle();
   const template = data('data-template');
@@ -341,24 +352,23 @@ function onClick(t: HTMLElement) {
   const tab = data('data-side-tab');
   if (tab) {
     A.tab = tab as SideTab;
-    if (tab !== 'media') A.pickFor = null;
     // La couverture se retouche dans Publication ; la mise en page montre l'écran retouché.
     if (tab !== 'texts' && A.screen === 'cover') A.screen = 'hook';
     A.el = null;
+    A.crop = false;
     renderAtelier();
     if (tab === 'style') seekScreen();
     return;
   }
   const pickFor = data('data-pick-for');
-  if (pickFor) {
-    A.pickFor = pickFor === 'new' ? 'new' : Number(pickFor);
-    A.tab = 'media';
-    A.sheet = null;
-    return renderAtelier();
+  if (pickFor) return pickMedia(pickFor === 'any' ? null : pickFor === 'new' ? 'new' : Number(pickFor));
+  const part = data('data-trim-moment') ?? data('data-scene-zone');
+  if (part !== null && A.detail?.post) return setSceneField(unitNow(A.detail.post) as number, data('data-trim-moment') !== null ? 'moment' : 'zone', part);
+  const speed = data('data-scene-speed');
+  if (speed) {
+    const [i, v] = speed.split('|').map(Number);
+    return void setSpeed(i, v);
   }
-  const image = data('data-pick');
-  if (image) return pick(image);
-  if (onMediaClick(t, data)) return null;
   const move = data('data-scene-move');
   if (move) {
     const [i, dir] = move.split('|').map(Number);
@@ -373,41 +383,6 @@ function onClick(t: HTMLElement) {
   }
   if (t.closest('[data-atelier-ask-visual]')) return prefillChat('Il me manque un visuel pour cette vidéo : ');
   return null;
-}
-
-/** La fiche d'un visuel dans l'onglet Médiathèque : ouvrir, choisir un cadrage, l'utiliser, le citer. */
-function onMediaClick(t: HTMLElement, data: (sel: string) => string | null) {
-  const sheet = data('data-media-sheet');
-  if (sheet) {
-    A.sheet = sheet;
-    A.zone = null;
-    A.moment = null;
-    return renderAtelier(), true;
-  }
-  if (onClipClick(t, data)) return true;
-  if (t.closest('[data-sheet-close]')) return (A.sheet = null), renderAtelier(), true;
-  const zone = data('data-sheet-zone');
-  if (zone) return (A.zone = zone), renderAtelier(), true;
-  const use = data('data-sheet-use');
-  if (use && A.sheet) {
-    const m = currentProject()?.media.find((x) => x.id === A.sheet);
-    const z = m?.zoneDefs.find((x) => x.name === A.zone) ?? m?.zoneDefs[0];
-    const moment = m?.video?.moments.find((x) => x.name === A.moment) ?? m?.video?.moments[0];
-    A.sheet = null;
-    pick(m?.id ?? '', z?.name, use === 'new' ? 'new' : Number(use), moment?.name);
-    return true;
-  }
-  const cite = data('data-media-cite');
-  if (cite) {
-    const m = currentProject()?.media.find((x) => x.id === cite);
-    const input = $<HTMLTextAreaElement>('#chat-input');
-    const before = input?.value.trim() ? `${input.value.trimEnd()} ` : '';
-    const gist = m?.description.split(/(?<=\.)\s/)[0] ?? '';
-    prefillChat(`${before}le visuel « ${cite} »${gist ? ` (${gist.length > 80 ? `${gist.slice(0, 79).trimEnd()}…` : gist})` : ''} `);
-    return true;
-  }
-  if (t.closest('[data-media-all]')) return (A.showAll = !A.showAll), renderAtelier(), true;
-  return false;
 }
 
 /** Un clic sur l'aperçu : pause, puis (à l'arrêt) un commentaire à cet endroit. */
@@ -441,6 +416,7 @@ export async function initAtelier(refresh: () => Promise<void>) {
   };
   hooks.loadDetail = loadDetail;
   chatHooks.emptyView = (context) => (A.detail && context === A.detail.context ? emptyChat(A.detail.post, A.detail.talks) : null);
+  initSceneTrim();
   const root = $('#view-atelier')!;
   root.addEventListener('click', (ev) => onClick(ev.target as HTMLElement));
   root.addEventListener('click', (ev) => {
@@ -463,12 +439,6 @@ export async function initAtelier(refresh: () => Promise<void>) {
   });
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLInputElement;
-    if (t.matches('[data-media-filter]')) {
-      A.filter = t.value;
-      const q = t.value.trim().toLowerCase();
-      root.querySelectorAll<HTMLElement>('.pick').forEach((el) => (el.hidden = !!q && !(el.title.toLowerCase().includes(q) || (el.dataset.pickId ?? '').includes(q))));
-      return;
-    }
     if (t.matches('[data-scene-field], [data-post-field]')) liveCounter(t);
     else onModelInput(t) || onStyleInput(t) || onCoverInput(t);
   });
@@ -494,7 +464,7 @@ export async function initAtelier(refresh: () => Promise<void>) {
   document.addEventListener('keydown', (ev) => {
     if (document.body.dataset.view !== 'atelier' || typing(ev.target)) return;
     // Mise en page : ⌘Z, Suppr, Échap et les flèches retouchent l'élément choisi ; Échap remonte d'un niveau.
-    if ((A.player && onStyleKey(ev, editing())) || (ev.key === 'Escape' && levelUp())) return ev.preventDefault();
+    if ((A.player && (onCropKey(ev) || onStyleKey(ev, editing() || cropScene() !== null))) || (ev.key === 'Escape' && levelUp())) return ev.preventDefault();
     if (!A.player) return;
     if (ev.metaKey || ev.ctrlKey) return;
     const fps = A.detail?.preview?.fps ?? 30;

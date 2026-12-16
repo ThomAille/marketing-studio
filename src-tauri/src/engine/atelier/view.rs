@@ -2,17 +2,17 @@
 //! le détail d'une vidéo avec son aperçu jouable.
 
 use anyhow::{anyhow, Result};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashSet;
-use std::fs;
+use std::collections::{HashMap, HashSet};
 
 use super::super::config::{self, Game, Post};
-use super::super::state::{self, Status};
+use super::super::state::{self, State, Status};
 use super::super::workspace::Workspace;
-use super::super::{approval, assets, render, validate, voice};
-use super::{check, check_project, context, is_sent, load_meta, meta_dir, read_work, valid_id, Note, FPS};
+use super::super::{approval, assets, plan, render, time, validate, voice};
+use super::content::{self, published_at, Contents};
+use super::{check, check_project, context, load_meta, same_content, work_or_last, Note, FPS};
 
 // ---------------------------------------------------------------- liste
 
@@ -24,6 +24,8 @@ pub struct Summary {
     /// Visuel de la première scène (id de la médiathèque).
     pub image: Option<String>,
     pub scenes: usize,
+    /// Début de la légende : il distingue deux contenus à la même accroche.
+    pub caption: String,
     pub updated_at: Option<DateTime<Utc>>,
     pub versions: usize,
     pub open_notes: usize,
@@ -31,7 +33,12 @@ pub struct Summary {
     pub validated_at: Option<DateTime<Utc>>,
     /// posts.json contient exactement le fichier de travail.
     pub in_sync: bool,
-    pub sent: bool,
+    /// Sa fiche dans Contenus : une version en cours, pas encore validée. Sinon le contenu se montre par son post du calendrier.
+    pub shown: bool,
+    /// La dernière fois que ce contenu est sorti, dans une version d'avant.
+    pub published: Option<DateTime<Utc>>,
+    /// La version d'avant partira à cette date si celle-ci n'est pas validée.
+    pub leaving: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -41,12 +48,18 @@ pub struct CalendarPost {
     pub hook: String,
     pub pillar: String,
     pub image: Option<String>,
+    pub caption: String,
     /// pending (écrite par Claude, attend l'accord de l'utilisateur : approval.rs), planned (validée,
     /// dans la file d'attente), scheduled, published, failed, skipped.
     pub status: String,
     pub slot: Option<DateTime<Utc>>,
-    /// Vidéo de l'atelier qui travaille sur ce post.
-    pub draft: Option<String>,
+    /// Dans la file d'attente : le créneau libre qu'elle prendra si rien ne change.
+    pub planned: Option<DateTime<Utc>>,
+    pub validated_at: Option<DateTime<Utc>>,
+    /// Sa fiche dans Contenus : un contenu n'en a qu'une, celle de sa dernière version (tout ce qui va partir se montre).
+    pub shown: bool,
+    /// La dernière fois que ce contenu est sorti, dans une version d'avant.
+    pub published: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -60,8 +73,41 @@ fn first_image(post: &Value) -> Option<String> {
     post["scenes"][0]["image"].as_str().map(String::from)
 }
 
-fn same_post(work: &Value, saved: &Post) -> bool {
-    serde_json::from_value::<Post>(work.clone()).is_ok_and(|p| p == *saved)
+/// Le début d'une légende, sur une ligne.
+fn opening(caption: &str) -> String {
+    let line = caption.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= 70 {
+        return line;
+    }
+    line.chars().take(69).collect::<String>().trim_end().to_string() + "…"
+}
+
+/// Jusqu'où chercher le créneau d'une vidéo en attente.
+const PLAN_DAYS: i64 = 180;
+
+/// Le créneau que prendra chaque vidéo de la file d'attente, par id de post (Planning : plan.rs).
+fn planned_slots(ws: &Workspace, game: &Game, posts: &[Post], st: &State) -> HashMap<String, DateTime<Utc>> {
+    let now = Utc::now();
+    let built = config::load_studio(ws)
+        .and_then(|s| time::parse_tz(&s.timezone))
+        .and_then(|tz| plan::build_plan(tz, &[(game.clone(), posts.to_vec())], st, now, now + Duration::days(PLAN_DAYS)));
+    built.map(|p| p.items.into_iter().filter(|i| i.status == plan::PlanStatus::Planned).map(|i| (i.post_id, i.slot)).collect()).unwrap_or_default()
+}
+
+fn status_of(game: &Game, st: &State, post: &Post) -> &'static str {
+    match st.posts.get(&state::key(&game.id, &post.id)).and_then(|e| e.status) {
+        None if approval::awaits(game, st, post) => "pending",
+        None => "planned",
+        Some(Status::Scheduled) => "scheduled",
+        Some(Status::Published) => "published",
+        Some(Status::Failed) => "failed",
+        Some(Status::Skipped) => "skipped",
+    }
+}
+
+/// La dernière sortie d'un contenu, hors du post `but`.
+fn last_out(st: &State, project: &str, posts: &[Post], contents: &Contents, root: &str, but: Option<&str>) -> Option<DateTime<Utc>> {
+    posts.iter().filter(|p| Some(p.id.as_str()) != but && contents.post(&p.id) == root).filter_map(|p| published_at(st, project, &p.id)).max()
 }
 
 pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
@@ -69,54 +115,65 @@ pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
     let game = config::load_game(ws, project)?;
     let posts = config::load_posts(ws, project)?;
     let st = state::load(ws)?;
-    let mut drafts = Vec::new();
-    for entry in fs::read_dir(meta_dir(ws, project)).into_iter().flatten().flatten() {
-        let path = entry.path();
-        let Some(id) = path.file_stem().and_then(|s| s.to_str()).filter(|s| valid_id(s) && path.extension().is_some_and(|e| e == "json")) else {
-            continue;
-        };
-        let Ok(meta) = load_meta(ws, project, id) else { continue };
-        // La vidéo d'exemple d'un modèle n'est pas un contenu.
-        if meta.model.is_some() {
-            continue;
-        }
-        let work = read_work(ws, project, id).ok().flatten();
-        let saved = meta.post_id.as_ref().and_then(|pid| posts.iter().find(|p| &p.id == pid));
-        drafts.push(Summary {
-            id: id.to_string(),
-            hook: work.as_ref().and_then(|w| w["hook"].as_str()).map(String::from),
-            image: work.as_ref().and_then(first_image),
-            scenes: work.as_ref().and_then(|w| w["scenes"].as_array()).map_or(0, Vec::len),
-            updated_at: meta.updated_at.or(meta.created_at),
-            versions: meta.versions.len(),
-            open_notes: meta.notes.iter().filter(|n| !n.sent).count(),
-            in_sync: matches!((&work, saved), (Some(w), Some(s)) if same_post(w, s)),
-            sent: meta.post_id.as_deref().is_some_and(|pid| is_sent(&st, project, pid)),
-            post_id: meta.post_id,
-            validated_at: meta.validated_at,
-        });
+    let mut videos = content::all(ws, project);
+    for (id, meta) in &mut videos {
+        let _ = content::follow(ws, project, id, meta, &posts);
     }
-    drafts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-    let calendar = posts
+    let contents = Contents::of(&posts, &videos);
+    let slots = planned_slots(ws, &game, &posts, &st);
+    let slot_of = |pid: &str| slots.get(pid).copied().or_else(|| st.posts.get(&state::key(project, pid)).filter(|e| e.status == Some(Status::Scheduled)).and_then(|e| e.slot));
+    let mut drafts: Vec<Summary> = videos
         .iter()
-        .map(|p| {
-            let entry = st.posts.get(&state::key(project, &p.id));
-            let status = match entry.and_then(|e| e.status) {
-                None if approval::awaits(&game, &st, p) => "pending",
-                None => "planned",
-                Some(Status::Scheduled) => "scheduled",
-                Some(Status::Published) => "published",
-                Some(Status::Failed) => "failed",
-                Some(Status::Skipped) => "skipped",
+        .map(|(id, meta)| {
+            let work = work_or_last(ws, project, id, meta).ok().flatten();
+            let saved = meta.post_id.as_ref().and_then(|pid| posts.iter().find(|p| &p.id == pid));
+            let in_sync = matches!((&work, saved), (Some(w), Some(s)) if content::same_post(w, s));
+            Summary {
+                id: id.clone(),
+                hook: work.as_ref().and_then(|w| w["hook"].as_str()).map(String::from),
+                image: work.as_ref().and_then(first_image),
+                scenes: work.as_ref().and_then(|w| w["scenes"].as_array()).map_or(0, Vec::len),
+                caption: work.as_ref().and_then(|w| w["caption"].as_str()).map(opening).unwrap_or_default(),
+                updated_at: meta.updated_at.or(meta.created_at),
+                versions: meta.versions.len(),
+                open_notes: meta.notes.iter().filter(|n| !n.sent).count(),
+                in_sync,
+                shown: !in_sync && !content::blank_copy(ws, project, id, meta),
+                published: last_out(&st, project, &posts, &contents, &contents.atelier(id), None),
+                leaving: meta.post_id.as_deref().and_then(slot_of),
+                post_id: meta.post_id.clone(),
+                validated_at: meta.validated_at,
+            }
+        })
+        .collect();
+    drafts.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    let statuses: Vec<(&Post, &'static str, String)> = posts.iter().map(|p| (p, status_of(&game, &st, p), contents.post(&p.id))).collect();
+    let calendar = statuses
+        .iter()
+        .map(|(p, status, root)| {
+            let out = published_at(&st, project, &p.id);
+            let shown = match *status {
+                "skipped" => false,
+                // Une version plus récente du même contenu a sa fiche : en cours, sur le départ, ou sortie après.
+                "published" => {
+                    !drafts.iter().any(|d| d.shown && contents.atelier(&d.id) == *root)
+                        && !statuses.iter().any(|(o, s, r)| r == root && o.id != p.id && (matches!(*s, "pending" | "planned" | "scheduled" | "failed") || published_at(&st, project, &o.id) > out))
+                }
+                // La version en cours de ce même post le dit déjà sur sa fiche (`leaving`).
+                _ => !drafts.iter().any(|d| d.shown && d.post_id.as_deref() == Some(&p.id)),
             };
             CalendarPost {
                 id: p.id.clone(),
                 hook: p.hook.clone(),
                 pillar: p.pillar.clone(),
                 image: p.scenes.first().map(|s| s.image.clone()),
-                status: status.into(),
-                slot: entry.and_then(|e| e.slot),
-                draft: drafts.iter().find(|d| d.post_id.as_deref() == Some(&p.id)).map(|d| d.id.clone()),
+                caption: opening(&p.caption),
+                status: (*status).into(),
+                slot: st.posts.get(&state::key(project, &p.id)).and_then(|e| e.slot),
+                planned: slots.get(&p.id).copied().filter(|_| *status == "planned"),
+                validated_at: drafts.iter().find(|d| d.post_id.as_deref() == Some(&p.id)).and_then(|d| d.validated_at),
+                shown,
+                published: last_out(&st, project, &posts, &contents, root, Some(&p.id)),
             }
         })
         .collect();
@@ -132,6 +189,24 @@ pub struct VersionInfo {
     pub at: DateTime<Utc>,
     pub by: String,
     pub label: Option<String>,
+    /// « published » (sortie sur les réseaux) ou « validated » (celle qui va partir).
+    pub state: Option<&'static str>,
+}
+
+/// Où en est chaque version : celles qui sont sorties, celle qui va partir (la dernière à dire la même chose que le post).
+fn version_states(meta: &super::Meta, id: &str, posts: &[Post], contents: &Contents, st: &State, game: &Game) -> HashMap<u32, &'static str> {
+    let mut out = HashMap::new();
+    for p in posts.iter().filter(|p| contents.post(&p.id) == contents.atelier(id)) {
+        let state = match status_of(game, st, p) {
+            "published" => "published",
+            "planned" | "scheduled" => "validated",
+            _ => continue,
+        };
+        if let Some(v) = meta.versions.iter().rev().find(|v| content::same_post(&v.post, p)) {
+            out.insert(v.n, state);
+        }
+    }
+    out
 }
 
 /// Ce que le lecteur de l'app joue : les props de la composition Remotion, chemins relatifs à `assetsDir`.
@@ -197,11 +272,15 @@ pub struct Detail {
     pub current: Option<u32>,
     pub notes: Vec<Note>,
     pub post_id: Option<String>,
-    /// Post du calendrier, déjà programmé ou parti, dont cette vidéo est la copie à retoucher.
-    pub copy_of: Option<String>,
     pub validated_at: Option<DateTime<Utc>>,
     pub in_sync: bool,
-    pub sent: bool,
+    /// Où en est son post du calendrier (comme `CalendarPost::status`).
+    pub status: Option<String>,
+    /// Quand ce post part (créneau pris ou à prendre), ou est parti.
+    pub slot: Option<DateTime<Utc>>,
+    /// La dernière fois que ce contenu est sorti, et le post de cette sortie.
+    pub published: Option<DateTime<Utc>>,
+    pub published_post: Option<String>,
     /// Vidéo du calendrier qui attend l'accord de l'utilisateur (approval.rs) : le bouton Valider le donne.
     pub awaiting: bool,
     pub voice: Option<VoiceState>,
@@ -245,10 +324,11 @@ fn preview_of(ws: &Workspace, game: &Game, post: &Post) -> Result<Preview> {
 
 pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
     check(ws, project, id)?;
-    let meta = load_meta(ws, project, id)?;
+    let mut meta = load_meta(ws, project, id)?;
     let game = config::load_game(ws, project)?;
     let posts = config::load_posts(ws, project).unwrap_or_default();
-    let (post, mut preview_error) = match read_work(ws, project, id) {
+    let _ = content::follow(ws, project, id, &mut meta, &posts);
+    let (post, mut preview_error) = match work_or_last(ws, project, id, &meta) {
         Ok(p) => (p, None),
         Err(e) => (None, Some(format!("{e:#}"))),
     };
@@ -272,26 +352,31 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
     }
     let saved = meta.post_id.as_ref().and_then(|pid| posts.iter().find(|p| &p.id == pid));
     let st = state::load(ws).unwrap_or_default();
+    let contents = Contents::of(&posts, &content::all(ws, project));
+    let out = posts.iter().filter(|p| contents.post(&p.id) == contents.atelier(id)).filter_map(|p| published_at(&st, project, &p.id).map(|t| (t, p.id.clone()))).max();
+    let states = version_states(&meta, id, &posts, &contents, &st, &game);
     let music = crate::engine::music::content_key(ws, project, id).ok().and_then(|k| crate::engine::music::load(ws).picks.remove(&k));
     Ok(Detail {
         id: id.to_string(),
         context: context(project, id),
-        current: meta.versions.iter().rev().find(|v| Some(&v.post) == post.as_ref()).map(|v| v.n),
-        in_sync: matches!((&post, saved), (Some(w), Some(s)) if same_post(w, s)),
-        sent: meta.post_id.as_deref().is_some_and(|pid| is_sent(&st, project, pid)),
+        current: meta.versions.iter().rev().find(|v| post.as_ref().is_some_and(|p| same_content(&v.post, p))).map(|v| v.n),
+        in_sync: matches!((&post, saved), (Some(w), Some(s)) if content::same_post(w, s)),
+        status: saved.map(|s| status_of(&game, &st, s).to_string()),
+        slot: saved.and_then(|s| st.posts.get(&state::key(project, &s.id)).and_then(|e| e.slot).or_else(|| planned_slots(ws, &game, &posts, &st).remove(&s.id))),
+        published: out.as_ref().map(|(t, _)| *t),
+        published_post: out.map(|(_, p)| p),
         awaiting: saved.is_some_and(|s| approval::awaits(&game, &st, s)),
         post,
         problems,
         preview,
         preview_error,
-        versions: meta.versions.iter().map(|v| VersionInfo { n: v.n, at: v.at, by: v.by.clone(), label: v.label.clone() }).collect(),
+        versions: meta.versions.iter().map(|v| VersionInfo { n: v.n, at: v.at, by: v.by.clone(), label: v.label.clone(), state: states.get(&v.n).copied() }).collect(),
         notes: meta.notes,
         post_id: meta.post_id,
-        copy_of: meta.copy_of,
         validated_at: meta.validated_at,
         voice,
         music,
-        talks: super::talks(ws, project, id),
+        talks: content::talks(ws, project, id, &posts),
         model: meta.model.as_deref().and_then(|m| crate::engine::blueprint::find(ws, project, m)),
         models: crate::engine::blueprint::video_models(ws, project),
     })

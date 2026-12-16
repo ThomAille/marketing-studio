@@ -25,10 +25,10 @@ pub fn atelier_create(state: State<'_, AppState>, game_id: String) -> CmdResult<
     atelier::create(&state.ws, &game_id).map_err(err)
 }
 
-/// Ouvre un post du calendrier dans l'atelier (`duplicate` : une copie, pour une vidéo déjà partie).
+/// Ouvre dans l'atelier le contenu d'un post du calendrier, publié ou non, à sa dernière version.
 #[tauri::command]
-pub fn atelier_open_post(state: State<'_, AppState>, game_id: String, post_id: String, duplicate: bool) -> CmdResult<String> {
-    atelier::open_post(&state.ws, &game_id, &post_id, duplicate).map_err(err)
+pub fn atelier_open_post(state: State<'_, AppState>, game_id: String, post_id: String) -> CmdResult<String> {
+    atelier::open_post(&state.ws, &game_id, &post_id).map_err(err)
 }
 
 #[tauri::command]
@@ -64,15 +64,16 @@ pub fn atelier_notes_sent(state: State<'_, AppState>, game_id: String, id: Strin
     atelier::mark_sent(&state.ws, &game_id, &id, &ids).map_err(err)
 }
 
-/// Ajoute (ou met à jour) la vidéo dans posts.json ; renvoie l'id du post.
+/// Valide la version en cours : elle remplace celle d'avant, ou la suit si elle est déjà sortie ; renvoie l'id du post.
 #[tauri::command]
-pub fn atelier_to_calendar(state: State<'_, AppState>, game_id: String, id: String, next: bool) -> CmdResult<String> {
-    atelier::to_calendar(&state.ws, &game_id, &id, next).map_err(err)
+pub async fn atelier_to_calendar(state: State<'_, AppState>, game_id: String, id: String, next: bool) -> CmdResult<String> {
+    atelier::to_calendar(&state.ws, &game_id, &id, next).await.map_err(err)
 }
 
+/// Retire le contenu (corbeille) ; renvoie ce qui a été fait.
 #[tauri::command]
-pub fn atelier_remove(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<()> {
-    atelier::remove(&state.ws, &game_id, &id).map_err(err)
+pub async fn atelier_remove(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {
+    atelier::withdraw(&state.ws, &game_id, &id).await.map_err(err)
 }
 
 // ---------------------------------------------------------------- styles vidéo (engine::video_style)

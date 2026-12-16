@@ -226,8 +226,27 @@ pub enum Base {
     Plain,
     /// Une couleur et son effet : la couleur, la seconde, celle du texte (points, lignes) et l'effet.
     Effect { c: String, c2: String, fg: String, effect: String },
-    /// Une image cadrée sur `focus` (en %), sous un voile.
-    Picture { path: PathBuf, focus: Option<[f32; 2]>, veil: Veil },
+    /// Une image cadrée, sous un voile.
+    Picture { path: PathBuf, crop: Crop, veil: Veil },
+}
+
+/// Le cadrage d'une image de fond : le point gardé (en %), et de combien elle est agrandie autour de lui.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Crop {
+    pub focus: Option<[f32; 2]>,
+    pub zoom: Option<f32>,
+}
+
+impl Crop {
+    pub fn of(s: &SlideDesign) -> Self {
+        Crop { focus: s.focus, zoom: s.zoom }
+    }
+
+    /// Les variables que lit slide.css (`--focus`, `--zoom`) ; vide : le milieu, sans zoom.
+    pub fn css(&self) -> String {
+        let focus = self.focus.map(|[x, y]| format!("--focus:{x}% {y}%;")).unwrap_or_default();
+        focus + &self.zoom.map(|z| format!("--zoom:{z};")).unwrap_or_default()
+    }
 }
 
 /// Le voile d'une image de fond.
@@ -341,7 +360,7 @@ pub fn color(look: &Look, name: &str, color2: Option<&str>, effect: Option<&str>
 pub const PHOTO_VEIL: f32 = 0.3;
 
 /// Une image en fond (photo ou fond composé), sous un voile ; `veil` absent : le plus léger qui suffit, `min` au moins.
-pub fn picture(look: &Look, urls: &Urls, path: &Path, veil: Option<f32>, focus: Option<[f32; 2]>, min: f32) -> Painted {
+pub fn picture(look: &Look, urls: &Urls, path: &Path, veil: Option<f32>, crop: Crop, min: f32) -> Painted {
     let avg = average(path).unwrap_or_else(|| look.shade.clone());
     let (v, fg) = match veil {
         Some(v) => {
@@ -352,14 +371,15 @@ pub fn picture(look: &Look, urls: &Urls, path: &Path, veil: Option<f32>, focus: 
         None => auto_veil(look, &avg, min),
     };
     let under = mix(&avg, if v < 0.0 { "#ffffff" } else { "#000000" }, v.abs());
-    let focus_css = focus.map(|[x, y]| format!(" style=\"--focus:{x}% {y}%\"")).unwrap_or_default();
+    let css = crop.css();
+    let crop_css = if css.is_empty() { css } else { format!(" style=\"{css}\"") };
     let tint = if v < 0.0 { "255,255,255" } else { "0,0,0" };
     let veil_html = if v.abs() < 0.01 { String::new() } else { format!(r#"<i class="veil" style="background:rgba({tint},{:.2})"></i>"#, v.abs()) };
     let light = contrast(&fg, "#000000") > contrast(&fg, "#ffffff");
     let veil = if v.abs() < 0.01 { Veil::None } else { Veil::Even { light: v < 0.0, alpha: (v.abs() * 100.0).round() / 100.0 } };
     Painted {
-        html: format!(r#"<img class="bgimg" src="{}" alt=""{focus_css}>{veil_html}"#, esc(&urls.of(path))),
-        base: Base::Picture { path: path.to_path_buf(), focus, veil },
+        html: format!(r#"<img class="bgimg" src="{}" alt=""{crop_css}>{veil_html}"#, esc(&urls.of(path))),
+        base: Base::Picture { path: path.to_path_buf(), crop, veil },
         hi: highlight(look, &under, &fg),
         bg: under,
         fg,
@@ -371,7 +391,7 @@ pub fn picture(look: &Look, urls: &Urls, path: &Path, veil: Option<f32>, focus: 
 /// Un fond du projet ; `veil` : celui de la diapositive, qui prime sur celui du fond.
 pub fn project(look: &Look, urls: &Urls, b: &Backdrop, file: Option<PathBuf>, veil: Option<f32>) -> Painted {
     match file {
-        Some(path) => picture(look, urls, &path, veil.or(b.veil), b.focus, 0.0),
+        Some(path) => picture(look, urls, &path, veil.or(b.veil), Crop { focus: b.focus, zoom: None }, 0.0),
         None if !b.color.is_empty() => color(look, &b.color, b.color2.as_deref(), b.effect.as_deref()),
         None => color(look, "sombre", None, None),
     }
@@ -403,10 +423,10 @@ pub fn files(look: &Look, d: &Design, image: &dyn Fn(&str) -> Option<PathBuf>) -
 /// du projet (`fond:<id>`), une photo (`photo:<visuel>`) ; sinon le fond par défaut du projet, puis celui de la mise en page.
 pub fn paint(ctx: &Ctx, s: &SlideDesign, layout: &str, full: bool, own: Option<&Path>) -> Painted {
     let look = ctx.look;
-    let focus = s.focus.map(|[x, y]| format!("--focus:{x}% {y}%;")).unwrap_or_default();
+    let crop = Crop::of(s);
     if let Some(p) = own {
         if s.veil.is_some() {
-            return picture(look, &ctx.urls, p, s.veil, s.focus, 0.0);
+            return picture(look, &ctx.urls, p, s.veil, crop, 0.0);
         }
         // Comme avant les voiles réglables : texte blanc, voile en dégradé sous le texte (aucun sur une photo seule).
         let (veil, kind) = match layout {
@@ -415,8 +435,8 @@ pub fn paint(ctx: &Ctx, s: &SlideDesign, layout: &str, full: bool, own: Option<&
             _ => (r#"<i class="veil even"></i>"#, Veil::Even { light: false, alpha: 0.55 }),
         };
         let hi = best(&look.shade, &[&look.vive, &look.accent]).to_string();
-        let html = format!(r#"<img class="bgimg" src="{}" alt="" style="{focus}">{veil}"#, esc(&ctx.urls.of(p)));
-        let base = Base::Picture { path: p.to_path_buf(), focus: s.focus, veil: kind };
+        let html = format!(r#"<img class="bgimg" src="{}" alt="" style="{}">{veil}"#, esc(&ctx.urls.of(p)), crop.css());
+        let base = Base::Picture { path: p.to_path_buf(), crop, veil: kind };
         return Painted { html, base, bg: look.shade.clone(), fg: "#ffffff".into(), hi, image: true, shadow: "rgba(0,0,0,0.55)" };
     }
     let fallback = || color(look, if full { "sombre" } else { super::model::layout(layout).background }, None, s.effect.as_deref());
@@ -432,7 +452,8 @@ pub fn paint(ctx: &Ctx, s: &SlideDesign, layout: &str, full: bool, own: Option<&
     }
     if let Some(r) = chosen.strip_prefix("photo:") {
         return match (ctx.image)(r) {
-            Some(p) => picture(look, &ctx.urls, &p, s.veil, None, PHOTO_VEIL),
+            // Le cadrage d'une mise en page fixe est celui de son image ; celui d'une diapositive libre, de sa photo de fond.
+            Some(p) => picture(look, &ctx.urls, &p, s.veil, if s.elements.is_some() { crop } else { Crop::default() }, PHOTO_VEIL),
             None => fallback(),
         };
     }
@@ -503,16 +524,16 @@ mod tests {
         let l = look();
         assert_eq!(average(&light).as_deref(), Some("#f5f0e6"));
         // Un fond clair déjà composé : le texte prend l'encre, sans voile.
-        let p = picture(&l, &Urls::File, &light, None, None, 0.0);
+        let p = picture(&l, &Urls::File, &light, None, Crop::default(), 0.0);
         assert_eq!((p.fg.as_str(), p.html.contains("veil")), ("#2b1745", false));
         // La même en photo de diapositive : un voile tout de même.
-        assert!(picture(&l, &Urls::File, &light, None, None, PHOTO_VEIL).html.contains("rgba(255,255,255,0.30)"));
+        assert!(picture(&l, &Urls::File, &light, None, Crop::default(), PHOTO_VEIL).html.contains("rgba(255,255,255,0.30)"));
         // Une photo moyenne : le voile le plus léger qui suffit.
-        let p = picture(&l, &Urls::File, &mid, None, None, 0.0);
+        let p = picture(&l, &Urls::File, &mid, None, Crop::default(), 0.0);
         assert!(p.html.contains("veil") && contrast(&p.fg, &p.bg) >= READABLE, "{} sur {}", p.fg, p.bg);
         // Un voile clair choisi : texte sombre, ombre claire.
-        let p = picture(&l, &Urls::File, &mid, Some(-0.7), Some([20.0, 80.0]), 0.0);
-        assert!(p.html.contains("rgba(255,255,255,0.70)") && p.html.contains("--focus:20% 80%"));
+        let p = picture(&l, &Urls::File, &mid, Some(-0.7), Crop { focus: Some([20.0, 80.0]), zoom: Some(1.5) }, 0.0);
+        assert!(p.html.contains("rgba(255,255,255,0.70)") && p.html.contains("--focus:20% 80%;--zoom:1.5;"));
         assert_eq!((p.fg.as_str(), p.shadow), ("#2b1745", "rgba(255,255,255,0.55)"));
         let _ = std::fs::remove_dir_all(&tmp);
     }

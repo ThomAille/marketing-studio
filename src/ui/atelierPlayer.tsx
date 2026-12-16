@@ -6,6 +6,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import { createRoot } from 'react-dom/client';
 import * as remotion from 'remotion';
 import * as kit from '../video/kit';
+import { withBlocks } from '../video/blocks';
 import { CoverStill, ShortVideo } from '../video/ShortVideo';
 
 /** La couverture dessinée du Reel, jouée dans le même lecteur que la vidéo (une seule image). */
@@ -28,13 +29,14 @@ const compiled = new Map<string, Montage>();
 /** Le composant de la vidéo : le montage du projet (config/games/<projet>/montages/), sinon celui de l'app. */
 export function montageOf(pv: Preview): Montage {
   const m = pv.montage;
-  if (!m) return ShortVideo;
+  if (!m) return withBlocks(ShortVideo);
   const key = `${m.name}:${m.signature}`;
   let c = compiled.get(key);
   if (!c) {
     const mod = new Function(`${m.code}\nreturn __montage;`)() as { default?: unknown } | undefined;
     if (typeof mod?.default !== 'function') throw new Error(`le montage « ${m.name} » n’exporte pas de composant par défaut`);
-    c = mod.default as Montage;
+    // Par-dessus, les blocs de texte des scènes : un montage de projet n'a rien à faire pour les avoir.
+    c = withBlocks(mod.default as Montage);
     compiled.set(key, c);
   }
   return c;

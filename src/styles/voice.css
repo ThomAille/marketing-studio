@@ -98,8 +98,4 @@
 .ref-chip img { width: 32px; height: 32px; object-fit: cover; border-radius: var(--r-xs); }
 .ref-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-mono); color: var(--fg-muted); }
 .ref-remove { position: absolute; top: 2px; right: 2px; padding: 2px; height: auto; background: none; border: none; color: var(--fg-subtle); }
-.ref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; max-height: 220px; overflow: auto; padding: 6px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-sunken); }
-.ref-pick { padding: 2px; height: auto; border: 2px solid transparent; border-radius: var(--r-sm); background: none; }
-.ref-pick img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-xs); }
-.ref-pick.on { border-color: var(--project, var(--accent)); }
 .voice-field label.voice-title { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; }

@@ -200,6 +200,9 @@ pub struct SlideDesign {
     /// Point de l'image gardé au cadrage, en % (horizontal, vertical).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub focus: Option<[f32; 2]>,
+    /// Recadrage : l'image (ou la photo de fond) agrandie autour de `focus` (1 à 5) ; absent : elle remplit juste son cadre.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f32>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub edits: BTreeMap<String, BlockEdit>,
     /// Diapositive libre : ses éléments (element.rs), et `layout` la mise en page dont elle vient ; absent : une mise en page fixe et ses blocs.
@@ -319,7 +322,10 @@ pub fn normalize(d: &mut Design) {
             s.foot = s.foot.filter(|f| !f);
             // Une diapositive libre n'a que ses éléments : les blocs d'une mise en page fixe n'y comptent plus.
             let sticker = s.edits.remove("sticker");
-            *s = SlideDesign { layout: std::mem::take(&mut s.layout), background: s.background.take(), effect: s.effect.take(), veil: s.veil, elements: s.elements.take(), foot: s.foot, sticker: s.sticker.take(), video: s.video.take(), part: s.part.take(), ..Default::default() };
+            // Son cadrage ne sert qu'à une photo posée en fond : ses images ont le leur.
+            let photo = s.background.as_deref().is_some_and(|b| b.starts_with("photo:"));
+            let (focus, zoom) = if photo { (s.focus, s.zoom) } else { (None, None) };
+            *s = SlideDesign { focus, zoom, layout: std::mem::take(&mut s.layout), background: s.background.take(), effect: s.effect.take(), veil: s.veil, elements: s.elements.take(), foot: s.foot, sticker: s.sticker.take(), video: s.video.take(), part: s.part.take(), ..Default::default() };
             s.edits.extend(sticker.map(|e| ("sticker".to_string(), e)));
         } else {
             s.layout = alias(&s.layout).to_string();
@@ -328,6 +334,7 @@ pub fn normalize(d: &mut Design) {
         s.image = s.image.take().map(|i| i.trim().to_string()).filter(|i| !i.is_empty());
         s.fit = s.fit.take().filter(|f| f == "cover" || f == "contain");
         s.focus = s.focus.map(|[x, y]| [x.clamp(0.0, 100.0), y.clamp(0.0, 100.0)]).filter(|f| f.iter().all(|v| v.is_finite()));
+        s.zoom = s.zoom.filter(|z| z.is_finite()).map(|z| (z.clamp(1.0, 5.0) * 100.0).round() / 100.0).filter(|z| *z > 1.0);
         for t in [&mut s.kicker, &mut s.title, &mut s.text, &mut s.number] {
             *t = t.trim_end().to_string();
         }
@@ -475,6 +482,18 @@ mod tests {
         // Rien d'inutile n'est écrit dans le fichier.
         let json = serde_json::to_string(&d.slides[2]).unwrap();
         assert_eq!(json, r#"{"layout":"texte","text":"x","focus":[100.0,0.0]}"#);
+    }
+
+    #[test]
+    fn a_free_slide_crops_only_its_background_photo() {
+        let tidy = |background: &str| {
+            let json = format!(r#"{{"ratio":"4:5","slides":[{{"layout":"libre","background":"{background}","focus":[30,70],"zoom":9,"elements":[{{"type":"text","text":"A","x":5,"y":5,"w":50}}]}}]}}"#);
+            let mut d: Design = serde_json::from_str(&json).unwrap();
+            normalize(&mut d);
+            (d.slides[0].focus, d.slides[0].zoom)
+        };
+        assert_eq!(tidy("photo:a"), (Some([30.0, 70.0]), Some(5.0)));
+        assert_eq!(tidy("clair"), (None, None));
     }
 
     #[test]

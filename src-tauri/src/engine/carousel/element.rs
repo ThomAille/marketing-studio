@@ -149,6 +149,9 @@ pub struct Element {
     pub fit: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "pair")]
     pub focus: Option<[f32; 2]>,
+    /// Recadrage : l'image agrandie dans son cadre autour de `focus` (1 à 5) ; absent : elle le remplit juste.
+    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "num")]
+    pub zoom: Option<f32>,
     /// Voile sombre qui monte du bas de l'image (0 à 0,95), pour un texte posé dessus.
     #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "num")]
     pub veil: Option<f32>,
@@ -392,9 +395,10 @@ fn tidy(e: &mut Element) {
         e.frame = if t == "image" { e.frame.as_deref().and_then(frame).map(String::from) } else { None };
         e.fit = e.fit.take().map(|f| f.trim().to_lowercase()).filter(|f| f == "cover" || f == "contain");
         e.focus = e.focus.map(|[x, y]| [x.clamp(0.0, 100.0), y.clamp(0.0, 100.0)]);
+        e.zoom = e.zoom.filter(|_| t == "image").map(|z| (z.clamp(1.0, 5.0) * 100.0).round() / 100.0).filter(|z| *z > 1.0);
         e.veil = if t == "image" { e.veil.map(|v| (v.clamp(0.0, 0.95) * 100.0).round() / 100.0).filter(|v| *v >= 0.01) } else { None };
     } else {
-        (e.src, e.frame, e.fit, e.focus, e.veil) = (None, None, None, None, None);
+        (e.src, e.frame, e.fit, e.focus, e.zoom, e.veil) = (None, None, None, None, None, None);
         e.prompt.clear();
     }
     e.shape = (t == "shape").then(|| shape_id(e.shape.as_deref().unwrap_or("")).to_string());

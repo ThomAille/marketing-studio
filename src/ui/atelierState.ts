@@ -20,15 +20,9 @@ export const A = {
   pin: null as { frame: number; x: number | null; y: number | null } | null,
   tab: 'scenes' as SideTab,
   selected: null as number | null,
-  pickFor: null as number | 'new' | null,
-  filter: '',
   confirmRemove: false,
-  /** La fiche du visuel ouverte dans l'onglet Médiathèque, son cadrage choisi, et les visuels exclus montrés. */
-  sheet: null as string | null,
-  zone: null as string | null,
-  /** Le passage choisi dans la fiche d'un clip. */
-  moment: null as string | null,
-  showAll: false,
+  /** On recadre le visuel de la scène choisie, sur l'aperçu (atelierCrop.ts). */
+  crop: false,
   /** Images générées par Codex pendant la réponse en cours, analysées à la fin. */
   generated: [] as string[],
   /** Mise en page : l'écran retouché, une seule scène plutôt que toutes, l'élément choisi, les styles du projet. */

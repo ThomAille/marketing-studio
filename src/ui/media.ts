@@ -1,11 +1,11 @@
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open as chooseFiles } from '@tauri-apps/plugin-dialog';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { attachToChat, chatDropHint } from './chatFiles';
-import { clipTime, esc } from './format';
+import { esc } from './format';
 import { icon } from './icons';
-import { importFolder } from './library';
+import { L, importFolder } from './library';
 import { app, currentProject, rerender, toast } from './state';
 
 /**
@@ -33,7 +33,6 @@ const M = {
   /** Fichiers pas encore analysés, par projet (chargés à la demande). */
   waiting: new Map<string, Waiting[]>(),
   loading: new Set<string>(),
-  checked: new Set<string>(),
   refresh: (async () => {}) as () => Promise<void>,
 };
 
@@ -70,34 +69,6 @@ export function waitingOf(project: string): Waiting[] | null {
   return list ?? null;
 }
 
-/**
- * Les images pas encore analysées qu'un post peut déjà prendre : celles de Codex (`@generated/…`) et les
- * fichiers ajoutés (`@medias/…`). Null pendant le premier chargement.
- */
-export function pickableWaiting(project: string): Waiting[] | null {
-  const list = waitingOf(project);
-  return list && list.filter((w) => w.duration == null && /^@(generated|medias)\//.test(w.file));
-}
-
-/**
- * Les vignettes à choisir des images pas encore analysées, pour un éditeur (`attr` : data-tp-use, data-cs-use) ;
- * `selected` : l'image déjà choisie. Vide s'il n'y en a pas.
- */
-export function waitingPicks(project: string, attr: string, selected: string | null | undefined, filter: string) {
-  const list = pickableWaiting(project);
-  if (!list) return '<p class="pick-label">Recherche des nouvelles images…</p>';
-  const q = filter.trim().toLowerCase();
-  const label = (w: Waiting) => (w.file.startsWith('@generated/') ? `Codex · ${shortName(w.file)}` : shortName(w.file));
-  const shown = list.filter((w) => !q || label(w).toLowerCase().includes(q));
-  if (!shown.length) return '';
-  return `<p class="pick-label">Nouvelles · pas encore analysées</p>${shown
-    .map(
-      (w) => `<button class="pick ${selected === w.file ? 'on' : ''}" ${attr}="${esc(w.file)}" title="${esc(label(w))} · ${w.width}×${w.height}">
-        <span class="atelier-thumb cs-pick-thumb"><img src="${convertFileSrc(w.path)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(label(w))}</span></button>`,
-    )
-    .join('')}`;
-}
-
 /** Une copie du fichier dans Téléchargements, montrée dans le Finder. */
 export async function downloadMedia(project: string, file: string) {
   try {
@@ -125,7 +96,6 @@ export async function analyse(project: string, files: string[] | null) {
   const set = analysingOf(project);
   const all = files ?? (waitingOf(project) ?? []).map((w) => w.file);
   all.forEach((f) => set.add(f));
-  all.forEach((f) => M.checked.delete(`${project}|${f}`));
   rerender();
   try {
     await mediaApi.scan(project, files);
@@ -174,60 +144,12 @@ async function pickAndAdd(project: string) {
   if (chosen) await addFiles(project, Array.isArray(chosen) ? chosen : [chosen]);
 }
 
-// ---------------------------------------------------------------- vues
-
-/** Bouton d'ajout et rappel du glisser-déposer ; `folder` : le dossier qui les reçoit. */
-export const addBox = (compact: boolean, folder?: string) => `<div class="media-add ${compact ? 'compact' : ''}">
-    <button class="small" data-media-add>${icon('plus', 14)} ${folder ? `Ajouter dans « ${esc(folder)} »` : 'Ajouter des fichiers'}</button>
-    <span class="muted">ou glisse-les ici depuis le Finder (images, photos d’iPhone, clips vidéo)</span>
-  </div>`;
-
-/** Le badge d'un clip sur sa vignette : sa durée. */
-export const clipBadge = (seconds: number) => `<span class="clip-badge">${icon('play', 10)}${clipTime(seconds)}</span>`;
-
-const waitThumb = (w: Waiting, box: string) =>
-  `<span class="wait-thumb"><img src="${convertFileSrc(w.poster ?? w.path)}" alt="" loading="lazy" />${w.duration != null ? clipBadge(w.duration) : ''}${box}</span>`;
-
-const shortName = (file: string) => file.replace(/^@(medias|generated)\//, '').split('/').pop() ?? file;
-
-/** Ce que Claude regarde, puis les fichiers pas encore analysés, à cocher. */
-export function waitingBlock(project: string) {
-  const list = waitingOf(project);
-  if (!list) return '';
-  const busy = analysingOf(project);
-  const now = list.filter((w) => busy.has(w.file));
-  const rest = list.filter((w) => !busy.has(w.file));
-  const pending = [...busy].filter((f) => !list.some((w) => w.file === f)).length;
-  const checked = rest.filter((w) => M.checked.has(`${project}|${w.file}`));
-  const watching = now.length || pending
-    ? `<div class="media-busy"><p><span class="spinner"></span> Iris regarde ${now.length + pending} visuel${now.length + pending > 1 ? 's' : ''} : description, genre, cadrages et passages des clips…</p>
-        <div class="wait-grid">${now.map((w) => `<span class="wait-item busy" title="${esc(shortName(w.file))}">${waitThumb(w, '')}</span>`).join('')}</div></div>`
-    : '';
-  const waiting = rest.length
-    ? `<div class="media-waiting">
-        <p><strong>${rest.length} visuel${rest.length > 1 ? 's' : ''} pas encore analysé${rest.length > 1 ? 's' : ''}</strong>
-          <span class="muted">coche ceux à faire entrer dans la médiathèque</span></p>
-        <div class="wait-grid">${rest
-          .map((w) => {
-            const on = M.checked.has(`${project}|${w.file}`);
-            return `<label class="wait-item ${on ? 'on' : ''}" title="${esc(shortName(w.file))} · ${w.width}×${w.height}">${waitThumb(w, `<input type="checkbox" data-media-check="${esc(project)}|${esc(w.file)}" ${on ? 'checked' : ''} />${downloadButton(project, w.file, true)}`)}</label>`;
-          })
-          .join('')}</div>
-        <div class="row">
-          <button class="small ${checked.length ? 'primary' : ''}" data-media-analyse="${esc(project)}" ${checked.length ? '' : 'disabled'}>${icon('sparkles', 13)} Analyser ${checked.length ? `la sélection (${checked.length})` : 'la sélection'}</button>
-          <button class="ghost small" data-media-check-all="${esc(project)}">${checked.length === rest.length ? 'Tout décocher' : 'Tout cocher'}</button>
-        </div>
-      </div>`
-    : '';
-  return watching + waiting;
-}
-
 // ---------------------------------------------------------------- évènements
 
-/** Le projet qui reçoit un dépôt de fichiers : sa médiathèque ou son atelier est affiché. */
+/** Le projet qui reçoit un dépôt de fichiers : sa médiathèque, son atelier ou la fenêtre de choix est affiché. */
 const dropTarget = () => {
   const r = app.route;
-  return r.view === 'project' && (r.page === 'media' || r.page === 'atelier') ? currentProject() : null;
+  return r.view === 'project' && (r.page === 'media' || r.page === 'atelier' || L.picker !== null) ? currentProject() : null;
 };
 
 function dropOverlay(show: boolean) {
@@ -256,35 +178,11 @@ export async function initMedia(refresh: () => Promise<void>) {
     if (t.closest('[data-media-add]') && p) return void pickAndAdd(p.id).catch((e) => toast(String(e), 'error'));
     const dl = t.closest<HTMLElement>('[data-media-download]');
     if (dl) {
-      // Dans une vignette à cocher : le clic télécharge, il ne coche pas.
+      // Dans une vignette : le clic télécharge, il n'ouvre pas la fiche.
       ev.preventDefault();
       const [project, ...file] = dl.dataset.mediaDownload!.split('|');
       return void downloadMedia(project, file.join('|'));
     }
-    const go = t.closest<HTMLElement>('[data-media-analyse]');
-    if (go) {
-      const project = go.dataset.mediaAnalyse!;
-      const files = [...M.checked].filter((k) => k.startsWith(`${project}|`)).map((k) => k.slice(project.length + 1));
-      if (files.length) void analyse(project, files);
-      return;
-    }
-    const all = t.closest<HTMLElement>('[data-media-check-all]');
-    if (all) {
-      const project = all.dataset.mediaCheckAll!;
-      const busy = analysingOf(project);
-      const rest = (M.waiting.get(project) ?? []).filter((w) => !busy.has(w.file)).map((w) => `${project}|${w.file}`);
-      const every = rest.every((k) => M.checked.has(k));
-      rest.forEach((k) => (every ? M.checked.delete(k) : M.checked.add(k)));
-      rerender();
-    }
-  });
-  document.addEventListener('change', (ev) => {
-    const box = ev.target as HTMLInputElement;
-    const key = box.dataset.mediaCheck;
-    if (!key) return;
-    if (box.checked) M.checked.add(key);
-    else M.checked.delete(key);
-    rerender();
   });
   window.addEventListener('focus', () => {
     const p = dropTarget();

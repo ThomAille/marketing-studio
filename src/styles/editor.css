@@ -22,6 +22,7 @@
 /* ---------- barre du haut */
 .atelier-bar { gap: 8px; }
 .atelier-bar .version-select { max-width: 210px; }
+.atelier-bar .ed-story { flex: none; white-space: nowrap; }
 .ed-title {
   flex: 0 1 380px; min-width: 140px; padding: 4px 8px; border-radius: var(--r-sm, 6px); border: 1px solid transparent; background: transparent;
   font: 600 15px var(--font-sans); color: var(--fg); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
@@ -137,6 +138,7 @@ button.kc:hover:not(:disabled) { transform: translateY(-2px); box-shadow: inset 
 .kc-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kc-main .kc-fmt { font-size: 11px; color: var(--fg-subtle); margin-bottom: 1px; }
 .kc-when { font-size: 11.5px; color: var(--fg-subtle); }
+.kc-cap { font-size: 11.5px; line-height: 1.35; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .kc-f { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .kc-f .how, .kc-f .stchip { margin-left: auto; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 500; }
 .kc-f .how ~ .how { margin-left: 0; }

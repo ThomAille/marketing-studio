@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::config::{Game, Post};
-use super::media::video::MAX_SCENE_SECONDS;
+use super::media::video::{MAX_SCENE_SECONDS, MAX_SPEED, MIN_SPEED};
 
 pub const PILLARS: &[&str] = &["enigme", "reponse", "gameplay", "fonctionnalite", "coulisses", "humour", "defi", "univers", "communaute"];
 
@@ -9,6 +9,8 @@ const HOOK_MAX: usize = 70;
 const TEXT_MAX: usize = 90;
 /// Phrase dite par la voix off sur une scène (`say`) : une dizaine de secondes au plus.
 pub const SAY_MAX: usize = 160;
+/// Blocs de texte d'une scène, en plus de son texte.
+pub const BLOCKS_MAX: usize = 6;
 const CAPTION_MAX: usize = 700;
 const YOUTUBE_TITLE_MAX: usize = 90;
 
@@ -66,8 +68,8 @@ pub fn validate_post(game: &Game, post: &Post, known_ids: &HashSet<String>) -> V
                             err(format!("scène {n} : début {start} s hors du clip « {} » ({} s)", scene.image, v.duration));
                         }
                     }
-                    None if scene.moment.is_some() || scene.start.is_some() || scene.sound.is_some() => {
-                        err(format!("scène {n} : moment, start et sound ne valent que pour un clip vidéo (« {} » est une image)", scene.image));
+                    None if scene.moment.is_some() || scene.start.is_some() || scene.sound.is_some() || scene.speed.is_some() => {
+                        err(format!("scène {n} : moment, start, sound et speed ne valent que pour un clip vidéo (« {} » est une image)", scene.image));
                     }
                     None => {}
                 }
@@ -84,6 +86,15 @@ pub fn validate_post(game: &Game, post: &Post, known_ids: &HashSet<String>) -> V
         if scene.say.as_ref().is_some_and(|s| chars(s) > SAY_MAX) {
             err(format!("scène {n} : phrase de la voix off trop longue (max {SAY_MAX} caractères, une dizaine de secondes)"));
         }
+        if let Some(s) = scene.speed.filter(|s| !(MIN_SPEED..=MAX_SPEED).contains(s)) {
+            err(format!("scène {n} : vitesse {s} hors de {MIN_SPEED}–{MAX_SPEED}"));
+        }
+        if scene.blocks.len() > BLOCKS_MAX {
+            err(format!("scène {n} : {BLOCKS_MAX} blocs de texte au plus"));
+        }
+        if scene.blocks.iter().any(|b| b.kind == "text" && b.role.as_deref() != Some("handle") && chars(&b.text) > TEXT_MAX) {
+            err(format!("scène {n} : bloc de texte trop long (max {TEXT_MAX})"));
+        }
         if let Some(pos) = &scene.position {
             if pos != "top" && pos != "bottom" {
                 err(format!("scène {n} : position « {pos} » (attendu top ou bottom)"));
@@ -96,6 +107,9 @@ pub fn validate_post(game: &Game, post: &Post, known_ids: &HashSet<String>) -> V
                 err(format!("scène {n} : durée {s} s hors de 1,2–{max} s"));
             }
         }
+    }
+    for src in super::video_style::cover_unknown(game, post) {
+        err(format!("couverture : image inconnue « {src} »"));
     }
     for e in super::templates::check(post) {
         err(e);

@@ -1,5 +1,5 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import type { MediaItem, Project } from './api';
+import type { Project } from './api';
 import type { Preview } from './atelierApi';
 import { esc, fileUrl } from './format';
 import { icon } from './icons';
@@ -81,7 +81,6 @@ export type ColorKey = 'gold' | 'accent' | 'ink' | 'parchment' | 'shade';
 export type FontRole = 'font' | 'titleFont';
 export type EndSlot = 'icon' | 'backdrop';
 /** Les grilles de visuels qu'on ouvre dans la page : logo, fond de l'écran de fin, couleurs d'une image, références. */
-export type Picker = EndSlot | 'palette' | 'refs';
 
 type Saved = { look: Look; preview: Preview | null; previewError: string | null };
 
@@ -160,22 +159,7 @@ export const momentsView = (playing: boolean, current: string | null) => `
   <button class="ghost icon-btn" data-identity-play title="${playing ? 'Pause' : 'Lecture'}">${icon(playing ? 'pause' : 'play', 12)}</button>
   ${MOMENTS.map((m) => `<button class="ghost ${current === m.id ? 'on' : ''}" data-moment="${m.id}">${esc(m.label)}</button>`).join('')}`;
 
-/** Une grille de visuels de la médiathèque à choisir (les clips vidéo n'en font pas partie). */
-export function mediaGrid(media: MediaItem[], attr: string, chosen: string[], none?: string) {
-  if (!media.length && none === undefined) return '<p class="muted small-text">La médiathèque du projet est vide : dépose d’abord ton logo et tes visuels dans la Médiathèque.</p>';
-  return `<div class="end-grid">
-    ${none !== undefined ? `<button class="end-choice none ${chosen.length ? '' : 'on'}" ${attr}="">${esc(none)}</button>` : ''}
-    ${media.map((x) => `<button class="end-choice ${chosen.includes(x.id) ? 'on' : ''}" ${attr}="${esc(x.id)}" title="${esc(x.description)}">${x.thumb ? `<img src="${fileUrl(x.thumb)}" alt="" loading="lazy" />` : esc(x.id)}</button>`).join('')}
-  </div>`;
-}
-
-/** Les visuels d'abord pour cet usage : logos et éléments graphiques pour un logo, visuels utilisables sinon. */
-export function mediaFor(p: Project, logoFirst: boolean) {
-  const rank = (x: MediaItem) => (logoFirst ? (x.endCard || x.kind === 'asset' || x.kind === 'marketing' ? 0 : 1) : x.usable ? 0 : 1);
-  return p.media.filter((x) => !x.video).sort((a, b) => rank(a) - rank(b));
-}
-
-function colorsCard(p: Project, look: Colors, defaultShade: string, picker: Picker | null, undo: string | null, shadeDefault: string) {
+function colorsCard(p: Project, look: Colors, defaultShade: string, undo: string | null, shadeDefault: string) {
   const rows = ROLES.map((r) => {
     const value = colorOf(look, r.key, defaultShade);
     const reset = r.key === 'shade' && look.shade ? `<button class="ghost icon-btn" data-shade-reset title="Revenir au fond d’origine">${icon('undo', 13)}</button>` : '';
@@ -185,13 +169,10 @@ function colorsCard(p: Project, look: Colors, defaultShade: string, picker: Pick
       <input class="hex" data-hex="${r.key}" value="${esc(value)}" spellcheck="false" maxlength="7" />${reset}
     </div>`;
   }).join('');
-  const extract = picker === 'palette'
-    ? `<div class="id-pick"><p class="muted small-text">Choisis une image : l’app y prend cinq couleurs qui vont ensemble et les range par usage.</p>${mediaGrid(mediaFor(p, true), 'data-palette-from', [])}</div>`
-    : '';
   const undone = undo ? `<p class="id-undo small-text">${icon('palette', 13)} Couleurs tirées de « ${esc(undo)} » <button class="ghost small" data-palette-undo>Annuler</button></p>` : '';
-  return sec('palette', 'Couleurs', `${extract}${undone}
+  return sec('palette', 'Couleurs', `${undone}
     <div class="palette">${ROLES.map((r) => `<span style="background:${esc(colorOf(look, r.key, defaultShade))}" title="${esc(r.label)}"></span>`).join('')}</div>${rows}`,
-  `<button class="ghost small" data-pick="palette">${icon('image', 13)} ${picker === 'palette' ? 'Fermer' : 'Tirer les couleurs d’une image'}</button>`);
+  `<button class="ghost small" data-pick="palette" title="L’app y prend cinq couleurs qui vont ensemble et les range par usage">${icon('image', 13)} Tirer les couleurs d’une image</button>`);
 }
 
 function fontsBlock(role: FontRole, title: string, sample: string, fonts: FontChoice[], current: string, family: (f: FontChoice) => string, all: boolean) {
@@ -211,14 +192,14 @@ function fontsBlock(role: FontRole, title: string, sample: string, fonts: FontCh
   </div>`;
 }
 
-function endSlot(p: Project, slot: EndSlot, current: string | null, open: boolean, label: string, use: string) {
+function endSlot(p: Project, slot: EndSlot, current: string | null, label: string, use: string) {
   const m = current ? p.media.find((x) => x.id === current) : null;
   const url = m?.thumb ? fileUrl(m.thumb) : null;
   return `<div class="end-slot">
       <span class="end-thumb ${slot}">${url ? `<img src="${url}" alt="" />` : '<span class="muted small-text">Aucun</span>'}</span>
       <div class="color-text"><strong>${label}</strong><span class="muted">${use}</span></div>
-      <button class="small" data-pick="${slot}">${open ? 'Fermer' : current ? 'Changer' : 'Choisir'}</button>
-    </div>${open ? mediaGrid(mediaFor(p, slot === 'icon'), 'data-end-pick', current ? [current] : [], 'Aucun') : ''}`;
+      <button class="small" data-pick="${slot}">${current ? 'Changer' : 'Choisir'}</button>
+    </div>`;
 }
 
 /** Les places du logo qui ont un sens pour ce que publie le projet. */
@@ -227,12 +208,12 @@ function places(p: Project) {
   return ([['fin', 'Dernière diapositive', slides], ['coin', 'Coin des diapositives et des images', slides], ['video', 'Écran de fin des vidéos', makesVideos(p.formats)]] as const).filter(([, , on]) => on);
 }
 
-export function logoCard(p: Project, look: Look, c: Charter, defaultHandle: string, picker: Picker | null) {
+export function logoCard(p: Project, look: Look, c: Charter, defaultHandle: string) {
   const chips = places(p)
     .map(([k, label]) => `<button class="chip-btn ${c.logoOn.includes(k) ? 'on' : ''}" data-logo-on="${k}">${c.logoOn.includes(k) ? icon('check', 12) : ''}${label}</button>`)
     .join('');
   return sec('star', 'Logo et signature', `
-    ${endSlot(p, 'icon', look.icon, picker === 'icon', 'Logo', look.icon ? 'Un visuel de la médiathèque' : 'Sans logo, la dernière diapositive garde son titre seul')}
+    ${endSlot(p, 'icon', look.icon, 'Logo', look.icon ? 'Un visuel de la médiathèque' : 'Sans logo, la dernière diapositive garde son titre seul')}
     <div class="id-field"><span class="font-role">Où il apparaît</span><div class="id-chips">${chips}</div></div>
     ${places(p).some(([k]) => k !== 'video') ? `<label class="id-field"><span class="font-role">Signature <span class="muted">· en bas de chaque diapositive ; vide : le compte du projet sur chaque réseau</span></span>
       <input data-charter-handle value="${esc(c.handle)}" placeholder="${esc(defaultHandle)}" spellcheck="false" /></label>` : ''}`);
@@ -251,13 +232,13 @@ export function cardsTiles(look: Look, defaultShade: string) {
   return `<div class="card-tiles">${tile('light', 'Claires, coins arrondis')}${tile('dark', 'Sombres, coins nets')}</div>`;
 }
 
-function videoCard(p: Project, look: Look, c: Charter, picker: Picker | null, cards: string) {
+function videoCard(p: Project, look: Look, c: Charter, cards: string) {
   const others = p.languages.length > 1
     ? '<p class="muted small-text">Dans la langue principale ; chaque autre langue a les siens dans <button class="link-btn" data-page="settings">Réglages du projet</button>.</p>'
     : '';
   return sec('clapper', 'Vidéo', `
     <h4 class="id-sub">Écran de fin</h4>
-    ${endSlot(p, 'backdrop', look.backdrop, picker === 'backdrop', 'Fond', look.backdrop ? 'Plein écran, sous un voile du fond sombre' : 'Sans fond : un dégradé de la couleur vive')}
+    ${endSlot(p, 'backdrop', look.backdrop, 'Fond', look.backdrop ? 'Plein écran, sous un voile du fond sombre' : 'Sans fond : un dégradé de la couleur vive')}
     <label class="id-field"><span class="font-role">Titre <span class="muted">· vide : le nom du projet</span></span>
       <input data-charter="endTitle" value="${esc(c.endTitle)}" placeholder="${esc(p.name)}" /></label>
     <label class="id-field"><span class="font-role">Lignes sous le titre <span class="muted">· une par ligne, la première en grand</span></span>
@@ -270,7 +251,7 @@ function videoCard(p: Project, look: Look, c: Charter, picker: Picker | null, ca
   '<span class="muted small-text">Seulement dans les vidéos</span>');
 }
 
-export type FormState = { family: (f: FontChoice) => string; allFonts: Set<FontRole>; picker: Picker | null; undo: string | null };
+export type FormState = { family: (f: FontChoice) => string; allFonts: Set<FontRole>; undo: string | null };
 
 /**
  * Couleurs et polices (avec leurs tailles) : celles des diapositives, ou celles des vidéos quand elles ont les
@@ -283,7 +264,7 @@ export function colorsAndFonts(p: Project, d: Identity, look: Colors, o: FormSta
       ${fontsBlock('titleFont', 'Titres <span class="muted">· couvertures, titres des diapositives, écran de fin</span>', p.name, d.fonts, look.titleFont, o.family, o.allFonts.has('titleFont'))}
       ${fontsBlock('font', 'Textes <span class="muted">· textes, cartes, accroches, légendes</span>', 'Ton accroche, avec un mot en couleur', d.fonts, look.font, o.family, o.allFonts.has('font'))}
       ${sizes}`);
-  return `<div class="id-stack ${linked ? 'id-linked' : ''}">${colorsCard(p, look, videos ? d.defaultShade : look.ink, o.picker, o.undo, videos ? 'celui d’origine' : 'l’encre')}${fonts}</div>`;
+  return `<div class="id-stack ${linked ? 'id-linked' : ''}">${colorsCard(p, look, videos ? d.defaultShade : look.ink, o.undo, videos ? 'celui d’origine' : 'l’encre')}${fonts}</div>`;
 }
 
-export const videoColumn = (p: Project, look: Look, c: Charter, picker: Picker | null, cards: string) => (makesVideos(p.formats) ? videoCard(p, look, c, picker, cards) : '');
+export const videoColumn = (p: Project, look: Look, c: Charter, cards: string) => (makesVideos(p.formats) ? videoCard(p, look, c, cards) : '');

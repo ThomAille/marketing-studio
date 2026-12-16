@@ -126,3 +126,14 @@
 .id-tpl .meta { font-size: 11px; color: var(--fg-subtle); }
 .id-tpl .acts { display: flex; gap: 4px; }
 .id-tpl input { width: 100%; }
+
+/* ---------------------------------------------------------------- recadrer une image dans son cadre (carouselCrop.ts) */
+#cs-crop { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.crop-sel { position: absolute; cursor: grab; pointer-events: auto; touch-action: none; }
+.crop-sel:active { cursor: grabbing; }
+.crop-ghost { position: absolute; display: block; max-width: none; opacity: .42; user-select: none; -webkit-user-select: none; }
+.crop-sel .crop-grid { box-shadow: 0 0 0 2px #3b82f6; }
+.fr-tb input[type='range'] { width: 130px; margin: 0 4px 0 7px; }
+.fr-tb .crop-x { min-width: 40px; font: 500 12px var(--font-mono); font-variant-numeric: tabular-nums; }
+.fr-tb .crop-ok { font-weight: 600; color: var(--accent); }
+#cs-crop-tb > svg { margin-left: 5px; }

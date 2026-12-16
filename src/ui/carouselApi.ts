@@ -49,6 +49,8 @@ export type Element = {
   frame?: string;
   fit?: string;
   focus?: [number, number];
+  /** Recadrage : l'image agrandie dans son cadre autour de `focus` (1 à 5). */
+  zoom?: number;
   veil?: number;
   /** Forme : scotch, rond, carte, etoile, fleche, vague, coeur, bulle, guillemet, flocon. */
   shape?: string;
@@ -83,7 +85,9 @@ export type SlideDesign = {
   image?: string;
   imagePrompt?: string;
   fit?: string;
+  /** Le cadrage de l'image d'une mise en page fixe, ou de la photo de fond d'une diapositive libre. */
   focus?: [number, number];
+  zoom?: number;
   edits?: Record<string, BlockEdit>;
   /** Diapositive libre : ses éléments (le dernier est devant) ; absent, une mise en page fixe et ses blocs. */
   elements?: Element[];

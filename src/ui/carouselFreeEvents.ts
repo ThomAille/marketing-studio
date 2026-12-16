@@ -1,8 +1,9 @@
 import { $ } from './atelierState';
 import { carouselApi, layoutsApi, type Element } from './carouselApi';
+import { showCrop } from './carouselCrop';
 import { C } from './carouselState';
 import { curEl, free, freeSlide } from './carouselFree';
-import { act, add, onEl, useMedia } from './carouselFreeActs';
+import { act, add, onEl } from './carouselFreeActs';
 import { groupAct, setPicked, toggle } from './carouselFreeGroup';
 import { playOnSave } from './carousel';
 import { toast } from './state';
@@ -121,8 +122,6 @@ function animateSlide(on: boolean) {
 /** Un clic du panneau ou de la barre flottante (`shift` : Maj enfoncée) ; `false` : ce n'en était pas un. */
 export function onFreeClick(t: HTMLElement, shift = false): boolean {
   const q = (sel: string) => t.closest<HTMLElement>(sel);
-  const use = q('[data-cs-use]')?.dataset.csUse;
-  if (use && C.mediaFor !== 'fond' && freeSlide()) return void useMedia(use), true;
   const g = q('[data-fr-group]');
   if (g) return groupAct(g.dataset.frGroup!), true;
   const a = q('[data-fr-act]');
@@ -170,14 +169,14 @@ export function onFreeClick(t: HTMLElement, shift = false): boolean {
 function live(e: Element, prop: string, v: number, input: HTMLInputElement) {
   const nd = document.querySelector<HTMLElement>(`#cs-frame .cs [data-el="${CSS.escape(e.id)}"]`);
   const out = input.parentElement?.querySelector('.cs-mono');
-  if (out) out.textContent = prop === 'opacity' ? `${Math.round(v * 100)} %` : prop === 'rot' ? `${Math.round(v)}°` : `${Math.round(v)} %`;
+  if (out) out.textContent = prop === 'opacity' ? `${Math.round(v * 100)} %` : prop === 'rot' ? `${Math.round(v)}°` : prop === 'zoom' ? `×${v.toLocaleString('fr-FR')}` : `${Math.round(v)} %`;
   if (!nd) return;
   if (prop === 'rot') nd.style.transform = v ? `rotate(${v}deg)` : '';
   else if (prop === 'opacity') nd.style.opacity = String(v);
   else {
-    const f = [...(e.focus ?? [50, 50])];
-    f[Number(prop.split('.')[1])] = v;
-    nd.querySelectorAll<HTMLImageElement>('img').forEach((img) => (img.style.objectPosition = `${f[0]}% ${f[1]}%`));
+    const f: [number, number] = [...(e.focus ?? [50, 50])];
+    if (prop !== 'zoom') f[Number(prop.split('.')[1])] = v;
+    nd.querySelectorAll<HTMLImageElement>('img').forEach((img) => showCrop(img, { focus: f, zoom: prop === 'zoom' ? v : e.zoom ?? 1 }, true));
   }
 }
 
@@ -200,6 +199,7 @@ export function onFreeChange(t: HTMLInputElement): boolean {
     onEl((x) => {
       if (r === 'rot') x.rot = v || undefined;
       else if (r === 'opacity') x.opacity = v >= 1 ? undefined : v;
+      else if (r === 'zoom') x.zoom = v > 1 ? v : undefined;
       else {
         const f: [number, number] = [...(x.focus ?? [50, 50])] as [number, number];
         f[Number(r.split('.')[1])] = v;

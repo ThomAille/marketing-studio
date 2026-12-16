@@ -1,7 +1,8 @@
 import type { Project } from './api';
 import { esc, fileUrl } from './format';
 import { icon } from './icons';
-import { mediaFor, mediaGrid, sec, type Backdrop, type BackdropSwatch, type Charter } from './identityView';
+import { pickVisual } from './identityPick';
+import { sec, type Backdrop, type BackdropSwatch, type Charter } from './identityView';
 
 /**
  * Réglages des visuels dans la page Identité : la taille des titres et des textes (section Polices), et les fonds
@@ -27,8 +28,6 @@ type Hooks = {
 const S = {
   /** Le fond ouvert pour le régler. */
   open: null as string | null,
-  /** La grille de la médiathèque : pour un nouveau fond, ou pour changer l'image du fond ouvert. */
-  picking: null as 'new' | 'image' | null,
   hooks: null as Hooks | null,
 };
 
@@ -70,8 +69,7 @@ function editor(p: Project, b: Backdrop, isDefault: boolean, named: Named) {
   const m = b.image ? p.media.find((x) => x.id === b.image) : null;
   const imageRow = `<div class="end-slot"><span class="end-thumb">${m?.thumb ? `<img src="${fileUrl(m.thumb)}" alt="" />` : b.image ? `<span class="muted small-text">${esc(b.image)}</span>` : '<span class="muted small-text">Aucune</span>'}</span>
     <div class="color-text"><strong>Image</strong><span class="muted">${b.image ? 'Une photo ou un fond déjà composé, en plein cadre' : 'Sans image : la couleur et son effet'}</span></div>
-    <span class="row"><button class="small" data-bk-pick>${S.picking === 'image' ? 'Fermer' : b.image ? 'Changer' : 'Choisir'}</button>${b.image ? '<button class="ghost small" data-bk-noimage>Retirer</button>' : ''}</span></div>
-    ${S.picking === 'image' ? mediaGrid(mediaFor(p, false), 'data-bk-image', b.image ? [b.image] : []) : ''}`;
+    <span class="row"><button class="small" data-bk-pick>${b.image ? 'Changer' : 'Choisir'}</button>${b.image ? '<button class="ghost small" data-bk-noimage>Retirer</button>' : ''}</span></div>`;
   const veil = b.veil ?? null;
   const imageSettings = `<div class="id-field"><span class="font-role">Voile <span class="muted">· garde le texte lisible ; automatique : le plus léger qui suffit</span></span>
     <div class="bk-veil"><span class="muted small-text">Clair</span><input type="range" min="-85" max="85" step="5" value="${Math.round((veil ?? 0) * 100)}" data-bk-veil aria-label="Voile" /><span class="muted small-text">Sombre</span>
@@ -100,9 +98,8 @@ export function backdropsCard(p: Project, c: Charter, swatches: BackdropSwatch[]
   return sec('palette', `Fonds des visuels ${NEW}`, `
     <p class="muted small-text">Une photo, un fond déjà composé (Canva…) ou une couleur avec un effet, pour les carrousels, posts image et stories. Le fond par défaut ${icon('star', 11)} va sur chaque diapositive qui n’en choisit pas ; les autres se choisissent diapositive par diapositive. Le texte prend la couleur la plus lisible.</p>
     <div class="bk-grid">${tiles}
-      <button class="bk-tile add ${S.picking === 'new' ? 'on' : ''}" data-bk-add="image">${icon('image', 16)}<span>Une image</span></button>
+      <button class="bk-tile add" data-bk-add="image">${icon('image', 16)}<span>Une image</span></button>
       <button class="bk-tile add" data-bk-add="color">${icon('palette', 16)}<span>Une couleur avec un effet</span></button></div>
-    ${S.picking === 'new' ? `<p class="muted small-text">Choisis l’image du nouveau fond :</p>${mediaGrid(mediaFor(p, false), 'data-bk-new', [])}` : ''}
     ${open ? editor(p, open, c.background === open.id, named) : ''}`);
 }
 
@@ -150,27 +147,19 @@ export function onSlidesClick(p: Project, t: HTMLElement): boolean {
   if (reset) return h.change((c) => (c[reset] = 1)), true;
   const kind = data('data-bk-add');
   if (kind === 'image') {
-    S.picking = S.picking === 'new' ? null : 'new';
-    return h.rerender(), true;
+    const make = (image: string) => h.change((c) => add(c, { id: freeId(c.backgrounds ?? [], shortName(p, image)), name: shortName(p, image), image, color: '' }));
+    return pickVisual(p, { target: 'un nouveau fond', use: 'En faire un fond', onPick: make }), true;
   }
   if (kind === 'color') {
     h.change((c) => {
       const n = (c.backgrounds ?? []).length + 1;
       add(c, { id: freeId(c.backgrounds ?? [], `couleur-${n}`), name: `Couleur ${n}`, color: 'clair', effect: 'degrade' });
     });
-    S.picking = null;
-    return true;
-  }
-  const fresh = data('data-bk-new');
-  if (fresh) {
-    S.picking = null;
-    h.change((c) => add(c, { id: freeId(c.backgrounds ?? [], shortName(p, fresh)), name: shortName(p, fresh), image: fresh, color: '' }));
     return true;
   }
   const open = data('data-bk-open');
   if (open) {
     S.open = S.open === open ? null : open;
-    S.picking = null;
     return h.rerender(), true;
   }
   const id = S.open;
@@ -181,13 +170,8 @@ export function onSlidesClick(p: Project, t: HTMLElement): boolean {
       if (b) mutate(b, c);
     }, ms);
   if (t.closest('[data-bk-pick]')) {
-    S.picking = S.picking === 'image' ? null : 'image';
-    return h.rerender(), true;
-  }
-  const image = data('data-bk-image');
-  if (image) {
-    S.picking = null;
-    return edit((b) => (b.image = image)), true;
+    const b = h.charter()?.backgrounds?.find((x) => x.id === id);
+    return pickVisual(p, { target: `le fond « ${b?.name || id} »`, use: 'Prendre cette image', current: b?.image, onPick: (image) => edit((x) => (x.image = image)) }), true;
   }
   if (t.closest('[data-bk-noimage]')) return edit((b) => ((b.image = null), (b.color ||= 'clair'))), true;
   const color = data('data-bk-color');
@@ -245,5 +229,4 @@ export function initSlides(hooks: Hooks) {
 /** En changeant de projet : rien d'ouvert. */
 export function resetSlides() {
   S.open = null;
-  S.picking = null;
 }

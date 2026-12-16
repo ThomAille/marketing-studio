@@ -3,10 +3,9 @@ import { chatHandle, sideHandle } from './columns';
 import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
 import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
-import { edSec, editModes, pubHead, scopeHead, sheetHead } from './editorScope';
+import { edSec, editModes, pubHead, scopeHead } from './editorScope';
 import { esc, fileUrl, shortDay } from './format';
 import { formatMenu } from './formatSwitch';
-import { waitingPicks } from './media';
 import { icon } from './icons';
 import { cleanTitle, postStep, whenOf } from './lexicon';
 import { COMPOSE, netName } from './posts';
@@ -115,12 +114,9 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
   });
 }
 
-/** Le post, d'un seul niveau : son texte tel qu'il partira, et son image facultative. La médiathèque se pose
- *  par-dessus le panneau, avec « Retour », comme dans les autres éditeurs. */
-export function textTab(p: Project, d: Draft, text: string, picking: boolean, filter: string) {
+/** Le post, d'un seul niveau : son texte tel qu'il partira, et son image facultative. */
+export function textTab(d: Draft, text: string) {
   const done = d.status === 'done';
-  if (picking && !done)
-    return `<div class="side-body ed-sheet">${sheetHead('data-tp-pick', d.image ? 'Changer l’image de' : 'Choisir une image pour', 'le post')}${picker(p, d, filter)}</div>`;
   const max = MAX[d.channel];
   const n = [...text].length;
   const head = scopeHead('whole', [{ label: `Post ${netName(d.channel)}`, icon: 'file' }], 'file', `Le post <span class="muted">· ${esc(netName(d.channel))}</span>`,
@@ -145,28 +141,6 @@ function imageGroup(d: Draft) {
   return edSec('Image <span class="muted">· facultative</span>', `${current}
     <p class="muted small-text">Sous le texte, comme sur le réseau. ${how} Pour une image travaillée (titre, couleurs), passe le post en format Image.</p>`);
 }
-
-/** Les visuels de la médiathèque du projet, filtrés par leur description. */
-export function pickItems(p: Project, d: Draft, filter: string) {
-  const q = filter.trim().toLowerCase();
-  const items = p.media.filter((m) => !m.video && m.thumb && (!q || m.id.includes(q) || m.description.toLowerCase().includes(q)));
-  // Les images de Codex et les fichiers ajoutés se choisissent avant même l'analyse de Claude.
-  const fresh = waitingPicks(p.id, 'data-tp-use', d.image, filter);
-  const known = items
-    .map(
-      (m) => `<button class="pick ${d.image === m.id || d.image === m.file ? 'on' : ''}" data-tp-use="${esc(m.id)}" title="${esc(m.description || m.id)}">
-        <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb!)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
-    )
-    .join('');
-  if (fresh) return `${fresh}${known ? `<p class="pick-label">Médiathèque</p>${known}` : ''}`;
-  return known || `<p class="muted">${q ? 'Aucun visuel ne correspond.' : 'Pas encore de visuel : importe un fichier.'}</p>`;
-}
-
-const picker = (p: Project, d: Draft, filter: string) => `<div class="tp-picker">
-    <div class="cs-row"><div class="media-search">${icon('search', 14)}<input type="search" data-tp-filter placeholder="Chercher dans la médiathèque" value="${esc(filter)}" /></div>
-      <button class="small" data-tp-import title="Un fichier du Mac : il entre dans la médiathèque du projet">${icon('plus', 13)} Importer…</button></div>
-    <div class="pick-grid" id="tp-pick-grid">${pickItems(p, d, filter)}</div>
-  </div>`;
 
 export const textTabs = (tab: 'text' | 'pub') => editModes(tab === 'pub', 'data-tp-tab', 'text', 'pub');
 

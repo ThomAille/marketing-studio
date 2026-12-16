@@ -21,6 +21,9 @@ export const free = {
   reload: (async () => {}) as () => Promise<void>,
   /** Dessine plusieurs éléments choisis ensemble (carouselFreeGroup.ts) ; `false` : il n'y en a pas. */
   group: (() => false) as (over: HTMLElement, d: CarouselDetail) => boolean,
+  /** Dessine le recadrage en cours (carouselCrop.ts) ; `false` : on ne recadre pas. */
+  crop: (() => false) as () => boolean,
+  cropStart: (() => {}) as (what?: string) => void,
 };
 
 export const ROLE: Record<string, string> = {
@@ -89,7 +92,7 @@ function toolbar(d: CarouselDetail, e: Element) {
       <button data-fr-act="bgcycle" title="Fond du texte : sans fond, pastille, bandeau, surligné">${esc(bg)}</button>`;
   } else if (e.type === 'image') {
     const frame = d.frames.find(([id]) => id === e.frame)?.[1] ?? 'Sans cadre';
-    main = `<button data-fr-act="replace">${icon('image', 13)} Remplacer</button><button data-fr-act="framecycle" title="Cadre : polaroïd, arrondi, rond, arche, déchiré">${esc(frame)}</button>`;
+    main = `<button data-fr-act="replace">${icon('image', 13)} Remplacer</button>${e.src && e.src !== '@logo' && !e.locked ? `<button data-fr-act="crop" title="Glisser et grossir l’image dans son cadre (double-clic)">${icon('crop', 13)} Recadrer</button>` : ''}<button data-fr-act="framecycle" title="Cadre : polaroïd, arrondi, rond, arche, déchiré">${esc(frame)}</button>`;
   } else if (e.type === 'shape') {
     main = dots('color', e.color);
   } else {
@@ -128,6 +131,11 @@ export function drawFree() {
     pending = null;
     if (p.then === 'edit') return startEdit(p.id);
     window.setTimeout(() => $<HTMLTextAreaElement>('[data-cs-draw] textarea')?.focus(), 0);
+  }
+  if (free.crop()) {
+    if (over) over.innerHTML = '';
+    tb?.remove();
+    return;
   }
   if (over && d && !C.commenting && free.group(over, d)) return;
   const e = curEl();
@@ -320,6 +328,11 @@ export function freeDown(ev: PointerEvent): boolean {
     // Sans ça, le clic redonne le focus à la page et ferme aussitôt le texte qu'on vient d'ouvrir.
     ev.preventDefault();
     startEdit(id);
+    return true;
+  }
+  if (again && e.type === 'image' && e.src && e.src !== '@logo' && !e.locked) {
+    ev.preventDefault();
+    free.cropStart(`el:${id}`);
     return true;
   }
   if (!e.locked) start('move', e);

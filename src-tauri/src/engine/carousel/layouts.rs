@@ -146,7 +146,7 @@ fn contents(s: &SlideDesign) -> Vec<Element> {
     let text = |role: &str, t: &str| Element { kind: "text".into(), role: Some(role.into()), text: t.trim().to_string(), ..Default::default() };
     let mut out: Vec<Element> = [("kicker", &s.kicker), ("title", &s.title), ("text", &s.text), ("number", &s.number)].iter().map(|(r, t)| text(r, t)).collect();
     if s.image.is_some() || !s.image_prompt.is_empty() {
-        out.push(Element { kind: "image".into(), role: Some("image".into()), src: s.image.clone(), prompt: s.image_prompt.clone(), focus: s.focus, ..Default::default() });
+        out.push(Element { kind: "image".into(), role: Some("image".into()), src: s.image.clone(), prompt: s.image_prompt.clone(), focus: s.focus, zoom: s.zoom, ..Default::default() });
     }
     out
 }
@@ -187,7 +187,7 @@ pub fn apply(s: &SlideDesign, t: &Template, handle: &str) -> (SlideDesign, Vec<S
                             ne.size = Some((size * (a / b).sqrt().max(0.6)).round());
                         }
                     } else {
-                        (ne.src, ne.prompt, ne.focus) = (from.src.clone(), from.prompt.clone(), from.focus);
+                        (ne.src, ne.prompt, ne.focus, ne.zoom) = (from.src.clone(), from.prompt.clone(), from.focus, from.zoom);
                     }
                 }
                 None if te.kind == "text" => {
@@ -196,7 +196,7 @@ pub fn apply(s: &SlideDesign, t: &Template, handle: &str) -> (SlideDesign, Vec<S
                     }
                 }
                 None if te.kind == "image" && role == "image" => {
-                    (ne.src, ne.prompt, ne.focus) = (None, String::new(), None);
+                    (ne.src, ne.prompt, ne.focus, ne.zoom) = (None, String::new(), None, None);
                 }
                 None => {}
             }
@@ -204,9 +204,13 @@ pub fn apply(s: &SlideDesign, t: &Template, handle: &str) -> (SlideDesign, Vec<S
         })
         .collect();
     let dropped = by.keys().filter(|r| !used.contains(**r)).map(|r| role_label(r)).collect();
+    // Sa photo de fond reste avec son cadrage (celui d'une mise en page fixe est parti avec son image).
+    let framed = t.background.is_none() && s.elements.is_some();
     let mut out = SlideDesign {
         layout: t.id.clone(),
         background: t.background.clone().or_else(|| s.background.clone()),
+        focus: s.focus.filter(|_| framed),
+        zoom: s.zoom.filter(|_| framed),
         effect: if t.background.is_some() { t.effect.clone() } else { s.effect.clone() },
         veil: s.veil,
         foot: t.foot,

@@ -58,7 +58,9 @@ Comptes du projet sur les réseaux :
 {socials}
 Sites du projet (tu peux les lire avec WebFetch pour vérifier une info) :
 {sites}
-Communautés Reddit visées : {subs}.{fiche}",
+Communautés Reddit visées : {subs}.{videos}{fiche}",
+        // Dans l'Atelier d'une vidéo, atelier_rules dit déjà tout.
+        videos = if game.makes_videos() && atelier::split_context(context).is_none() { crate::engine::video_style::brief(ws, &game.id) } else { String::new() },
         fiche = super::knowledge::project(ws, &game),
         about = config::about(ws, &game.id),
         name = game.name,
@@ -184,7 +186,8 @@ pub fn system_prompt(ws: &Workspace, studio: &Studio, readable: &[PathBuf], cont
                 "- `{id}` : « {name} » ({status}, en {lang}, {account}) — config/games/{id}/ : product.md (la fiche du projet, quand il en a une : \
                  à lire avant de répondre sur ce projet ; un projet sans fiche n'a rien d'anormal), game.json (règles, captures et zones, identité), media.json (visuels décrits par Claude ; `folders` : dossiers de rangement et leur note ; `cards` : fiche posée par l'utilisateur, \
                  dossier, étiquettes et description corrigée qui prime sur celle de Claude), \
-                 posts.json (réserve de vidéos), atelier/ (vidéos en cours), montages/ (montage propre au projet, choisi par game.json › montage), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
+                 posts.json (réserve de vidéos), atelier/ (vidéos en cours), models.json (ses modèles de contenu), video-styles.json (les écrans de ses vidéos), \
+                 layouts.json (les mises en page de ses diapositives), montages/ (montage propre au projet, choisi par game.json › montage), drafts/ (posts texte, images, carrousels, stories, brouillons Reddit, Discord, articles), \
                  strategy/ (Ce qu'Iris sait)",
                 id = g.id,
                 name = g.name,
@@ -229,7 +232,8 @@ Comptes : un projet peut avoir ses propres comptes ; ceux qui n'en ont pas, et l
 compte studio ({studio_profile}). Pour un nouveau projet, envoie l'utilisateur sur « + » dans la barre de gauche : l'assistant de \
 création règle tout (type, réseaux, formats, validation).
 
-Pour ajouter ou modifier des vidéos de la réserve, édite posts.json en respectant exactement le format des posts existants : \
+Les vidéos ont leur mode d'emploi, config/prompts/videos.md : lis-le avant d'en écrire une, de créer ou de changer un modèle de vidéo, ou de dire \
+que quelque chose n'est pas possible. Pour ajouter ou modifier des vidéos de la réserve, édite posts.json en respectant exactement le format des posts existants : \
 images et zones définies dans game.json, scène 1 sans texte (l'accroche s'y affiche), ids uniques en minuscules et tirets, \
 accroche de 70 caractères max, textes de scène de 90 max, pas d'emoji à l'écran, `template` facultatif (modèle de montage : \
 {templates}). L'app vérifie et programme ensuite toute seule. \
@@ -351,20 +355,27 @@ config/games/{project}/posts.json (id, pillar, hook, scenes, caption, question, 
 - Pour créer ou changer la vidéo, écris ce fichier (Write pour le créer, Edit ensuite). L'app recharge l'aperçu dès que tu \
 l'as écrit, garde chaque version et montre à l'utilisateur ce qui bloque encore l'ajout au calendrier.
 - N'écris jamais dans posts.json : c'est l'utilisateur qui ajoute la vidéo au calendrier depuis son éditeur (bouton Valider). Ne crée pas \
-d'autre fichier de vidéo.
+d'autre fichier de vidéo. Déjà programmée ou publiée, elle se modifie de la même façon : ce que tu écris est une nouvelle version, \
+qui part une fois validée.
 - `id` : {id_rule}
 - Visuels : uniquement des images de la médiathèque du projet (clés `images` de config/games/{project}/media.json et \
 game.json), choisies par leur `description` (celle de `cards` si l'utilisateur l'a corrigée) et leur dossier (`cards`), utilisables (`usable` pas à false, au moins un cadrage) ; `zone` prend un \
 des cadrages de l'image. N'invente jamais d'id d'image et n'écris jamais dans media.json. S'il manque un visuel, dis-le : \
-l'utilisateur peut glisser ses fichiers dans l'éditeur (la médiathèque, depuis « Toute la vidéo » ou « Changer le visuel » d'une scène), ou tu peux le faire toi-même : une image avec Codex, \
+l'utilisateur peut glisser ses fichiers dans l'éditeur ou en ajouter depuis « Changer le visuel » d'une scène (la médiathèque s'ouvre dans une fenêtre, avec ses dossiers, ses filtres et sa recherche), ou tu peux le faire toi-même : une image avec Codex, \
 un plan animé avec `studio clip … --sortie <nom>.mp4` (dans generated/, pour que la médiathèque le prenne). Une image ajoutée ou générée \
 n'entre dans la médiathèque qu'après l'analyse que l'app lance à la fin de ta réponse (description, cadrages, id) : \
 tu ne peux pas la mettre dans la vidéo pendant la même réponse, propose de le faire au message suivant.
 - Clips vidéo : les visuels qui ont un champ `video` dans media.json (durée, son, `moments` = passages nommés avec \
 `start` et `end` en secondes). Une scène de clip prend `moment` (un de ces passages) ou `start` (début en secondes, \
 prime sur `moment`) ; sans les deux, le premier passage du clip. Elle dure la longueur du passage, ou `seconds` \
-(jusqu'à 10 s). Le son du clip est coupé, sauf `\"sound\": true` sur la scène, quand il compte (bruitage, voix). \
+(jusqu'à 10 s à l'écran). `speed` : sa vitesse, de 0.25 à 4 (2 : deux fois plus vite ; la scène consomme `seconds` × `speed` secondes du clip). \
+Le son du clip est coupé, sauf `\"sound\": true` sur la scène, quand il compte (bruitage, voix). \
 Les retours « [0:04 · scène 2] » se lisent dans la vidéo montée, pas dans le clip d'origine.
+- Cadrage : `zone`, ou `crop` {{\"x\", \"y\" : le centre gardé, de 0 à 1, \"zoom\" : 1 à 5}} pour un cadrage sur mesure, qui prime sur `zone`.
+- Plusieurs textes sur une scène : `blocks`, 6 au plus, des éléments de texte {{\"type\": \"text\", \"text\", \"x\", \"y\", \"w\" en % de l'écran, \"size\", \
+\"font\", \"color\", \"bg\", \"anim\"…}}, en plus du texte de la scène et par-dessus n'importe quel montage.
+- L'utilisateur règle lui-même à la souris le passage d'un clip (un curseur sur le clip entier), sa vitesse, son cadrage (« Recadrer » sur l'aperçu) et ses \
+blocs de texte : garde `start`, `seconds`, `speed`, `crop` et la place des `blocks` qu'il a posés, sauf s'il demande autre chose.
 - Rythme : 2 à 6 scènes de 1,2 à 5 s (`seconds` ; jusqu'à 10 s pour un clip), la première sans texte (l'accroche s'y \
 affiche) ; l'app ajoute l'écran de fin du projet (2,7 s).
 - {templates}

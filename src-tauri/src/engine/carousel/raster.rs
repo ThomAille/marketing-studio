@@ -244,6 +244,7 @@ impl<'a> Raster<'a> {
                 frame: [W - 52.0 - w, 52.0, w, 104.0],
                 fit: Fit::Contain,
                 focus: [50.0, 50.0],
+                zoom: 1.0,
                 clip: Clip::Rounded([18.0; 4]),
                 ring: None,
             }));
@@ -266,13 +267,14 @@ impl<'a> Raster<'a> {
         let fill = |fill: Fill<'f>, opacity: f32, blend: Blend| Layer::Fill { frame: whole, fill, opacity, blend };
         match &painted.base {
             Base::Plain => hex(&painted.bg),
-            Base::Picture { path, focus, veil } => {
+            Base::Picture { path, crop, veil } => {
                 if let Some((data, _)) = files.get(path) {
                     layers.push(Layer::Picture(Picture {
                         data,
                         frame: whole,
                         fit: Fit::Cover,
-                        focus: focus.unwrap_or([50.0, 50.0]),
+                        focus: crop.focus.unwrap_or([50.0, 50.0]),
+                        zoom: crop.zoom.unwrap_or(1.0),
                         clip: Clip::Rect,
                         ring: None,
                     }));

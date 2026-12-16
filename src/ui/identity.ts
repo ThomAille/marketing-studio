@@ -3,6 +3,7 @@ import { paint, painted } from './atelierState';
 import { ensureCss } from './carouselCanvas';
 import { initBlueprints, loadBlueprints, renderBlueprints, repaintBlueprints } from './identityBlueprints';
 import { boardHead, boardTiles, initBoard, paintBoardTabs } from './identityBoard';
+import { pickFor } from './identityPick';
 import { styleCard, toneCard } from './identityCharter';
 import {
   ADD_LABEL, addFormat, addFormatsCard, famTabs, familyOf, onFamiliesClick, onFamiliesInput, publishes, setFamily, videoLink, videoSizes, type Family,
@@ -13,7 +14,7 @@ import { makesVideos } from './kinds';
 import { backdropsCard, initSlides, onSlidesClick, onSlidesInput, paintBackdropThumbs, resetSlides, sizesBlock } from './identitySlides';
 import {
   api, cardsTiles, colorOf, colorsAndFonts, family, logoCard, ROLES, skeleton, videoColumn,
-  type Charter, type ColorKey, type Colors, type EndSlot, type FontRole, type Identity, type Look, type Picker, type Samples,
+  type Charter, type ColorKey, type Colors, type EndSlot, type FontRole, type Identity, type Look, type Samples,
 } from './identityView';
 import { app, currentProject, loadCore, rerender, toast } from './state';
 
@@ -33,7 +34,6 @@ const I = {
   samples: null as Samples | null,
   mounted: null as string | null,
   allFonts: new Set<FontRole>(),
-  picker: null as Picker | null,
   /** Les couleurs d'avant « Tirer les couleurs d'une image », et le nom de l'image. */
   undo: null as { label: string; look: Colors } | null,
   timer: 0,
@@ -201,7 +201,7 @@ export function renderIdentity() {
   if (!root || !p) return;
   if (I.project !== p.id) {
     resetStage();
-    Object.assign(I, { project: p.id, data: null, look: null, charter: null, samples: null, mounted: null, picker: null, undo: null });
+    Object.assign(I, { project: p.id, data: null, look: null, charter: null, samples: null, mounted: null, undo: null });
     resetSlides();
     void load(p.id);
   }
@@ -215,7 +215,7 @@ export function renderIdentity() {
   if (!I.data || !I.look || !I.charter) return;
   // Un champ en cours de saisie (ou un sélecteur de couleur ouvert) disparaîtrait s'il était redessiné.
   const editing = document.activeElement?.matches?.('#identity-form input, #identity-form textarea');
-  const o = { family, allFonts: I.allFonts, picker: I.picker, undo: I.undo?.label ?? null };
+  const o = { family, allFonts: I.allFonts, undo: I.undo?.label ?? null };
   const fam = familyOf(p);
   const shown = publishes(p, fam);
   if (!editing) {
@@ -227,8 +227,8 @@ export function renderIdentity() {
       : fam === 'slides'
       ? cols(colorsAndFonts(p, d, l, o, sizesBlock(c)), backdropsCard(p, c, I.samples?.backdrops, named))
       : fam === 'video'
-      ? `${videoLink(l)}${cols(l.video ? colorsAndFonts(p, d, l.video, o, videoSizes(l.video)) : colorsAndFonts(p, d, l, { ...o, picker: null, undo: null }, '', true), videoColumn(p, l, c, I.picker, cardsTiles(l, d.defaultShade)))}`
-      : cols(logoCard(p, l, c, d.defaultHandle, I.picker), `${styleCard(p, c, I.picker)}${toneCard(c)}`);
+      ? `${videoLink(l)}${cols(l.video ? colorsAndFonts(p, d, l.video, o, videoSizes(l.video)) : colorsAndFonts(p, d, l, { ...o, undo: null }, '', true), videoColumn(p, l, c, cardsTiles(l, d.defaultShade)))}`
+      : cols(logoCard(p, l, c, d.defaultHandle), `${styleCard(p, c)}${toneCard(c)}`);
     paint($('#identity-form'), `${famTabs(p, fam)}${body}<div id="identity-blueprints"></div>`);
   }
   renderBlueprints(fam === 'commun' || !shown ? null : fam);
@@ -276,7 +276,6 @@ async function extractPalette(image: string) {
     const t = target();
     if (!t) return;
     I.undo = { label: label.length > 40 ? `${label.slice(0, 40)}…` : label, look: structuredClone(t) };
-    I.picker = null;
     change(() => Object.assign(t, { gold: c.gold, accent: c.accent, ink: c.ink, parchment: c.parchment, shade: c.shade }));
   } catch (e) {
     toast(String(e), 'error');
@@ -309,7 +308,7 @@ const families = {
     const p = currentProject();
     if (!p) return;
     setFamily(p.id, f);
-    Object.assign(I, { picker: null, undo: null });
+    I.undo = null;
     renderIdentity();
   },
 };
@@ -336,29 +335,19 @@ function onClick(t: HTMLElement) {
   if (add) return void addFont(add);
   const style = data('data-card-style');
   if (style) return change((l) => (l.cardStyle = style === 'dark' ? 'dark' : 'light'));
-  const pick = data('data-pick') as Picker | null;
-  if (pick) {
-    I.picker = I.picker === pick ? null : pick;
-    return renderIdentity();
-  }
-  const end = data('data-end-pick');
-  if (end !== null && (I.picker === 'icon' || I.picker === 'backdrop')) {
-    const slot: EndSlot = I.picker;
-    I.picker = null;
-    return change((l) => (l[slot] = end || null));
-  }
-  const from = data('data-palette-from');
-  if (from) return void extractPalette(from);
   if (t.closest('[data-palette-undo]') && I.undo && into) {
     const before = I.undo.look;
     I.undo = null;
     return change(() => Object.assign(into, colorsOf(before)));
   }
   const p = currentProject();
+  const pick = data('data-pick') as EndSlot | 'palette' | 'refs' | null;
+  if (pick && p && I.look && I.charter)
+    return pickFor(p, pick, { look: I.look, charter: I.charter, change, charterChange, palette: (image) => void extractPalette(image) });
   if (p && onSlidesClick(p, t)) return null;
   const place = data('data-logo-on');
   if (place) return charterChange((c) => (c.logoOn = toggle(c.logoOn, place)));
-  const ref = data('data-ref-toggle') ?? data('data-ref-remove');
+  const ref = data('data-ref-remove');
   if (ref) return charterChange((c) => (c.style.refs = toggle(c.style.refs, ref)));
   const address = data('data-address');
   if (address !== null) return charterChange((c) => (c.rules.address = address === 'tu' || address === 'vous' ? address : undefined));

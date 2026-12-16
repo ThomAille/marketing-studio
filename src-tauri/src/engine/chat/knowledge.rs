@@ -28,7 +28,10 @@ côté : l'Atelier pour une vidéo (lecteur, retours minutés), l'éditeur de di
 story, l'éditeur de texte pour un post texte ; le menu du format, en haut, passe de l'un à l'autre. Le panneau de droite de chaque éditeur \
 a deux modes, Édition et Publication (où, quand, légende), et trois niveaux jamais mélangés, que son en-tête nomme : le contenu entier, \
 une diapositive (un écran de story, une scène de vidéo, avec un cadre blanc sur l'aperçu), un calque (cadre bleu) ; Échap remonte d'un \
-niveau, la médiathèque et les mises en page s'ouvrent par-dessus avec « Retour » ;
+niveau. Choisir un visuel, partout, ouvre la médiathèque dans une fenêtre, avec ses dossiers, ses filtres et sa recherche. « Recadrer » déplace et \
+grossit une image sur l'aperçu même : le visuel d'une scène, une image ou la photo de fond d'une diapositive. Dans une vidéo, une scène règle aussi \
+le passage de son clip (un curseur sur le clip entier : on tire le début et la fin), sa vitesse, et ses blocs de texte (six au plus, en plus du sien) ; la couverture de son Reel est dans \
+Publication : une image de la vidéo, ou une couverture dessinée, où l'utilisateur pose ses textes et ses images de la médiathèque ;
   - Ce qu'Iris sait (l'ancienne Stratégie) : une question par onglet, « Pour qui, pourquoi toi » (positionnement : cibles, offres et \
 produits), « Quoi raconter » (piliers, rythme, mélange de formats), « Idées en réserve », « Le lancement », « L'objectif » (croissance) ; \
 chacun se construit avec toi et une méthode OpenClaudia ;

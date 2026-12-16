@@ -13,7 +13,7 @@ use super::config::{self, Game, Post, Studio};
 use super::costs::Spend;
 use super::generate::{ask_claude, json_array, skills_instruction};
 use super::journal::Logger;
-use super::locale::{fingerprint, language_name, language_rule, localize_post, Localized, Translation};
+use super::locale::{block_texts, fingerprint, language_name, language_rule, localize_post, Localized, Translation};
 use super::pipeline::{load_ctx, Ctx};
 use super::strategy;
 use super::validate::validate_post;
@@ -29,6 +29,8 @@ struct Reply {
     hook: String,
     #[serde(default)]
     texts: Vec<Option<String>>,
+    #[serde(default)]
+    blocks: Vec<Vec<String>>,
     caption: String,
     #[serde(default)]
     question: Option<String>,
@@ -38,7 +40,7 @@ struct Reply {
 }
 
 fn source_json(post: &Post) -> serde_json::Value {
-    json!({
+    let mut out = json!({
         "id": post.id,
         "pillar": post.pillar,
         "after": post.after,
@@ -48,7 +50,12 @@ fn source_json(post: &Post) -> serde_json::Value {
         "question": post.question,
         "hashtags": post.hashtags,
         "youtubeTitle": post.youtube_title,
-    })
+    });
+    let blocks = block_texts(post);
+    if !blocks.is_empty() {
+        out["blocks"] = json!(blocks);
+    }
+    out
 }
 
 fn build_prompt(ws: &Workspace, studio: &Studio, unit: &Game, posts: &[&Post]) -> Result<String> {
@@ -80,6 +87,8 @@ fn accept(unit: &Game, source: &Post, reply: Reply, known: &HashSet<String>) -> 
     let t = Translation {
         hook: reply.hook,
         texts: reply.texts,
+        // Un post sans bloc n'en reçoit pas, même si la réponse en met une liste vide par scène.
+        blocks: if block_texts(source).is_empty() { Vec::new() } else { reply.blocks },
         caption: reply.caption,
         question: reply.question.filter(|q| !q.trim().is_empty()),
         hashtags: reply.hashtags,
@@ -219,6 +228,7 @@ mod tests {
             id: id.into(),
             hook: hook.into(),
             texts: texts.into_iter().map(|t| t.map(String::from)).collect(),
+            blocks: vec![],
             caption: "Caption".into(),
             question: Some(" ".into()),
             hashtags: vec!["#logic".into()],

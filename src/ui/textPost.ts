@@ -9,14 +9,15 @@ import { setChatContext } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { draftList } from './drafts';
 import { beforeFormatChange } from './formatSwitch';
-import { addFiles, EXTENSIONS, onMediaDropped, refreshWaiting } from './media';
+import { addFiles, EXTENSIONS, onMediaDropped } from './media';
+import { closePicker, openPicker } from './mediaPicker';
 import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { app, currentProject, toast } from './state';
 import { shortDay } from './format';
 import { textPublishTab } from './publishTab';
 import { addTwin, alsoValidated, sendToPhone } from './twins';
-import { checks, checksHint, pickItems, preview, textBar, textEmptyChat, textPubHead, textTab, textTabs, textWork } from './textPostView';
+import { checks, checksHint, preview, textBar, textEmptyChat, textPubHead, textTab, textTabs, textWork } from './textPostView';
 
 /**
  * L'éditeur d'un post texte, dans l'Atelier : sa conversation avec Claude (contexte « <projet>/post/<id> »),
@@ -31,9 +32,6 @@ const T = {
   more: false,
   confirmRemove: false,
   tab: 'text' as 'text' | 'pub',
-  /** Le choix de l'image est ouvert, et sa recherche. */
-  picking: false,
-  filter: '',
 };
 const hooks = { refresh: async () => {}, rerender: () => {} };
 const fail = (e: unknown) => toast(String(e), 'error');
@@ -89,7 +87,7 @@ export function renderTextPost() {
     suspendAtelier();
     painted.delete(root);
     root.innerHTML = textWork(p);
-    Object.assign(T, { mounted: key, buffer: null, more: false, confirmRemove: false, tab: d.body.trim() ? T.tab : 'text', picking: false, filter: '' });
+    Object.assign(T, { mounted: key, buffer: null, more: false, confirmRemove: false, tab: d.body.trim() ? T.tab : 'text' });
     document.body.classList.add('atelier-open');
     attachChat();
   }
@@ -98,7 +96,7 @@ export function renderTextPost() {
   paint($('#tp-bar'), textBar(p, d, T.confirmRemove));
   paintPreview(d, text);
   const side = $('#tp-side');
-  if (!typing(side)) paint(side, `${T.picking && T.tab === 'text' ? '' : textTabs(T.tab)}${T.tab === 'pub' ? `${textPubHead(d)}${textPublishTab(p, d, text, makesVideos(p.formats))}` : textTab(p, d, text, T.picking, T.filter)}`);
+  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? `${textPubHead(d)}${textPublishTab(p, d, text, makesVideos(p.formats))}` : textTab(d, text)}`);
   else if (T.buffer === null) {
     // Claude a réécrit le post pendant que le champ avait la main : le nouveau texte s'y met.
     const area = side!.querySelector<HTMLTextAreaElement>('[data-tp-text]');
@@ -156,7 +154,8 @@ async function setImage(d: Draft, image: string | null) {
   try {
     if (T.buffer !== null) await persist(d);
     await api.postImage(d.gameId, d.id, image);
-    T.picking = false;
+    // Un fichier déposé pendant qu'on choisit devient l'image : la fenêtre a fini.
+    closePicker();
     toast(image ? 'Image ajoutée au post' : 'Image retirée');
     await hooks.refresh();
   } catch (e) {
@@ -203,15 +202,16 @@ async function onClick(t: HTMLElement) {
   if (twin) return void addTwin(d, twin, () => hooks.refresh());
   if (phone) return void sendToPhone(d, phone, () => hooks.refresh());
   if (t.closest('[data-tp-pick]')) {
-    T.picking = T.tab !== 'text' || !T.picking;
-    T.tab = 'text';
-    if (T.picking) refreshWaiting(d.gameId);
-    return renderTextPost();
+    // Le brouillon garde l'id du visuel, ou son fichier.
+    const now = currentProject()?.media.find((m) => m.id === d.image || m.file === d.image)?.id ?? d.image;
+    return openPicker({
+      project: d.gameId, kind: 'image', target: 'le post', use: 'Mettre sous le texte', current: now ? [now] : [],
+      none: { label: 'Retirer l’image', run: () => void setImage(d, null) },
+      actions: [{ label: 'Importer un fichier…', icon: 'plus', run: () => void importImage(d).catch(fail) }],
+      onPick: (x) => void setImage(d, x.key),
+    });
   }
-  const use = t.closest<HTMLElement>('[data-tp-use]')?.dataset.tpUse;
-  if (use) return void setImage(d, use);
   if (t.closest('[data-tp-noimage]')) return void setImage(d, null);
-  if (t.closest('[data-tp-import]')) return void importImage(d).catch(fail);
   if (t.closest('[data-tp-more]')) {
     T.more = !T.more;
     return paintPreview(d, T.buffer ?? d.body);
@@ -264,23 +264,11 @@ export async function initTextPost(refresh: () => Promise<void>, rerender: () =>
     return d && context === contextOf(d) ? textEmptyChat(d) : (before?.(context) ?? null);
   };
   document.addEventListener('click', (ev) => void onClick(ev.target as HTMLElement));
-  // Échap referme la médiathèque posée sur le panneau, comme « Retour ».
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Escape' || !T.picking || !textShown() || (ev.target as HTMLElement).closest?.('textarea, input:not([type="search"])')) return;
-    T.picking = false;
-    renderTextPost();
-  });
   const root = $('#view-atelier')!;
   root.addEventListener('input', (ev) => {
     const t = ev.target as HTMLTextAreaElement;
     const d = openDraft();
     if (d && t.matches('.tp-work [data-tp-text]')) typed(d, t.value);
-    const p = currentProject();
-    if (d && p && t.matches('.tp-work [data-tp-filter]')) {
-      T.filter = t.value;
-      const grid = $('#tp-pick-grid');
-      if (grid) grid.innerHTML = pickItems(p, d, T.filter);
-    }
   });
   // Changer de format : le texte en cours de frappe s'enregistre d'abord.
   beforeFormatChange(async () => {

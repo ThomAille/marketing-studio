@@ -4,6 +4,7 @@
 //! équipes qui tournent et achètent musique et images) ne les connaît pas.
 
 pub mod cli;
+pub mod content;
 pub mod jobs;
 mod song;
 
@@ -147,7 +148,10 @@ cours », relance `studio attendre <fichier>` jusqu'à « prêt ». Un seul mod�
 l'un après l'autre. Dis à l'utilisateur ce qui se prépare et combien de temps ça prend.
 - Ce qu'elles font arrive dans config/games/<projet>/generated/essais/ et s'affiche dans la conversation. `--sortie <nom>` (relatif à \
 generated/) le range ailleurs : directement dans generated/ quand il doit entrer dans la médiathèque pour servir dans une vidéo.
-{music}",
+{music}
+{contents}
+",
+        contents = content::rules(p),
         have = have.join("\n"),
         music = music_rules(p, models::installed(ModelId::Music)),
     )

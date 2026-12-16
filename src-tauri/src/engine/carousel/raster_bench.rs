@@ -78,6 +78,28 @@ fn base(handle: &str) -> Vec<Case> {
             ]}"##,
         )],
     );
+    add(
+        "recadrages",
+        "4:5",
+        vec![free(
+            r##"{"layout":"libre","background":"clair","elements":[
+              {"type":"image","src":"noel-chateau-28-4x5","frame":"polaroid","x":6,"y":6,"w":40,"h":36,"rot":-5,"zoom":2.2,"focus":[20,35],"shadow":true},
+              {"type":"image","src":"noel-chateau-28-4x5","frame":"arrondi","x":54,"y":6,"w":40,"h":30,"veil":0.6,"zoom":1.4},
+              {"type":"image","src":"noel-chateau-28-4x5","frame":"rond","x":8,"y":50,"w":36,"h":28.8,"zoom":3,"focus":[70,60]},
+              {"type":"image","src":"noel-chateau-28-4x5","frame":"dechire","x":30,"y":78,"w":44,"h":16,"focus":[50,20],"zoom":1.8,"rot":3},
+              {"type":"image","src":"noel-chateau-28-4x5","x":56,"y":44,"w":36,"h":30,"focus":[100,0],"zoom":2.5}
+            ]}"##,
+        )],
+    );
+    add(
+        "fond-recadre",
+        "4:5",
+        vec![free(
+            r##"{"layout":"libre","background":"photo:noel-chateau-28-4x5","focus":[30,70],"zoom":2.4,"elements":[
+              {"type":"text","role":"title","text":"Photo de fond recadrée","x":7,"y":10,"w":80}
+            ]}"##,
+        )],
+    );
     let shapes: Vec<String> = ["scotch", "rond", "carte", "etoile", "fleche", "vague", "coeur", "bulle", "guillemet", "flocon"]
         .iter()
         .enumerate()

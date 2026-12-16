@@ -3,7 +3,7 @@ import type { CarouselDetail } from './carouselApi';
 /** L'état de l'Atelier des carrousels, partagé par son rendu, ses retouches et les pages qui l'ouvrent. */
 
 /** `models` : changer de modèle ; `save-model` : en faire un modèle ; `bp-save` : enregistrer le modèle qu'on retouche. */
-export type SideTab = 'slide' | 'layouts' | 'post' | 'media' | 'models' | 'save-model' | 'bp-save';
+export type SideTab = 'slide' | 'layouts' | 'post' | 'models' | 'save-model' | 'bp-save';
 
 export const C = {
   project: null as string | null,
@@ -19,8 +19,6 @@ export const C = {
   tab: 'slide' as SideTab,
   /** Le panneau montre tout le contenu (les diapositives dans l'ordre, l'export) au lieu d'une diapositive. */
   whole: false,
-  /** Ce que la médiathèque choisit : l'image de la diapositive, ou sa photo de fond. */
-  mediaFor: 'image' as 'image' | 'fond',
   /** Mode commentaire : un clic sur la diapositive pose un retour pour Claude. */
   commenting: false,
   pin: null as { x: number; y: number; block: string | null } | null,
@@ -28,7 +26,6 @@ export const C = {
   undo: [] as string[],
   redo: [] as string[],
   confirmRemove: false,
-  filter: '',
   /** Diapositive libre : l'élément choisi (son id). Celui qu'on écrit directement est dans `editing`. */
   el: null as string | null,
   /** Plusieurs éléments choisis ensemble (Maj-clic, cadre tracé, ⌘A) : leurs ids, sur `<brouillon>|<diapositive>`. */

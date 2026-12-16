@@ -1,10 +1,11 @@
 import type { StyleElement, StyleScreen } from '../video/types';
 import type { Detail, Post, StyleCatalog } from './atelierApi';
 import { A, inModel } from './atelierState';
-import { curEl, ownScene, sceneIndex, screenOf, type EditScreen } from './atelierStyle';
+import { blockKey, curEl, isBackdrop, ownScene, sceneIndex, screenOf, type EditScreen } from './atelierStyle';
 import { edSec } from './editorScope';
 import { esc } from './format';
 import { icon } from './icons';
+import { currentProject } from './state';
 
 /** La mise en page d'une vidéo, en morceaux que l'éditeur pose à chaque niveau (atelierLevels.ts) : le style de la
  *  vidéo entière, la mise en page d'une scène et ses calques, les réglages d'un calque. */
@@ -21,7 +22,8 @@ export function elName(e: StyleElement, screen: EditScreen, cat: StyleCatalog | 
   if (r === 'handle') return 'compte';
   if (r === 'logo') return 'logo';
   if (e.type === 'shape') return (cat?.shapes.find(([id]) => id === e.shape)?.[1] ?? 'forme').toLowerCase();
-  if (e.type === 'image' || e.type === 'decor') return r === 'image' && screen === 'cover' ? 'image de la vidéo' : 'image';
+  if (e.type === 'image' && screen === 'cover' && r === 'image' && !e.src) return 'image de la vidéo';
+  if (e.type === 'image' || e.type === 'decor') return screen === 'cover' && isBackdrop(e) ? 'image de fond' : 'image';
   if (r === 'title') return screen === 'end' ? 'titre de fin' : 'accroche';
   if (r === 'text' && screen === 'scene') return 'texte de la scène';
   if (r === 'text' && screen === 'end') return 'lignes de fin';
@@ -29,9 +31,16 @@ export function elName(e: StyleElement, screen: EditScreen, cat: StyleCatalog | 
   return 'texte libre';
 }
 
+/** Une image de la médiathèque : le début de sa description, sinon son nom de fichier. */
+function pictureName(src: string | undefined): string {
+  if (!src || src === '@logo') return '';
+  return (currentProject()?.media.find((m) => m.id === src)?.description || src.split('/').pop()!).slice(0, 40);
+}
+
 /** Ce que l'élément montre, en court, dans la liste des éléments. */
 function shown(e: StyleElement, screen: EditScreen, post: Post, d: Detail): string {
   const plain = (t: string) => t.replace(/\*/g, '').slice(0, 40);
+  if (e.type === 'image') return pictureName(e.src);
   if (e.type !== 'text') return '';
   if (e.role === 'title' && (screen === 'hook' || screen === 'cover')) return plain(post.hook);
   if (e.role === 'text' && screen === 'scene') return plain(post.scenes[sceneIndex(post)]?.text ?? '(pas de texte sur cette scène)');
@@ -79,10 +88,23 @@ function textProps(cat: StyleCatalog, e: StyleElement, screen: EditScreen, post:
       <label class="check"><input type="checkbox" data-vs-prop="markfont" ${e.mark?.font === 'titre' ? 'checked' : ''} /> dans la police des titres</label></div>`;
 }
 
+export const percent = (v: number | string) => `${Math.round(Number(v))} %`;
+export const zoomLabel = (v: number | string) => `×${Number(v).toLocaleString('fr-FR')}`;
+
+const slider = (label: string, prop: string, value: number, [min, max, step]: [number, number, number], shown: string) =>
+  `<label class="vs-row"><span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}" value="${value}" data-vs-prop="${prop}" /><output>${shown}</output></label>`;
+
 function imageProps(e: StyleElement): string {
-  return `<div class="vs-row"><span>Ajustement</span>${seg('fit', [['cover', 'Remplir'], ['contain', 'Entière']], e.fit ?? (e.role === 'logo' ? 'contain' : 'cover'))}</div>
+  const [x, y] = e.focus ?? [50, 50];
+  const own = e.src !== '@logo' && e.role !== 'logo';
+  // Le cadrage ne vaut que pour une image qui remplit son cadre ; celle de la vidéo garde celui de la scène.
+  const crop = own && e.src && e.fit !== 'contain'
+    ? slider('Zoom', 'zoom', e.zoom ?? 1, [1, 5, 0.05], zoomLabel(e.zoom ?? 1)) + slider('Horizontal', 'fx', x, [0, 100, 1], percent(x)) + slider('Vertical', 'fy', y, [0, 100, 1], percent(y))
+    : '';
+  return `${own ? `<div class="row"><button class="small" data-vs-act="image">${icon('image', 13)} Changer l’image</button></div>` : ''}
+    <div class="vs-row"><span>Ajustement</span>${seg('fit', [['cover', 'Remplir'], ['contain', 'Entière']], e.fit ?? (e.role === 'logo' ? 'contain' : 'cover'))}</div>
     <div class="vs-row"><span>Cadre</span>${select('frame', PHOTO, e.frame ?? '')}</div>
-    <label class="vs-row"><span>Voile</span><input type="range" min="0" max="0.9" step="0.05" value="${e.veil ?? 0}" data-vs-prop="veil" /></label>`;
+    ${crop}${slider('Voile', 'veil', e.veil ?? 0, [0, 0.9, 0.05], percent((e.veil ?? 0) * 100))}`;
 }
 
 const kindProps = (cat: StyleCatalog, e: StyleElement, screen: EditScreen, post: Post) =>
@@ -130,11 +152,28 @@ export function layerRows(cat: StyleCatalog, screen: StyleScreen, which: EditScr
   return `<div class="vs-layers">${rows || '<p class="muted small-text">Aucun élément sur cet écran.</p>'}</div>
     <div class="vs-add"><span class="muted small-text">Ajouter</span>
       <button class="ghost small" data-vs-add="text">${icon('type', 12)} Texte</button>
+      <button class="ghost small" data-vs-add="image">${icon('image', 12)} Image</button>
       <button class="ghost small" data-vs-add="handle">${icon('plus', 12)} Compte</button>
       <button class="ghost small" data-vs-add="logo">${icon('plus', 12)} Logo</button>
       <select data-vs-add-shape aria-label="Ajouter une forme"><option value="">+ Forme…</option>${shapes}</select>
     </div>`;
 }
+
+/** Les blocs de texte d'une scène, dans l'ordre de l'empilement : le dernier ajouté est devant. */
+export const blockRows = (list: StyleElement[]) =>
+  `<div class="vs-layers">${list
+    .map((e, i) => ({ e, i }))
+    .reverse()
+    .map(({ e, i }) => {
+      const key = esc(blockKey(e.id));
+      return `<div class="vs-layer ${blockKey(e.id) === A.el ? 'on' : ''} ${e.hidden ? 'off' : ''}" data-vs-el="${key}">
+        <span class="vs-layer-name">${esc((e.text ?? '').replace(/\*/g, '').slice(0, 60) || 'bloc vide')}</span>
+        <button class="icon-btn" data-vs-layer="hide|${key}" title="${e.hidden ? 'Montrer' : 'Cacher'}">${icon(e.hidden ? 'eyeOff' : 'eye', 13)}</button>
+        <button class="icon-btn" data-vs-layer="up|${key}" title="Devant" ${i === list.length - 1 ? 'disabled' : ''}>${icon('arrowUp', 13)}</button>
+        <button class="icon-btn" data-vs-layer="down|${key}" title="Derrière" ${i === 0 ? 'disabled' : ''}>${icon('arrowDown', 13)}</button>
+      </div>`;
+    })
+    .join('')}</div>`;
 
 const layers = (cat: StyleCatalog, screen: StyleScreen, which: EditScreen, post: Post, d: Detail) =>
   `<div class="pub-group"><span class="new-label">Éléments</span>${layerRows(cat, screen, which, post, d)}</div>`;
@@ -145,7 +184,7 @@ export function backgroundGroup(cat: StyleCatalog, screen: StyleScreen, which: E
   return `<div class="vs-row"><span>Fond</span><div class="vs-swatches"><button class="vs-sw img ${!screen.background ? 'on' : ''}" data-vs-color="background|" title="${image}">${icon('image', 12)}</button>${cat.colors
     .map(([n, hex]) => `<button class="vs-sw ${screen.background === n ? 'on' : ''}" style="--sw:${esc(hex)}" data-vs-color="background|${n}" title="${esc(COLOR_NAMES[n] ?? n)}"></button>`)
     .join('')}</div></div>
-    ${screen.background ? '' : `<div class="vs-row"><span>Voile</span>${seg('veil', [['', 'Aucun'], ['haut', 'En haut'], ['bas', 'En bas']], screen.veil ?? '')}</div>`}`;
+    ${screen.background ? '' : `<div class="vs-row"><span>Voile</span>${seg('screenveil', [['', 'Aucun'], ['haut', 'En haut'], ['bas', 'En bas']], screen.veil ?? '')}</div>`}`;
 }
 
 /** « Vaut pour » : une retouche d'une scène vaut pour toutes les scènes, ou pour celle-ci seulement. */

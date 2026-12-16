@@ -134,11 +134,13 @@ fn el(ctx: &Ctx, e: &Element, timeline: Option<&Timeline>) -> String {
                         .veil
                         .map(|v| format!(r#"<span class="imveil" style="background:linear-gradient(to top,color-mix(in srgb,var(--c-sombre) {}%,transparent) 0%,transparent 75%)"></span>"#, (v * 100.0).round()))
                         .unwrap_or_default();
-                    format!(
-                        r#"<div class="im" style="{boxed}"><img src="{url}" alt="{alt}" style="{img}object-fit:{fit};object-position:{fx}% {fy}%">{veil}</div>"#,
-                        alt = esc(&e.prompt),
-                        fit = e.fit.as_deref().unwrap_or("cover"),
-                    )
+                    let (alt, fit) = (esc(&e.prompt), e.fit.as_deref().unwrap_or("cover"));
+                    // Recadrée, l'image grandit autour du point gardé, dans une boîte qui prend la forme du cadre.
+                    let pic = match e.zoom {
+                        Some(z) => format!(r#"<span class="zm" style="{img}"><img src="{url}" alt="{alt}" style="object-fit:{fit};object-position:{fx}% {fy}%;transform:scale({z});transform-origin:{fx}% {fy}%"></span>"#),
+                        None => format!(r#"<img src="{url}" alt="{alt}" style="{img}object-fit:{fit};object-position:{fx}% {fy}%">"#),
+                    };
+                    format!(r#"<div class="im" style="{boxed}">{pic}{veil}</div>"#)
                 }
             }
             None if ctx.app => wanted(e),

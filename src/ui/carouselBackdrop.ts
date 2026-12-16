@@ -33,7 +33,7 @@ function photoRow(p: Project, s: SlideDesign) {
   const ref = bg.startsWith('photo:') ? bg.slice(6) : null;
   const m = ref ? p.media.find((x) => x.id === ref) : null;
   const thumb = ref ? `<span class="cs-imgthumb">${m?.thumb ? `<img src="${fileUrl(m.thumb)}" alt="" />` : icon('image', 16)}</span>` : '';
-  return `<div class="cs-row">${thumb}<button class="small ${ref ? 'on' : ''}" data-cs-bgphoto>${icon('image', 13)} ${ref ? 'Changer la photo de fond' : 'Une photo en fond…'}</button>${ref ? '<button class="ghost small" data-cs-bg="">Retirer</button>' : ''}</div>`;
+  return `<div class="cs-row wrap">${thumb}<button class="small ${ref ? 'on' : ''}" data-cs-pick="fond">${icon('image', 13)} ${ref ? 'Changer la photo de fond' : 'Une photo en fond…'}</button>${ref && s.elements ? `<button class="small" data-cs-crop="slide" title="Glisser et grossir la photo sous les textes">${icon('crop', 13)} Recadrer</button>` : ''}${ref ? '<button class="ghost small" data-cs-bg="">Retirer</button>' : ''}</div>`;
 }
 
 function effectRow(d: CarouselDetail, s: SlideDesign) {
