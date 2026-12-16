@@ -29,7 +29,7 @@ const dots = (d: CarouselDetail, prop: string, value: string | undefined, auto =
     ([c, l]) => `<button class="fr-dot ${value === c ? 'on' : ''}" data-fr-set="${prop}" data-fr-v="${c}" title="${l}" style="--c:${esc(colorOf(d, c))}"></button>`,
   ).join('')}</div>`;
 const range = (prop: string, value: number, min: number, max: number, step: number, unit: string) =>
-  `<div class="fr-rng"><input type="range" data-fr-range="${prop}" min="${min}" max="${max}" step="${step}" value="${value}"><span class="cs-mono">${unit === '%' ? `${Math.round(value * 100)} %` : `${Math.round(value)}${unit}`}</span></div>`;
+  `<div class="fr-rng"><input type="range" data-fr-range="${prop}" min="${min}" max="${max}" step="${step}" value="${value}"><span class="cs-mono">${unit === '%' ? `${Math.round(value * 100)} %` : unit === '×' ? `×${value.toLocaleString('fr-FR')}` : `${Math.round(value)}${unit}`}</span></div>`;
 const check = (prop: string, on: boolean | undefined, text: string) => `<label class="fr-chk"><input type="checkbox" data-fr-check="${prop}" ${on ? 'checked' : ''}> ${text}</label>`;
 /** Placer sur la diapositive (`place`) ou aligner entre eux (`align`) : bords, centre, milieu. */
 const SIDES: [string, IconName, string][] = [
@@ -115,7 +115,8 @@ function elementBox(p: Project, d: CarouselDetail, e: Element) {
     body = edSec(e.src === '@logo' ? 'Logo' : 'Image', `<div class="fr-pick"><span class="cs-imgthumb">${pic.url ? `<img src="${fileUrl(pic.url)}" alt="" />` : icon('image', 18)}</span><div><b>${esc(pic.name)}</b><button class="small" data-fr-act="replace">${icon('image', 13)} ${e.src ? 'Changer d’image' : 'Choisir dans la médiathèque'}</button></div></div>
       ${row('Cadre', seg('frame', e.frame, [['', 'Aucun'], ...d.frames]))}
       ${row('Remplir', seg('fit', e.fit ?? 'cover', [['cover', 'Tout le cadre'], ['contain', 'Image entière']]))}
-      ${e.src && e.fit !== 'contain' ? row('Cadrage', range('focus.0', focus[0], 0, 100, 1, ' %') + range('focus.1', focus[1], 0, 100, 1, ' %')) : ''}
+      ${e.src && e.src !== '@logo' && !e.locked ? row('Cadrage', `<button class="small" data-fr-act="crop">${icon('crop', 13)} Recadrer sur l’image</button>`) : ''}
+      ${e.src && e.fit !== 'contain' ? row('Zoom', range('zoom', e.zoom ?? 1, 1, 5, 0.05, '×')) + row('Horizontal', range('focus.0', focus[0], 0, 100, 1, ' %')) + row('Vertical', range('focus.1', focus[1], 0, 100, 1, ' %')) : ''}
       ${row('', check('shadow', e.shadow, 'Ombre portée'))}`)
       + (e.src === '@logo' ? '' : edSec('Faire dessiner par Codex', drawForm(p, d, e)));
   } else if (e.type === 'shape') {

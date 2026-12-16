@@ -3,6 +3,7 @@ import { C } from './carouselState';
 import { BLOCK_LABEL, emptyStage, pinForm } from './carouselView';
 import { $, paint } from './atelierState';
 import { drawFree, freeCancel, freeDown, freeMove, freeUp, labelAt } from './carouselFree';
+import { cropDown, cropMove, cropUp } from './carouselCrop';
 import { groupCancel, groupDown, groupMove, groupUp } from './carouselFreeGroup';
 
 /**
@@ -70,7 +71,7 @@ export function renderStage(d: CarouselDetail) {
   if (hint)
     hint.textContent = !html ? ''
       : C.commenting ? 'Clique à l’endroit à commenter : ton retour part dans le message à Iris.'
-      : free ? 'Clique un élément pour le choisir · Maj-clic ou un cadre tracé autour pour en choisir plusieurs · glisse (⌥ : sans aimant) · double-clic pour écrire · ⌘Z annule'
+      : free ? 'Clique un élément pour le choisir · Maj-clic ou un cadre tracé autour pour en choisir plusieurs · glisse (⌥ : sans aimant) · double-clic pour écrire, ou recadrer une image · ⌘Z annule'
       : 'Clique un bloc pour le choisir · glisse-le pour le déplacer · double-clic pour écrire dessus · ⌘Z pour annuler';
 }
 
@@ -390,12 +391,13 @@ export function bindCanvas(onCommit: Commit, redraw: (stale?: boolean) => void) 
   after = redraw;
   const root = document.querySelector('#view-atelier')!;
   root.addEventListener('pointerdown', (ev) => {
-    if (groupDown(ev as PointerEvent)) return;
+    if (cropDown(ev as PointerEvent) || groupDown(ev as PointerEvent)) return;
     if ((ev.target as HTMLElement).closest('#cs-frame') && !freeDown(ev as PointerEvent)) onDown(ev as PointerEvent);
   });
-  root.addEventListener('pointermove', (ev) => groupMove(ev as PointerEvent) || freeMove(ev as PointerEvent) || onMove(ev as PointerEvent));
-  root.addEventListener('pointerup', () => groupUp() || freeUp() || onUp());
+  root.addEventListener('pointermove', (ev) => cropMove(ev as PointerEvent) || groupMove(ev as PointerEvent) || freeMove(ev as PointerEvent) || onMove(ev as PointerEvent));
+  root.addEventListener('pointerup', () => cropUp() || groupUp() || freeUp() || onUp());
   root.addEventListener('pointercancel', () => {
+    cropUp();
     groupCancel();
     freeCancel();
     drag = null;

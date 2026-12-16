@@ -15,6 +15,12 @@ export type Scene = {
   moment?: string;
   start?: number;
   sound?: boolean;
+  /** Clip vidéo : sa vitesse (0.25 à 4) ; absente : normale. */
+  speed?: number;
+  /** Le cadrage fait à la main sur l'aperçu ; il passe avant `zone`. */
+  crop?: { x: number; y: number; zoom: number; fit?: string };
+  /** Les blocs de texte posés en plus sur cette scène, par-dessus le montage. */
+  blocks?: StyleElement[];
   /** Voix off : la phrase dite sur la scène, quand ce n'est pas son texte (l'accroche sur la première). */
   say?: string;
 };

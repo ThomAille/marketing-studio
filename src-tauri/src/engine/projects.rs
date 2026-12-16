@@ -14,6 +14,7 @@ use super::plan::Plan;
 use super::plan::{build_plan, PlanStatus};
 use super::state;
 use super::time::local_date;
+use super::video_style;
 use super::workspace::Workspace;
 
 #[derive(Serialize)]
@@ -196,8 +197,8 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
                 zone_defs: def.zones.iter().map(|(name, z)| ZoneView { name: name.clone(), x: z.x, y: z.y, zoom: z.zoom, fit: z.fit.clone() }).collect(),
                 width: manifest.get(id).map(|e| e.width),
                 height: manifest.get(id).map(|e| e.height),
-                used_by: all_posts.iter().filter(|p| p.scenes.iter().any(|s| &s.image == id)).count(),
-                used_in: all_posts.iter().filter(|p| p.scenes.iter().any(|s| &s.image == id)).take(5).map(|p| p.hook.clone()).collect(),
+                used_by: all_posts.iter().filter(|p| video_style::shows(p, id, &def.file)).count(),
+                used_in: all_posts.iter().filter(|p| video_style::shows(p, id, &def.file)).take(5).map(|p| p.hook.clone()).collect(),
                 end_card: Some(id) == game.end_card.icon.as_ref() || Some(id) == game.end_card.backdrop.as_ref(),
                 folder: game.cards.get(id).and_then(|c| c.folder.clone()),
                 tags: game.cards.get(id).map(|c| c.tags.clone()).unwrap_or_default(),

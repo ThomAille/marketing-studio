@@ -117,6 +117,7 @@ pub fn run() {
             media_commands::media_import,
             media_commands::media_download,
             media_commands::media_candidates,
+            media_commands::media_clip_strip,
             media_commands::media_set_moment,
             media_commands::media_remove_moment,
             media_commands::media_folder_save,

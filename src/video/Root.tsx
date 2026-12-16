@@ -1,5 +1,6 @@
 import React from 'react';
 import { CalculateMetadataFunction, Composition } from 'remotion';
+import { withBlocks } from './blocks';
 import { CoverStill, ShortVideo } from './ShortVideo';
 import { VideoProps, totalFrames } from './types';
 
@@ -39,7 +40,7 @@ export const makeRoot = (component: React.FC<VideoProps>): React.FC => {
     <>
       <Composition
         id="ShortVideo"
-        component={component}
+        component={withBlocks(component)}
         width={1080}
         height={1920}
         fps={30}

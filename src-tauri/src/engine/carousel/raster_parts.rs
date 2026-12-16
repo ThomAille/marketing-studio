@@ -44,10 +44,10 @@ impl Raster<'_> {
         if e.kind == "decor" {
             let h = e.h.map(|_| frame[3]).unwrap_or(w * ratio);
             let f = [x, y, w, h];
-            return (vec![Layer::Picture(Picture { data, frame: f, fit: Fit::Contain, focus: [50.0, 50.0], clip: Clip::Rect, ring: None })], f);
+            return (vec![Layer::Picture(Picture { data, frame: f, fit: Fit::Contain, focus: [50.0, 50.0], zoom: 1.0, clip: Clip::Rect, ring: None })], f);
         }
         let fit = if e.fit.as_deref() == Some("contain") { Fit::Contain } else { Fit::Cover };
-        let pic = |frame: [f32; 4], clip: Clip, ring: Option<(f32, Rgba)>| Layer::Picture(Picture { data, frame, fit, focus, clip, ring });
+        let pic = |frame: [f32; 4], clip: Clip, ring: Option<(f32, Rgba)>| Layer::Picture(Picture { data, frame, fit, focus, zoom: e.zoom.unwrap_or(1.0), clip, ring });
         let paper = Rgba::hex("#fffdf8").unwrap_or(Rgba::WHITE);
         let mut out = Vec::new();
         let f = match e.frame.as_deref() {

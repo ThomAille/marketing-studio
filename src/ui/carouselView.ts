@@ -8,10 +8,9 @@ import { starfield } from './iris';
 import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
 import { modelBar, modelsSheet, saveModelSheet, saveSheet } from './carouselModel';
 import { layoutName, unitCrumb, unitFoot, unitHead, unitLabel, wholeCrumb, wholeView } from './carouselWhole';
-import { editModes, pubHead, scopeClose, scopeHead, sheetHead } from './editorScope';
+import { editModes, pubHead, scopeClose, scopeHead } from './editorScope';
 import { dateShort, esc, fileUrl, secs } from './format';
 import { formatMenu } from './formatSwitch';
-import { waitingPicks } from './media';
 import { icon } from './icons';
 import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
 import { cleanTitle, postStep, whenOf } from './lexicon';
@@ -255,11 +254,12 @@ function imageBox(p: Project, d: CarouselDetail, s: SlideDesign) {
   const focus = s.focus ?? [50, 50];
   return `<div class="cs-group"><span class="cs-label">Image</span>
     <div class="cs-imgrow"><span class="cs-imgthumb">${picture ? `<img src="${fileUrl(picture)}" alt="" />` : icon('image', 18)}</span>
-      <span class="cs-imgacts"><button class="small" data-cs-tab="media">${picture ? 'Changer' : 'Choisir'} dans la médiathèque</button>
+      <span class="cs-imgacts"><button class="small" data-cs-pick="image">${picture ? 'Changer' : 'Choisir'} dans la médiathèque</button>
       ${s.image ? `<button class="ghost small" data-cs-noimage>Retirer</button>` : ''}</span></div>
     ${
       picture
         ? `<div class="cs-row"><span class="cs-sub">Cadre</span><button class="small ${s.fit === 'contain' ? '' : 'on'}" data-cs-fit="cover">Remplir</button><button class="small ${s.fit === 'contain' ? 'on' : ''}" data-cs-fit="contain">Image entière</button></div>
+      <div class="cs-row"><span class="cs-sub">Cadrage</span><button class="small" data-cs-crop="slide">${icon('crop', 13)} Recadrer sur l’image${s.zoom ? ` · ×${s.zoom.toLocaleString('fr-FR')}` : ''}</button></div>
       <label class="cs-range">Cadrage horizontal<input type="range" min="0" max="100" value="${focus[0]}" data-cs-focus="0" /></label>
       <label class="cs-range">Cadrage vertical<input type="range" min="0" max="100" value="${focus[1]}" data-cs-focus="1" /></label>`
         : ''
@@ -324,42 +324,11 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: 
   </div>${unitFoot(d)}`;
 }
 
-function mediaTab(p: Project, d: CarouselDetail) {
-  const s = d.design.slides[C.slide];
-  if (!s) return '<div class="side-empty"><p class="muted">Ajoute d’abord une diapositive.</p></div>';
-  const items = p.media.filter((m) => !m.video && m.thumb);
-  const q = C.filter.trim().toLowerCase();
-  const shown = q ? items.filter((m) => m.id.includes(q) || m.description.toLowerCase().includes(q)) : items;
-  // Les images de Codex et les fichiers ajoutés se choisissent avant même l'analyse de Claude.
-  const fond = C.mediaFor === 'fond';
-  const chosen = fond ? (s.background?.startsWith('photo:') ? s.background.slice(6) : undefined) : s.elements ? s.elements.find((e) => e.id === C.el)?.src : s.image;
-  const fresh = waitingPicks(p.id, 'data-cs-use', chosen, C.filter);
-  const known = shown
-    .map(
-      (m) => `<button class="pick ${m.usable ? '' : 'off'} ${chosen === m.id ? 'on' : ''}" data-cs-use="${esc(m.id)}" title="${esc(m.description || m.id)}${m.usable ? '' : ' (exclu des vidéos)'}">
-        <span class="atelier-thumb cs-pick-thumb"><img src="${fileUrl(m.thumb)}" alt="" loading="lazy" /></span><span class="pick-text">${esc(m.description || m.id)}</span></button>`,
-    )
-    .join('');
-  const target = fond ? `le fond de ${unitLabel(d)}`
-    : s.elements ? (C.el && s.elements.some((e) => e.id === C.el && (e.type === 'image' || e.type === 'decor')) ? 'l’image choisie' : `une nouvelle image sur ${unitLabel(d)}`)
-    : `l’image de ${unitLabel(d)}`;
-  return `<div class="side-body ed-sheet">${sheetHead('data-cs-tab="slide"', 'Choisir une image pour', target)}
-    <p class="muted small-text">${fond
-      ? `La photo choisie va <strong>en fond</strong> ${isStory(d) ? 'de l’écran' : 'de la diapositive'} ${C.slide + 1}, sous les textes. <button class="link-btn" data-cs-media-image>Choisir plutôt son image</button>`
-      : s.elements
-        ? C.el && s.elements.some((e) => e.id === C.el && (e.type === 'image' || e.type === 'decor')) ? 'Un clic remplace l’image choisie.' : `Un clic pose l’image sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1} ; choisis d’abord une image pour la remplacer.`
-        : `L’image choisie va sur ${isStory(d) ? 'l’écran' : 'la diapositive'} ${C.slide + 1}${layoutOf(d, s).blocks.includes('image') ? '' : ' (elle passe en « Image en haut »)'}.`}</p>
-    <div class="media-search">${icon('search', 14)}<input type="search" data-cs-filter placeholder="Chercher dans les descriptions" value="${esc(C.filter)}" /></div>
-    <div class="pick-grid">${fresh}${fresh && known ? '<p class="pick-label">Médiathèque</p>' : ''}${known || (fresh ? '' : '<p class="muted">Pas de visuel : ajoute des fichiers dans la médiathèque du projet.</p>')}</div>
-  </div>`;
-}
-
 export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean, sizes: Record<string, number> = {}) {
   const pub = C.tab === 'post' && !d.editing;
   // Un modèle ne se publie pas : son éditeur n'a pas de Publication.
   const modes = d.editing ? '' : editModes(pub, 'data-cs-tab', 'slide', 'post');
   const error = d.error ? `<div class="problems"><strong>${icon('alert', 13)} La maquette écrite ne se lit pas</strong><span>${esc(d.error)}</span><span>L’aperçu montre la dernière version gardée.</span></div>` : '';
-  if (C.tab === 'media') return mediaTab(p, d);
   if (C.tab === 'layouts') return layoutsTab(d);
   if (C.tab === 'models') return modelsSheet(d);
   if (C.tab === 'save-model') return saveModelSheet(d);

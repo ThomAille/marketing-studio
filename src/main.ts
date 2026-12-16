@@ -21,6 +21,8 @@ import './styles/voice.css';
 import './styles/setup.css';
 import './styles/wizard.css';
 import './styles/library.css';
+import './styles/picker.css';
+import './styles/trim.css';
 import './styles/editor.css';
 import './styles/echoes.css';
 import './styles/reglages.css';
@@ -56,6 +58,8 @@ import { initEditor } from './ui/editor';
 import { initLanguages, languageDone } from './ui/languages';
 import { initLibrary } from './ui/library';
 import { initMedia, mediaFinished } from './ui/media';
+import { initPicker, renderPicker } from './ui/mediaPicker';
+import { initTrim } from './ui/clipTrim';
 import { initPlanning, renderPlanning } from './ui/planning';
 import { askPrompt, renderProjectPage } from './ui/projects';
 import { buildPrompt, buildSkill } from './ui/sections';
@@ -82,6 +86,7 @@ function renderAll() {
   else if (v === 'project' && app.route.page === 'identity') renderIdentity();
   else if (v === 'project') renderProjectPage();
   paintAsk();
+  renderPicker();
 }
 
 /** L'Atelier : la page « Créer un contenu », un post texte, un carrousel (ou post image), une vidéo, ou l'accueil. */
@@ -372,6 +377,8 @@ initEditorAsk();
 initFormatSwitch(() => refresh(), draftList);
 void initMedia(() => refresh());
 initLibrary(() => refresh());
+initPicker();
+initTrim();
 initIdentity(() => refresh());
 initVoice();
 initMusic();

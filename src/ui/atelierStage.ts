@@ -1,6 +1,7 @@
 import type { StyleElement, StyleScreen, VideoProps } from '../video/types';
+import { cropScene, renderCrop, toggleCrop } from './atelierCrop';
 import { A, $, hooks } from './atelierState';
-import { editEl, sceneIndex, styled } from './atelierStyle';
+import { blockKey, blockScene, blocksOf, editEl, isBlock, sceneIndex, styled } from './atelierStyle';
 import { sceneStart } from './atelierView';
 
 /**
@@ -14,12 +15,12 @@ const W = 1080;
 const H = 1920;
 const SNAP = 0.8;
 
-/** On met en page : le niveau d'une scène (ou d'un calque) d'une vidéo qui a un style, ou la couverture dessinée. */
+/** On met en page : le niveau d'une scène (ou d'un calque) d'une vidéo qui a un style ou des blocs de texte, ou la couverture dessinée. */
 export function editing(): boolean {
   const post = A.detail?.post;
   if (!post || !A.styles || !A.detail?.preview || A.playing) return false;
   if (A.screen === 'cover') return A.tab === 'texts' && post.cover?.kind === 'dessin';
-  return A.tab === 'style' && styled(post, A.styles);
+  return A.tab === 'style' && cropScene() === null && (styled(post, A.styles) || blocksOf(post).length > 0);
 }
 
 /** L'image où l'écran retouché est entier (tout y est apparu). */
@@ -49,52 +50,64 @@ function liveScreen(props: VideoProps): StyleScreen | null {
   return s[A.screen];
 }
 
-const liveEl = (id: string): StyleElement | null => {
+/** Ce qu'on peut prendre sur l'aperçu, le dernier devant : les éléments de l'écran, puis les blocs de texte de la scène. */
+type Item = { key: string; e: StyleElement };
+function items(): Item[] {
   const props = A.detail?.preview?.props;
-  return props ? liveScreen(props)?.elements.find((e) => e.id === id) ?? null : null;
-};
+  const post = A.detail?.post;
+  if (!props || !post) return [];
+  const i = A.screen === 'cover' ? null : blockScene(post);
+  return [
+    ...(liveScreen(props)?.elements ?? []).map((e) => ({ key: e.id, e })),
+    ...(i === null ? [] : props.scenes[i]?.blocks ?? []).map((e) => ({ key: blockKey(e.id), e })),
+  ];
+}
+const liveEl = (key: string): StyleElement | null => items().find((x) => x.key === key)?.e ?? null;
 
 /** La hauteur d'un élément en % : la sienne, ou celle de ses lignes pour un texte. */
-function hPct(e: StyleElement): number {
+function hPct({ key, e }: Item): number {
   if (e.type !== 'text' && e.h !== undefined) return e.h;
-  const node = $('#atelier-player')?.querySelector<HTMLElement>(`[data-vel="${CSS.escape(e.id)}"]`);
+  // Un bloc et un calque peuvent avoir le même id : chacun est cherché chez lui (src/video/blocks.tsx).
+  const nodes = [...($('#atelier-player')?.querySelectorAll<HTMLElement>(`[data-vel="${CSS.escape(e.id)}"]`) ?? [])];
+  const node = nodes.find((n) => !!n.closest('[data-vblocks]') === isBlock(key));
   return node ? (node.offsetHeight / H) * 100 : 6;
 }
 
 // ---------------------------------------------------------------- le calque
 
-const box = (e: StyleElement, on: boolean) => {
+const box = (it: Item, on: boolean) => {
+  const { key, e } = it;
   const handles = on
     ? `${(e.type === 'text' ? ['nw', 'ne', 'sw', 'se', 'w', 'e'] : ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e']).map((h) => `<i class="vh vh-${h}" data-vh="${h}"></i>`).join('')}<i class="vh vh-rot" data-vh="rot"></i>`
     : '';
-  return `<div class="vbox ${on ? 'on' : ''}" data-vbox="${e.id}" style="left:${e.x}%;top:${e.y}%;width:${e.w}%;height:${hPct(e)}%;${e.rot ? `transform:rotate(${e.rot}deg);` : ''}">${handles}</div>`;
+  return `<div class="vbox ${on ? 'on' : ''}" data-vbox="${key}" style="left:${e.x}%;top:${e.y}%;width:${e.w}%;height:${hPct(it)}%;${e.rot ? `transform:rotate(${e.rot}deg);` : ''}">${handles}</div>`;
 };
 
 /** Redessine le calque : un cadre léger par élément, et les poignées de l'élément choisi. */
 export function renderOverlay() {
+  renderCrop();
   const layer = $('#atelier-vedit');
   if (!layer) return;
   const on = editing();
   layer.classList.toggle('on', on);
   layer.classList.toggle('cover', on && A.screen === 'cover');
-  $('#atelier-pins')?.classList.toggle('hidden-by-edit', on);
+  $('#atelier-pins')?.classList.toggle('hidden-by-edit', on || cropScene() !== null);
   if (!on || gesture) {
     if (!on) layer.innerHTML = '';
     return;
   }
-  const props = A.detail?.preview?.props;
-  const screen = props ? liveScreen(props) : null;
-  if (!screen) return void (layer.innerHTML = '');
+  const list = items();
+  if (!list.length) return void (layer.innerHTML = '');
   // Les hauteurs des textes se lisent dans le lecteur une fois qu'il a dessiné l'écran.
   requestAnimationFrame(() => {
     if (gesture) return;
-    layer.innerHTML = screen.elements.filter((e) => !e.hidden).map((e) => box(e, e.id === A.el)).join('');
+    layer.innerHTML = list.filter((x) => !x.e.hidden).map((x) => box(x, x.key === A.el)).join('');
   });
 }
 
 // ---------------------------------------------------------------- les gestes
 
-type Gesture = { kind: 'move' | 'resize' | 'rotate'; handle: string; sx: number; sy: number; orig: StyleElement; rect: DOMRect; h: number; moved: boolean };
+type Gesture = { kind: 'move' | 'resize' | 'rotate'; key: string; handle: string; sx: number; sy: number; orig: StyleElement; rect: DOMRect; h: number; moved: boolean };
 let gesture: Gesture | null = null;
 let frameAsked = 0;
 
@@ -107,11 +120,20 @@ function redraw() {
   });
 }
 
+/** Montre un réglage du calque choisi pendant qu'on le tire ; il s'enregistre au relâché. */
+export function liveEdit(fn: (e: StyleElement) => void) {
+  const e = A.el ? liveEl(A.el) : null;
+  if (!e) return;
+  fn(e);
+  redraw();
+}
+
 const pct = (ev: PointerEvent, rect: DOMRect) => ({ x: ((ev.clientX - rect.left) / rect.width) * 100, y: ((ev.clientY - rect.top) / rect.height) * 100 });
 
 /** Le point est dans l'élément (tourné ou non). */
-function inside(e: StyleElement, x: number, y: number): boolean {
-  const h = hPct(e);
+function inside(it: Item, x: number, y: number): boolean {
+  const { e } = it;
+  const h = hPct(it);
   const cx = e.x + e.w / 2;
   const cy = e.y + h / 2;
   const a = (-(e.rot ?? 0) * Math.PI) / 180;
@@ -131,29 +153,28 @@ function snap(v: number, size: number): number {
 
 function onDown(ev: PointerEvent) {
   const layer = ev.currentTarget as HTMLElement;
-  const props = A.detail?.preview?.props;
-  const screen = props ? liveScreen(props) : null;
-  if (!screen || ev.button !== 0) return;
+  const list = items();
+  if (!list.length || ev.button !== 0) return;
   const rect = layer.getBoundingClientRect();
   const handle = (ev.target as HTMLElement).dataset.vh;
   const p = pct(ev, rect);
-  let e = handle && A.el ? screen.elements.find((x) => x.id === A.el) ?? null : null;
-  if (!e) {
-    e = [...screen.elements].reverse().find((x) => !x.hidden && inside(x, p.x, p.y)) ?? null;
-    const changed = (e?.id ?? null) !== A.el;
-    A.el = e?.id ?? null;
+  let it = handle && A.el ? list.find((x) => x.key === A.el) ?? null : null;
+  if (!it) {
+    it = [...list].reverse().find((x) => !x.e.hidden && inside(x, p.x, p.y)) ?? null;
+    const changed = (it?.key ?? null) !== A.el;
+    A.el = it?.key ?? null;
     if (changed) hooks.render();
   }
-  if (!e || e.locked) return;
+  if (!it || it.e.locked) return;
   ev.preventDefault();
   layer.setPointerCapture(ev.pointerId);
-  gesture = { kind: handle === 'rot' ? 'rotate' : handle ? 'resize' : 'move', handle: handle ?? '', sx: p.x, sy: p.y, orig: structuredClone(e), rect, h: hPct(e), moved: false };
+  gesture = { kind: handle === 'rot' ? 'rotate' : handle ? 'resize' : 'move', key: it.key, handle: handle ?? '', sx: p.x, sy: p.y, orig: structuredClone(it.e), rect, h: hPct(it), moved: false };
 }
 
 function onMove(ev: PointerEvent) {
   const g = gesture;
   if (!g) return;
-  const e = liveEl(g.orig.id);
+  const e = liveEl(g.key);
   if (!e) return;
   const p = pct(ev, g.rect);
   const dx = p.x - g.sx;
@@ -192,7 +213,7 @@ function onMove(ev: PointerEvent) {
       if (north || (hd.length === 2 && hd.startsWith('n'))) e.y = Math.round((o.y + h0 - h) * 10) / 10;
     }
   }
-  const b = $('#atelier-vedit')?.querySelector<HTMLElement>(`[data-vbox="${CSS.escape(e.id)}"]`);
+  const b = $('#atelier-vedit')?.querySelector<HTMLElement>(`[data-vbox="${CSS.escape(g.key)}"]`);
   if (b) {
     b.style.left = `${e.x}%`;
     b.style.top = `${e.y}%`;
@@ -207,7 +228,7 @@ function onUp() {
   const g = gesture;
   gesture = null;
   if (!g?.moved) return renderOverlay();
-  const e = liveEl(g.orig.id);
+  const e = liveEl(g.key);
   if (!e) return;
   const keys = ['x', 'y', 'w', 'h', 'rot', 'size'] as const;
   const done = Object.fromEntries(keys.map((k) => [k, e[k]]));
@@ -220,9 +241,10 @@ function onUp() {
   }, g.kind === 'move' ? 'Élément déplacé' : g.kind === 'rotate' ? 'Élément tourné' : 'Élément agrandi');
 }
 
-/** Double-clic sur un texte : son champ dans le panneau, prêt à écrire. */
+/** Double-clic sur un texte : son champ dans le panneau, prêt à écrire ; à côté, sur le visuel : on le recadre. */
 function onDouble() {
-  const field = document.querySelector<HTMLTextAreaElement>('#atelier-side .vs-props textarea');
+  if (!A.el && A.screen !== 'cover') return toggleCrop(true);
+  const field = document.querySelector<HTMLTextAreaElement>('#atelier-side .vs-props textarea, #atelier-side .side-body textarea');
   field?.focus();
   field?.select();
 }

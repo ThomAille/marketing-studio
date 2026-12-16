@@ -101,3 +101,30 @@
 .vst-default { color: var(--accent-strong); font-weight: 500; }
 .vst .meta { font-size: 11.5px; color: var(--fg-faint); }
 .vst .acts { display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* Recadrer le visuel d'une scène, sur l'aperçu (atelierCrop.ts). */
+.stage-crop { position: absolute; inset: 0; display: none; cursor: grab; touch-action: none; }
+.stage-crop.on { display: block; }
+.stage-crop.dragging { cursor: grabbing; }
+.crop-grid {
+  position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 2px var(--accent);
+  background:
+    linear-gradient(90deg, transparent calc(33.33% - .5px), oklch(1 0 0 / .4) 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), oklch(1 0 0 / .4) 0 calc(66.66% + .5px), transparent 0),
+    linear-gradient(transparent calc(33.33% - .5px), oklch(1 0 0 / .4) 0 calc(33.33% + .5px), transparent 0 calc(66.66% - .5px), oklch(1 0 0 / .4) 0 calc(66.66% + .5px), transparent 0);
+}
+.crop-tip { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; padding: 3px 10px; border-radius: 999px; background: rgb(8 9 12 / .7); color: #fff; font-size: 11.5px; white-space: nowrap; pointer-events: none; }
+.crop-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; display: grid; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--bg-surface); border: 1px solid var(--border-default); box-shadow: var(--shadow-pop); cursor: default; }
+.crop-bar label { display: flex; align-items: center; gap: 8px; }
+.crop-bar input[type='range'] { flex: 1; min-width: 0; }
+.crop-bar output { width: 40px; text-align: right; font: 500 12px var(--font-mono); font-variant-numeric: tabular-nums; color: var(--fg-muted); }
+.crop-acts { display: flex; flex-wrap: wrap; gap: 5px; }
+.crop-acts button { padding: 4px 9px; font-size: 12px; }
+.crop-acts button.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.crop-acts .primary { margin-left: auto; }
+.stage-crop-btn { position: absolute; right: 10px; top: 10px; z-index: 2; opacity: .88; }
+.stage-crop-btn:hover { opacity: 1; }
+.atelier-side .ed-sec .trim { margin-top: 2px; }
+/* La vitesse d'un clip : ses valeurs tiennent sur toute la largeur du panneau. */
+.clip-speed { display: grid; gap: 5px; margin: 8px 0; font-size: 12px; color: var(--fg-subtle); }
+.clip-speed .vs-seg button { padding: 5px 2px; font-variant-numeric: tabular-nums; }
+.stage-crop-btn[hidden] { display: none; }

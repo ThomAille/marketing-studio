@@ -26,6 +26,8 @@ pub struct Picture<'a> {
     pub fit: Fit,
     /// Le point gardé au cadrage, en % (`object-position`).
     pub focus: [f32; 2],
+    /// L'image agrandie autour de ce point (1 : elle remplit juste son cadre).
+    pub zoom: f32,
     pub clip: Clip,
     /// Un liseré dans le cadre (`border`) : épaisseur et couleur.
     pub ring: Option<(f32, Rgba)>,
@@ -94,12 +96,8 @@ fn decode(data: &[u8], w: f32, h: f32, fit: Fit) -> Result<Pixmap, String> {
         return svg::raster(doc, w, h, fit);
     }
     let img = pixels(data)?;
-    let (iw, ih) = (img.width() as f32, img.height() as f32);
-    let s = match fit {
-        Fit::Cover => (w / iw).max(h / ih),
-        Fit::Contain => (w / iw).min(h / ih),
-    };
-    let (tw, th) = ((iw * s).round().max(1.0) as u32, (ih * s).round().max(1.0) as u32);
+    let s = scale_to(&img, w, h, fit);
+    let (tw, th) = ((img.width() as f32 * s).round().max(1.0) as u32, (img.height() as f32 * s).round().max(1.0) as u32);
     let resized;
     let img: &RgbaImage = if (tw, th) == (img.width(), img.height()) {
         &img
@@ -107,7 +105,39 @@ fn decode(data: &[u8], w: f32, h: f32, fit: Fit) -> Result<Pixmap, String> {
         resized = image::imageops::resize(&*img, tw, th, image::imageops::FilterType::CatmullRom);
         &resized
     };
-    let mut px = Pixmap::new(tw, th).ok_or("Image vide")?;
+    pixmap(img)
+}
+
+/// L'échelle qui fait remplir sa boîte à une image, ou l'y fait tenir entière.
+fn scale_to(img: &RgbaImage, w: f32, h: f32, fit: Fit) -> f32 {
+    let (a, b) = (w / img.width() as f32, h / img.height() as f32);
+    match fit {
+        Fit::Cover => a.max(b),
+        Fit::Contain => a.min(b),
+    }
+}
+
+/// Une image recadrée (agrandie `zoom` fois autour de `focus`) : seule la partie visible dans `inner` est mise à
+/// l'échelle, avec la place de son coin. Le même calcul que `transform: scale()` depuis ce point.
+fn zoomed(p: &Picture, inner: Frame, zoom: f32) -> Result<(Pixmap, f32, f32), String> {
+    let img = pixels(p.data)?;
+    let s = scale_to(&img, inner[2], inner[3], p.fit) * zoom;
+    // Sur un axe : le coin de l'image entière, puis les pixels de la source qu'on voit (un de plus de chaque côté).
+    let axis = |size: u32, at: f32, room: f32, focus: f32| {
+        let corner = at + (room - size as f32 * s) * focus / 100.0;
+        let from = (((at - corner) / s).floor() - 1.0).clamp(0.0, (size - 1) as f32);
+        let to = (((at + room - corner) / s).ceil() + 1.0).clamp(from + 1.0, size as f32);
+        (from as u32, (to - from) as u32, corner + from * s)
+    };
+    let (x, cw, dx) = axis(img.width(), inner[0], inner[2], p.focus[0]);
+    let (y, ch, dy) = axis(img.height(), inner[1], inner[3], p.focus[1]);
+    let part = image::imageops::crop_imm(&*img, x, y, cw, ch).to_image();
+    let (tw, th) = ((cw as f32 * s).round().max(1.0) as u32, (ch as f32 * s).round().max(1.0) as u32);
+    Ok((pixmap(&image::imageops::resize(&part, tw, th, image::imageops::FilterType::CatmullRom))?, dx, dy))
+}
+
+fn pixmap(img: &RgbaImage) -> Result<Pixmap, String> {
+    let mut px = Pixmap::new(img.width(), img.height()).ok_or("Image vide")?;
     for (dst, src) in px.data_mut().chunks_exact_mut(4).zip(img.as_raw().chunks_exact(4)) {
         let a = src[3] as u32;
         let pre = |c: u8| ((c as u32 * a + 127) / 255) as u8;
@@ -168,10 +198,15 @@ pub fn draw(canvas: &mut Pixmap, p: &Picture, ts: Transform) -> Result<(), Strin
     if inner[2] < 0.5 || inner[3] < 0.5 {
         return Ok(());
     }
-    let img = decode(p.data, inner[2], inner[3], p.fit)?;
+    let zoom = p.zoom.max(1.0);
+    let (img, dx, dy) = if zoom > 1.0 && svg_text(p.data).is_none() {
+        zoomed(p, inner, zoom)?
+    } else {
+        let img = decode(p.data, inner[2] * zoom, inner[3] * zoom, p.fit)?;
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        (img, inner[0] + (inner[2] - w) * p.focus[0] / 100.0, inner[1] + (inner[3] - h) * p.focus[1] / 100.0)
+    };
     let (tw, th) = (img.width() as f32, img.height() as f32);
-    let dx = inner[0] + (inner[2] - tw) * p.focus[0] / 100.0;
-    let dy = inner[1] + (inner[3] - th) * p.focus[1] / 100.0;
     let shape = match &p.clip {
         Clip::Rect => None,
         Clip::Rounded(r) => rounded(f, *r),
@@ -245,7 +280,7 @@ mod tests {
         assert_eq!(dimensions(&data), Some((400, 100)));
         // Une image large dans un carré : cadrée à gauche, on ne voit que le rouge.
         let mut p = Pixmap::new(100, 100).unwrap();
-        let pic = Picture { data: &data, frame: [0.0, 0.0, 100.0, 100.0], fit: Fit::Cover, focus: [0.0, 50.0], clip: Clip::Rect, ring: None };
+        let pic = Picture { data: &data, frame: [0.0, 0.0, 100.0, 100.0], fit: Fit::Cover, focus: [0.0, 50.0], zoom: 1.0, clip: Clip::Rect, ring: None };
         draw(&mut p, &pic, Transform::identity()).unwrap();
         assert_eq!(at(&p, 95, 50), (200, 30, 30, 255));
         // Au centre : le rouge à gauche, le bleu à droite.
@@ -255,10 +290,25 @@ mod tests {
     }
 
     #[test]
+    fn zoom_grows_the_picture_around_its_focus() {
+        // Rouge à gauche, bleu à droite ; agrandie 4 fois autour du bord gauche, on ne voit plus que le rouge.
+        let data = photo(100, 100);
+        let pic = Picture { data: &data, frame: [0.0, 0.0, 100.0, 100.0], fit: Fit::Cover, focus: [0.0, 50.0], zoom: 4.0, clip: Clip::Rect, ring: None };
+        let mut p = Pixmap::new(100, 100).unwrap();
+        draw(&mut p, &pic, Transform::identity()).unwrap();
+        assert_eq!((at(&p, 2, 2), at(&p, 97, 97)), ((200, 30, 30, 255), (200, 30, 30, 255)));
+        // Au centre, la limite entre les deux reste au milieu, et l'image couvre tout le cadre.
+        let mut p = Pixmap::new(100, 100).unwrap();
+        draw(&mut p, &Picture { focus: [50.0, 50.0], clip: Clip::Ellipse, ..pic }, Transform::identity()).unwrap();
+        assert_eq!((at(&p, 30, 50).0, at(&p, 70, 50).2), (200, 200));
+        assert_eq!(at(&p, 1, 1).3, 0, "toujours découpée par son cadre");
+    }
+
+    #[test]
     fn frames_cut_the_picture() {
         let data = photo(100, 100);
         let base =
-            Picture { data: &data, frame: [10.0, 10.0, 80.0, 80.0], fit: Fit::Cover, focus: [50.0, 50.0], clip: Clip::Ellipse, ring: Some((4.0, Rgba::WHITE)) };
+            Picture { data: &data, frame: [10.0, 10.0, 80.0, 80.0], fit: Fit::Cover, focus: [50.0, 50.0], zoom: 1.0, clip: Clip::Ellipse, ring: Some((4.0, Rgba::WHITE)) };
         let mut p = Pixmap::new(100, 100).unwrap();
         draw(&mut p, &base, Transform::identity()).unwrap();
         assert_eq!(at(&p, 12, 12).3, 0, "hors du rond");

@@ -8,6 +8,7 @@ pub mod library;
 mod remove;
 pub use clips::{remove_moment, set_moment};
 pub use remove::remove;
+pub mod strip;
 pub mod video;
 pub use import::{import, Imported, Skipped};
 

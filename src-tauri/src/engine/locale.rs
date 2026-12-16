@@ -201,6 +201,9 @@ pub struct Translation {
     /// Texte de chaque scène, dans l'ordre des scènes (null pour la première).
     #[serde(default)]
     pub texts: Vec<Option<String>>,
+    /// Les blocs de texte de chaque scène (Scene::blocks), dans l'ordre ; vide quand le post n'en a pas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<Vec<String>>,
     pub caption: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
@@ -214,10 +217,24 @@ pub struct Translation {
     pub created_at: Option<String>,
 }
 
-/// Empreinte des textes d'un post (accroche, scènes, légende, question, titre).
+/// Les blocs de texte de chaque scène à traduire ; vide quand le post n'en a aucun.
+pub fn block_texts(post: &Post) -> Vec<Vec<String>> {
+    let all: Vec<Vec<String>> = post.scenes.iter().map(|s| s.blocks.iter().filter(|b| translatable(b)).map(|b| b.text.clone()).collect()).collect();
+    if all.iter().all(Vec::is_empty) { Vec::new() } else { all }
+}
+
+/// Un bloc dont le texte est le sien (le compte du projet ne se traduit pas).
+fn translatable(b: &super::carousel::element::Element) -> bool {
+    b.kind == "text" && b.role.as_deref() != Some("handle") && !b.text.trim().is_empty()
+}
+
+/// Empreinte des textes d'un post (accroche, scènes et leurs blocs, légende, question, titre).
 pub fn fingerprint(post: &Post) -> String {
     let texts: Vec<&str> = post.scenes.iter().map(|s| s.text.as_deref().unwrap_or("")).collect();
     let source = format!("{}\n{}\n{}\n{}\n{}", post.hook, texts.join("\u{1f}"), post.caption, post.question.as_deref().unwrap_or(""), post.youtube_title);
+    // Un post sans bloc garde son empreinte d'avant : sa traduction n'est pas à refaire.
+    let blocks = block_texts(post);
+    let source = if blocks.is_empty() { source } else { format!("{source}\n{}", blocks.iter().map(|l| l.join("\u{1f}")).collect::<Vec<_>>().join("\u{1e}")) };
     super::oauth::sha256_hex(&source)[..16].to_string()
 }
 
@@ -246,6 +263,10 @@ pub fn localize_post(post: &Post, lang: &str) -> Localized {
     if t.texts.len() != post.scenes.len() {
         return Localized::Invalid(format!("{} textes de scène pour {} scènes", t.texts.len(), post.scenes.len()));
     }
+    let wanted: Vec<usize> = block_texts(post).iter().map(Vec::len).collect();
+    if t.blocks.iter().map(Vec::len).ne(wanted) {
+        return Localized::Invalid("les blocs de texte traduits ne correspondent pas à ceux des scènes".into());
+    }
     let mut out = post.clone();
     out.translations.clear();
     out.hook = t.hook.clone();
@@ -257,6 +278,11 @@ pub fn localize_post(post: &Post, lang: &str) -> Localized {
         scene.text = text.clone().filter(|s| !s.trim().is_empty());
         // La phrase de la voix off est écrite dans la langue principale : la traduction lit son texte.
         scene.say = None;
+    }
+    for (scene, texts) in out.scenes.iter_mut().zip(&t.blocks) {
+        for (block, text) in scene.blocks.iter_mut().filter(|b| translatable(b)).zip(texts) {
+            block.text = text.clone();
+        }
     }
     Localized::Ready(out)
 }
@@ -399,6 +425,7 @@ mod tests {
         let t = Translation {
             hook: format!("{} ({lang})", p.hook),
             texts: texts.into_iter().map(|t| t.map(String::from)).collect(),
+            blocks: vec![],
             caption: "Caption".into(),
             question: None,
             hashtags: vec![],
@@ -433,6 +460,24 @@ mod tests {
         let mut p = post(id);
         p.scenes.push(Scene { image: "jeu".into(), zone: None, text: Some("Texte".into()), position: None, seconds: None, reveal: None, ..Default::default() });
         p
+    }
+
+    #[test]
+    fn text_blocks_are_translated_in_their_order() {
+        let bare = two_scenes("a");
+        let mut p = bare.clone();
+        p.scenes[1].blocks = serde_json::from_str(
+            r#"[{"type":"text","text":"Un"},{"type":"text","role":"handle","text":"@moi"},{"type":"text","text":"Deux"}]"#,
+        )
+        .unwrap();
+        assert!(block_texts(&bare).is_empty());
+        assert_eq!(block_texts(&p), vec![vec![], vec!["Un".to_string(), "Deux".to_string()]]);
+        assert_ne!(fingerprint(&p), fingerprint(&bare), "un bloc ajouté rend la traduction à refaire");
+        let mut p = translated(p, "en", vec![None, Some("Text")]);
+        assert!(matches!(localize_post(&p, "en"), Localized::Invalid(_)), "les blocs manquent");
+        p.translations.get_mut("en").unwrap().blocks = vec![vec![], vec!["One".into(), "Two".into()]];
+        let Localized::Ready(en) = localize_post(&p, "en") else { panic!("traduction attendue") };
+        assert_eq!(en.scenes[1].blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["One", "@moi", "Two"]);
     }
 
     #[test]

@@ -1,13 +1,13 @@
 import type { Project } from './api';
 import { esc, fileUrl } from './format';
 import { icon } from './icons';
-import { mediaFor, mediaGrid, sec, type Charter, type Picker } from './identityView';
+import { sec, type Charter } from './identityView';
 
 /** Les deux sections de la charte qui guident Claude et Codex : le style des visuels et le ton. */
 
 const NEW = '<span class="id-new">Nouveau</span>';
 
-export function styleCard(p: Project, c: Charter, picker: Picker | null) {
+export function styleCard(p: Project, c: Charter) {
   const refs = c.style.refs
     .map((id) => {
       const m = p.media.find((x) => x.id === id);
@@ -18,8 +18,8 @@ export function styleCard(p: Project, c: Charter, picker: Picker | null) {
   const empty = c.style.refs.length ? '' : '<p class="id-warn small-text">Choisis 3 à 6 images qui ressemblent au projet : c’est ce qui guide le mieux Iris et Codex.</p>';
   return sec('image', `Style des visuels ${NEW}`, `
     <p class="muted small-text">Iris choisit les visuels des posts dans ce style. Quand Codex dessine une image, ces images lui servent de références si tu n’en choisis pas d’autres.</p>
-    <div class="id-refs">${refs}<button class="id-ref add" data-pick="refs">${icon(picker === 'refs' ? 'check' : 'plus', 15)}<span>${picker === 'refs' ? 'Terminé' : 'Depuis la médiathèque'}</span></button></div>
-    ${picker === 'refs' ? mediaGrid(mediaFor(p, false), 'data-ref-toggle', c.style.refs) : empty}
+    <div class="id-refs">${refs}<button class="id-ref add" data-pick="refs">${icon('plus', 15)}<span>Depuis la médiathèque</span></button></div>
+    ${empty}
     <label class="id-field"><span class="font-role">Ce qui ressemble au projet</span>
       <textarea rows="3" data-charter="style.text" placeholder="Illustrations aux couleurs chaudes, photos des produits en situation, lumière douce…">${esc(c.style.text)}</textarea></label>
     <label class="id-field"><span class="font-role">À éviter</span>

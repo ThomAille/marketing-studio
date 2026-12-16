@@ -10,7 +10,7 @@ import { libraryPanel, removeNote } from './libraryPanel';
  */
 
 /** Les filtres d'après le genre : leur nom, et le mot pour les compter. */
-const SORTS: Record<string, [string, string, string]> = {
+export const SORTS: Record<string, [string, string, string]> = {
   illustration: ['Illustrations', 'illustration', 'illustrations'],
   photo: ['Photos', 'photo', 'photos'],
   capture: ['Captures', 'capture', 'captures'],
@@ -118,14 +118,14 @@ function toolbar(p: Project, scope: Entry[]) {
   </div>`;
 }
 
-/** Ce qui attend Claude dans ce dossier : de quoi tout lui faire regarder. */
-function waitbar(scope: Entry[]) {
+/** Ce qui attend Claude dans ce dossier : de quoi tout lui faire regarder (`act` : le bouton, aussi dans la fenêtre de choix). */
+export function waitbar(scope: Entry[], act = 'data-lib-act="analyse-scope"') {
   const waiting = scope.filter((e) => e.w && !e.scanning).length;
   const scanning = scope.filter((e) => e.scanning).length;
   if (waiting) {
     return `<div class="lib-waitbar">${icon('sparkles', 15)}<span><strong>${plural(waiting, 'visuel')} pas encore décrit${waiting > 1 ? 's' : ''}</strong>
       · ${waiting > 1 ? 'Iris les décrit, les classe et propose leurs cadrages. Sélectionne ceux à garder, ou fais-les tous regarder.' : 'Iris le décrit, le classe et propose ses cadrages.'}${scanning ? ` (${scanning} en cours)` : ''}</span>
-      <button class="primary small" data-lib-act="analyse-scope">${waiting > 1 ? 'Faire tout regarder par Iris' : 'Faire regarder par Iris'}</button></div>`;
+      <button class="primary small" ${act}>${waiting > 1 ? 'Faire tout regarder par Iris' : 'Faire regarder par Iris'}</button></div>`;
   }
   return scanning ? `<div class="lib-waitbar busy"><span class="spinner"></span><span>Iris regarde ${plural(scanning, 'visuel')} : description, genre, cadrages et passages des clips…</span></div>` : '';
 }

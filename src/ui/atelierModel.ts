@@ -3,7 +3,7 @@ import type { Detail } from './atelierApi';
 import { templatePicker } from './atelierLevels';
 import { A, fail, hooks, inModel, projectId } from './atelierState';
 import { save } from './atelierEdit';
-import { pushUndo, styleOf } from './atelierStyle';
+import { styleOf } from './atelierStyle';
 import { thumbOf } from './atelierView';
 import { blueprintApi } from './blueprintApi';
 import { closeCreating, forgetCarousel } from './carouselState';
@@ -142,7 +142,6 @@ function takeScreens(id: string) {
   const d = A.detail;
   const m = d?.models?.find((x) => x.id === id);
   if (!d?.post || !m?.style) return;
-  pushUndo(d.post);
   A.el = null;
   void save((post) => {
     post.style = m.style ?? undefined;

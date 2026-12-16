@@ -409,6 +409,16 @@ pub struct Scene {
     /// Voix off : la phrase dite sur cette scène, quand ce n'est pas son texte (l'accroche sur la première).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub say: Option<String>,
+    /// Clip vidéo : sa vitesse (1 : la sienne, 2 : deux fois plus vite, 0,5 : au ralenti). `seconds` reste la durée à l'écran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<f64>,
+    /// Le cadrage fait à la main pour cette scène ; il prime sur `zone`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<Zone>,
+    /// Les blocs de texte de cette scène seulement, en plus de son texte, par-dessus le montage quel qu'il soit :
+    /// des éléments libres comme ceux d'une diapositive (carousel/element.rs), posés en % de l'écran.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<super::carousel::element::Element>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]

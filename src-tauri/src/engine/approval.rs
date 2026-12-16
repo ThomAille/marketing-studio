@@ -68,6 +68,7 @@ mod tests {
         let en = crate::engine::locale::Translation {
             hook: "Hook".into(),
             texts: vec![],
+            blocks: vec![],
             caption: "Caption".into(),
             question: None,
             hashtags: vec![],

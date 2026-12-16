@@ -1,5 +1,5 @@
 import { api } from './api';
-import { atelierApi, type Post } from './atelierApi';
+import { atelierApi, type Post, type Scene } from './atelierApi';
 import { A, fail, hooks, projectId } from './atelierState';
 import { noteTag } from './atelierView';
 import { sendChat } from './chat';
@@ -10,13 +10,15 @@ import { templateName } from './templates';
 
 /** Modifications d'une vidéo depuis l'interface, retours envoyés à Claude, ajout au calendrier. */
 
-export async function save(mutate: (post: Post) => void, label: string) {
+export async function save(mutate: (post: Post) => void, label: string, undoable = true) {
   const d = A.detail;
   if (!d?.post || !A.open) return;
   const post = structuredClone(d.post);
   mutate(post);
+  const before = d.post;
   try {
     A.detail = await atelierApi.save(projectId(), A.open, post, label);
+    if (undoable) A.undo = [...A.undo.slice(-59), before];
   } catch (e) {
     fail(e);
   }
@@ -36,8 +38,11 @@ export function setSceneField(i: number, field: string, value: string) {
       const max = isClip(s.image) ? 10 : 5;
       if (Number.isFinite(n)) s.seconds = Math.round(Math.min(max, Math.max(1.2, n)) * 10) / 10;
     } else if (field === 'position') s.position = value === 'bottom' ? 'bottom' : 'top';
-    else if (field === 'zone') s.zone = value;
-    else if (field === 'moment' && value) {
+    else if (field === 'zone') {
+      // Un cadrage de la médiathèque remplace celui fait à la main.
+      s.zone = value;
+      delete s.crop;
+    } else if (field === 'moment' && value) {
       // Un autre passage : sa propre durée.
       s.moment = value;
       delete s.start;
@@ -75,12 +80,36 @@ export function setPostField(field: string, value: string) {
 
 const isClip = (image: string) => !!currentProject()?.media.find((m) => m.id === image)?.video;
 
+/** Le passage d'un clip réglé au curseur : son début, et sa durée à l'écran (à la vitesse de la scène). */
+export function setClipWindow(i: number, start: number, end: number) {
+  return save((post) => {
+    const s = post.scenes[i];
+    if (!s) return;
+    s.start = Math.round(start * 10) / 10;
+    s.seconds = onScreen(end - start, s.speed);
+    delete s.moment;
+  }, `Passage de la scène ${i + 1}`);
+}
+
+const onScreen = (seconds: number, speed = 1) => Math.round(Math.min(10, Math.max(1.2, seconds / speed)) * 10) / 10;
+
+/** La vitesse d'un clip : la scène garde le même passage, qui dure donc plus ou moins longtemps à l'écran. */
+export function setSpeed(i: number, speed: number) {
+  return save((post) => {
+    const s = post.scenes[i];
+    if (!s) return;
+    // Sans durée choisie, c'est celle du passage nommé : le moteur la recalcule.
+    if (s.seconds != null) s.seconds = onScreen(s.seconds * (s.speed ?? 1), speed);
+    if (speed === 1) delete s.speed;
+    else s.speed = speed;
+  }, `Vitesse de la scène ${i + 1}`);
+}
+
 /** Met un visuel (et un cadrage, ou le passage d'un clip) dans une scène, ou dans une nouvelle scène. */
-export function pick(image: string, zone?: string, to?: number | 'new', moment?: string) {
-  const target = to ?? A.pickFor ?? 'new';
+export function pick(image: string, target: number | 'new', how: { zone?: string; moment?: string; start?: number; end?: number } = {}) {
+  const { zone, moment } = how;
   const count = A.detail?.post?.scenes.length ?? 0;
   if (target === 'new' && count >= 6) return toast('6 scènes au plus', 'error');
-  A.pickFor = null;
   // On revient sur la scène qui a reçu le visuel.
   A.tab = 'style';
   A.selected = target === 'new' ? count : target;
@@ -88,16 +117,20 @@ export function pick(image: string, zone?: string, to?: number | 'new', moment?:
   A.el = null;
   void save((post) => {
     if (target !== 'new' && !post.scenes[target]) return;
-    const scene = target === 'new' ? { image } : { ...post.scenes[target], image };
+    const scene: Scene = target === 'new' ? { image } : { ...post.scenes[target], image };
     const clip = isClip(image);
     if (zone) scene.zone = zone;
     else delete scene.zone;
+    // Le recadrage, le passage et la vitesse étaient ceux de l'ancien visuel.
+    delete scene.crop;
     delete scene.start;
+    delete scene.speed;
     if (clip && moment) scene.moment = moment;
     else delete scene.moment;
     if (!clip) delete scene.sound;
     // La durée d'un passage, ou celle d'une image : l'ancienne ne vaut plus.
     if (clip || (scene.seconds ?? 0) > 5) delete scene.seconds;
+    if (clip && how.start != null && how.end != null) Object.assign(scene, { start: how.start, seconds: onScreen(how.end - how.start) });
     if (target === 'new') post.scenes.push(scene);
     else post.scenes[target] = scene;
   }, target === 'new' ? 'Scène ajoutée' : `Visuel de la scène ${target + 1} changé`);

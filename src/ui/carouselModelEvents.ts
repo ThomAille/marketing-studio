@@ -96,7 +96,7 @@ function backToType(d: CarouselDetail) {
     s.elements = t.elements.map((te) => {
       const ne = structuredClone(te);
       const from = old.find((e) => e.id === te.id) ?? (isField(te) ? old.find((e) => e.role === te.role) : undefined);
-      if (from && isField(te)) Object.assign(ne, { text: from.text, src: from.src, prompt: from.prompt, focus: from.focus, size: from.size ?? te.size });
+      if (from && isField(te)) Object.assign(ne, { text: from.text, src: from.src, prompt: from.prompt, focus: from.focus, zoom: from.zoom, size: from.size ?? te.size });
       return ne;
     });
     if (t.background) Object.assign(s, { background: t.background, effect: t.effect });
@@ -114,7 +114,7 @@ function backLayer(d: CarouselDetail) {
   onEl((e, list) => {
     const te = t.elements.find((x) => x.id === e.id);
     if (!te) return;
-    list[list.indexOf(e)] = { ...structuredClone(te), text: e.text, src: e.src, prompt: e.prompt, focus: e.focus, size: e.size ?? te.size };
+    list[list.indexOf(e)] = { ...structuredClone(te), text: e.text, src: e.src, prompt: e.prompt, focus: e.focus, zoom: e.zoom, size: e.size ?? te.size };
   }, 'calque comme dans le modèle');
 }
 

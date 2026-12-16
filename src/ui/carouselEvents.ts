@@ -14,8 +14,9 @@ import { groupKey } from './carouselFreeGroup';
 import { onFreeChange, onFreeClick, onFreeInput, onFreeSubmit } from './carouselFreeEvents';
 import { onModelChange, onModelClick, onModelInput, onModelSubmit } from './carouselModelEvents';
 import { beforeFormatChange } from './formatSwitch';
-import { refreshWaiting } from './media';
-import { emptyChat, layoutOf } from './carouselView';
+import { cropKey, initCrop, onCropClick } from './carouselCrop';
+import { pickSlideImage } from './carouselPick';
+import { emptyChat } from './carouselView';
 import { MAX_SCREENS, isStory } from './storyView';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 import { musicOf } from './publishTab';
@@ -93,18 +94,14 @@ function onClick(t: HTMLElement, shift = false) {
   }
   if (t.closest('[data-cs-add]')) return addSlide();
   const tab = data('data-cs-tab');
-  if (tab || t.closest('[data-cs-bgphoto]')) {
-    // « Une photo en fond… » ouvre la médiathèque pour le fond ; les autres boutons, pour l'image de la diapositive.
-    C.mediaFor = tab ? 'image' : 'fond';
-    C.tab = (tab ?? 'media') as SideTab;
+  if (tab) {
+    C.tab = tab as SideTab;
     C.naming = false;
-    if (C.tab === 'media') refreshWaiting(d.gameId);
     return renderCarousel();
   }
-  if (t.closest('[data-cs-media-image]')) {
-    C.mediaFor = 'image';
-    return renderCarousel();
-  }
+  const pick = data('data-cs-pick');
+  if (pick) return pickSlideImage(pick as 'image' | 'fond');
+  if (onCropClick(t)) return;
   if (onModelClick(t, d)) return;
   if (onFreeClick(t, shift)) return;
   return onSlideClick(t, data, d);
@@ -162,18 +159,6 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
       delete s.image;
       if (s.background === 'image') delete s.background;
     }, 'image retirée');
-  const use = data('data-cs-use');
-  if (use && C.mediaFor === 'fond') {
-    Object.assign(C, { tab: 'slide', mediaFor: 'image' });
-    return changeSlide((s) => void (s.background = `photo:${use}`), 'photo de fond');
-  }
-  if (use) {
-    C.tab = 'slide';
-    return changeSlide((s) => {
-      s.image = use;
-      if (!layoutOf(d, s).blocks.includes('image')) s.layout = 'image-haut';
-    }, 'image choisie');
-  }
   const sticker = data('data-cs-sticker-kind');
   if (sticker !== null)
     return changeSlide((s) => {
@@ -229,6 +214,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
   hooks.rerender = rerender;
   bindCanvas(changeSlide, (stale) => renderCarousel(stale));
   Object.assign(free, { slide: changeSlide, design: (fn: Parameters<typeof change>[0], label: string) => change(fn, { label }), redraw: renderCarousel, reload: load });
+  initCrop();
   const before = chatHooks.emptyView;
   chatHooks.emptyView = (context) => (C.detail && context === C.detail.context ? emptyChat(C.detail) : (before?.(context) ?? null));
   // Les cartes des créations vivent aussi hors de l'éditeur (accueil de l'Atelier).
@@ -257,12 +243,6 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
         counter.textContent = `${[...t.value].length}/${max}`;
         counter.classList.toggle('over', [...t.value].length > max);
       }
-      return;
-    }
-    if (t.matches('[data-cs-filter]')) {
-      C.filter = t.value;
-      const q = t.value.trim().toLowerCase();
-      root.querySelectorAll<HTMLElement>('.cs-work .pick').forEach((el) => (el.hidden = !!q && !(el.title.toLowerCase().includes(q) || (el.dataset.csUse ?? '').includes(q))));
       return;
     }
     // Aperçu direct pendant qu'on tire un curseur ; l'enregistrement se fait au relâché.
@@ -372,13 +352,13 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
       ev.preventDefault();
       return undoRedo(!ev.shiftKey);
     }
-    if (groupKey(ev) || freeKey(ev)) return;
+    if (cropKey(ev) || groupKey(ev) || freeKey(ev)) return;
     if (cmd) return;
     if (ev.key === 'Escape') {
-      // Échap remonte d'un niveau : une feuille (médiathèque, mises en page) se ferme, un bloc ou un mode se
+      // Échap remonte d'un niveau : une feuille (les mises en page) se ferme, un bloc ou un mode se
       // quitte, puis la diapositive laisse la place au contenu entier.
       const several = (C.detail?.design.slides.length ?? 0) > 1;
-      if (C.tab === 'media' || C.tab === 'layouts') C.tab = 'slide';
+      if (C.tab === 'layouts') C.tab = 'slide';
       else if (C.block || C.commenting || C.pin || C.shapes || C.tab === 'post' || !several) Object.assign(C, { block: null, commenting: false, pin: null, el: null, shapes: false });
       else C.whole = true;
       return renderCarousel(true);

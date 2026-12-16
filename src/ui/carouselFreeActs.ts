@@ -1,8 +1,9 @@
 import type { CarouselDetail, Element, SlideDesign } from './carouselApi';
+import { startCrop } from './carouselCrop';
+import { pickSlideImage } from './carouselPick';
 import { C } from './carouselState';
 import { $ } from './atelierState';
 import { prefillChat } from './chat';
-import { toast } from './state';
 import { curEl, drawFree, elLabel, expect, free, freeSlide, newId, r1, show, sizeOf, startEdit, titleFont, weightOf } from './carouselFree';
 
 /** Les retouches d'un élément d'une diapositive libre : sa barre flottante, son panneau et le clavier. */
@@ -75,9 +76,9 @@ export function act(name: string, arg = '') {
     case 'hide':
       return onEl((x) => void (x.hidden = !x.hidden || undefined), `${e.hidden ? 'affichage' : 'masquage'} · ${label}`);
     case 'replace':
-      Object.assign(C, { tab: 'media', mediaFor: 'image' });
-      free.redraw();
-      return toast('Choisis l’image dans la médiathèque, à droite.');
+      return pickSlideImage('image');
+    case 'crop':
+      return startCrop();
     case 'redraw':
       C.tab = 'slide';
       free.redraw();
@@ -96,11 +97,7 @@ export function add(what: string) {
     C.shapes = !C.shapes;
     return free.redraw();
   }
-  if (what === 'image') {
-    Object.assign(C, { tab: 'media', mediaFor: 'image', el: null });
-    free.redraw();
-    return toast('Choisis une image dans la médiathèque : elle se pose au milieu de la diapositive.');
-  }
+  if (what === 'image') return pickSlideImage('add');
   const id = newId();
   const kind = what.split(':')[1] ?? 'rond';
   const e: Element =
@@ -118,7 +115,10 @@ export function useMedia(src: string) {
   const e = curEl();
   if (!s) return;
   C.tab = 'slide';
-  if (e && (e.type === 'image' || e.type === 'decor')) return onEl((x) => void (x.src = src), 'nouvelle image');
+  if (e && (e.type === 'image' || e.type === 'decor')) {
+    // Le cadrage était celui de l'ancienne image.
+    return onEl((x) => void Object.assign(x, { src, focus: undefined, zoom: undefined }), 'nouvelle image');
+  }
   const id = newId();
   const main = (s.elements ?? []).some((x) => x.type === 'image' && x.role === 'image');
   C.el = id;

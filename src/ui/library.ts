@@ -73,6 +73,8 @@ export const L = {
   /** Les visuels à ranger dans le dossier en cours de création (« Ranger dans… › Nouveau dossier »). */
   into: null as string[] | null,
   refresh: (async () => {}) as () => Promise<void>,
+  /** Le dossier ouvert dans la fenêtre « Choisir un média » (mediaPicker.ts) ; null : elle est fermée. */
+  picker: null as string | null,
 };
 
 /** Sans accents ni majuscules, pour chercher « foret » et trouver « Forêt ». */
@@ -95,10 +97,11 @@ function setOpen(project: string, folder: string) {
   document.querySelector('.main')?.scrollTo(0, 0);
 }
 
-/** Le dossier qui reçoit les fichiers ajoutés : celui ouvert dans la médiathèque affichée (sinon aucun). */
+/** Le dossier qui reçoit les fichiers ajoutés : celui ouvert dans la fenêtre de choix ou dans la médiathèque affichée (sinon aucun). */
 export function importFolder(project: string): LibraryFolder | null {
   const r = app.route;
   const p = app.projects.find((x) => x.id === project);
+  if (p && L.picker !== null) return p.folders.find((f) => f.id === L.picker) ?? null;
   if (!p || r.view !== 'project' || r.id !== project || r.page !== 'media') return null;
   return p.folders.find((f) => f.id === openFolder(p)) ?? null;
 }

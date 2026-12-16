@@ -1,6 +1,5 @@
 import type { Project } from './api';
 import type { Detail, Note, Post, Talk } from './atelierApi';
-import { mediaTab } from './atelierMedia';
 import { chatHandle, sideHandle } from './columns';
 import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
@@ -11,15 +10,14 @@ import { netName } from './posts';
 import { checksGroup, howBox, type Check } from './publishTab';
 import { musicGroup, type MusicTarget } from './musicPick';
 import { VIDEO_NETS } from './kinds';
-import { counter, mediaHead, sceneLevel, wholeLevel } from './atelierLevels';
+import { counter, sceneLevel, wholeLevel } from './atelierLevels';
 import { editModes, pubHead } from './editorScope';
 import { coverGroup } from './atelierCover';
-import type { StyleCatalog } from './atelierApi';
 import { modelBar, modelWhole } from './atelierModel';
 
 /** Les morceaux de l'Atelier en HTML : la liste des vidéos, et l'espace de travail d'une vidéo. */
 
-export type SideTab = 'scenes' | 'style' | 'texts' | 'media';
+export type SideTab = 'scenes' | 'style' | 'texts';
 
 export const thumbOf = (p: Project, image: string | null) => {
   const m = image ? p.media.find((x) => x.id === image) : null;
@@ -48,6 +46,8 @@ export const workView = (p: Project) => `
             <div class="stage-player" id="atelier-player"></div>
             <div class="stage-pins" id="atelier-pins" title="Clique sur la vidéo à l'arrêt pour commenter cet endroit"></div>
             <div class="stage-vedit" id="atelier-vedit" aria-label="Mise en page : clique un élément, glisse-le, tire ses poignées"></div>
+            <div class="stage-crop" id="atelier-crop" aria-label="Recadrer : glisse l’image, molette pour grossir"></div>
+            <button class="small stage-crop-btn" id="atelier-crop-btn" data-crop-toggle hidden title="Déplacer et grossir le visuel dans l’écran">${icon('crop', 13)} Recadrer</button>
             <div class="stage-message" id="atelier-message"></div>
           </div>
         </div>
@@ -240,12 +240,10 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
 };
 
 export type SideOpts = {
-  selected: number | null; pickFor: number | 'new' | null; filter: string; pillars: string[];
-  sheet: string | null; zone: string | null; moment: string | null; all: boolean;
+  pillars: string[];
   /** Les modèles que la stratégie de contenu donne au pilier de la vidéo. */
   advised: string[];
-  /** Les styles vidéo du projet (Toute la vidéo › Style des textes), et le nom d'un nouveau style en cours de saisie. */
-  styles: StyleCatalog | null;
+  /** On écrit le nom d'un nouveau modèle. */
   naming: boolean;
 };
 
@@ -253,8 +251,6 @@ export const sideView = (p: Project, d: Detail, tab: SideTab, opts: SideOpts) =>
   if (!d.post) {
     return `<div class="side-empty"><p>Pas encore de vidéo.</p><p class="muted">Décris-la à Iris dans la conversation : elle l’écrit, et l’aperçu apparaît au centre.</p></div>`;
   }
-  // La médiathèque se pose sur le panneau, avec « Retour » et ce pour quoi on choisit.
-  if (tab === 'media') return `<div class="side-body ed-sheet">${mediaHead(d)}${mediaTab(p, { ...opts, scenes: d.post.scenes.length })}</div>`;
   // La vidéo d'exemple d'un modèle : pas de Publication, le niveau du haut est tout le modèle.
   if (d.model) return tab === 'style' ? sceneLevel(p, d) : modelWhole(p, d);
   const modes = editModes(tab === 'texts', 'data-side-tab', 'scenes', 'texts');

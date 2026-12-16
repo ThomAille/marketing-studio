@@ -167,11 +167,25 @@ const typing = (chars: number) => Math.min(45, Math.max(18, Math.round(chars * 1
 /** Le trait d'un passage se dessine en 0,5 s, peu après son arrivée (0,25 s mot à mot, 0,45 s sinon). */
 const DRAW = 15;
 
+/**
+ * La couleur des mots entre astérisques : celle de l'élément, sinon la vive de la charte. Sur un fond de la même
+ * couleur (une pastille vive), elle disparaîtrait : la plus lisible de la charte la remplace, autre que celle du texte.
+ */
+function highlight(e: StyleElement, look: StyleLook, color: string): string {
+  const vive = look.colors.vive ?? '#ffffff';
+  if (e.hi && e.hi !== 'hi') return paint(look, e.hi, vive);
+  if (!e.bg || !['pastille', 'bandeau', 'carte'].includes(e.bg.style)) return vive;
+  const { encre, papier, accent } = look.colors;
+  const back = paint(look, e.bg.color, accent ?? vive);
+  if (contrast(vive, back) >= 1.6) return vive;
+  return best(back, [accent, papier, '#ffffff', encre].filter((c): c is string => !!c && c !== color));
+}
+
 const TextEl: React.FC<{ e: StyleElement; text: string; look: StyleLook; brand: Brand; fg: string; f: number; start: number; still?: boolean }> = ({ e, text, look, brand, fg, f, start, still }) => {
   const isTitle = titled(e);
   const size = (e.size ?? defaultSize(e.role)) * (isTitle ? look.titleScale : look.textScale);
   const color = paint(look, e.color, fg);
-  const hi = paint(look, e.hi, look.colors.vive);
+  const hi = highlight(e, look, color);
   const [boxStyle, letters] = frameOf(e, look, size);
   // Une couverture est une image fixe : tout y est montré, traits compris.
   const anim = still ? undefined : e.anim;
@@ -280,13 +294,23 @@ const El: React.FC<ElProps> = ({ e, kind, texts, look, brand, fg, sceneImage, st
     inner = <TextEl e={e} text={text} look={look} brand={brand} fg={fg} f={f} start={start} still={still} />;
   } else if (e.type === 'image' || e.type === 'decor') {
     const own = e.src ? look.images[e.src] : undefined;
-    const pic = own ? { src: own, focus: e.focus ?? [50, 50] } : e.role === 'image' && !e.src && sceneImage ? sceneImage : null;
+    const pic = own ? { src: own, focus: e.focus ?? ([50, 50] as [number, number]) } : e.role === 'image' && !e.src && sceneImage ? sceneImage : null;
     if (!pic) return null;
     const [frameBox, img] = e.type === 'image' ? photoFrame(e) : [{}, {}];
+    const at = `${pic.focus[0]}% ${pic.focus[1]}%`;
+    const fill: React.CSSProperties = { width: '100%', height: '100%', display: 'block' };
+    const fitted: React.CSSProperties = { ...fill, objectFit: e.fit ?? (e.role === 'logo' ? 'contain' : 'cover'), objectPosition: at };
     inner = (
       <div style={{ position: 'relative', width: '100%', height: '100%', boxSizing: 'border-box', ...frameBox }}>
-        <Img src={asset(pic.src)} style={{ width: '100%', height: '100%', display: 'block', objectFit: e.fit ?? (e.role === 'logo' ? 'contain' : 'cover'), objectPosition: `${pic.focus[0]}% ${pic.focus[1]}%`, ...img }} />
-        {e.veil ? <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to top, ${alpha(look.colors.sombre, e.veil)} 0%, transparent 75%)` }} /> : null}
+        {e.veil || (e.zoom && e.zoom > 1) ? (
+          // Recadrée, l'image grandit autour du point gardé, dans une boîte qui prend la forme du cadre ; son voile y reste aussi.
+          <div style={{ ...fill, position: 'relative', boxSizing: 'border-box', overflow: 'hidden', ...img }}>
+            <Img src={asset(pic.src)} style={{ ...fitted, ...(e.zoom && e.zoom > 1 ? { transform: `scale(${e.zoom})`, transformOrigin: at } : {}) }} />
+            {e.veil ? <div style={{ position: 'absolute', inset: 0, background: `linear-gradient(to top, ${alpha(look.colors.sombre, e.veil)} 0%, transparent 75%)` }} /> : null}
+          </div>
+        ) : (
+          <Img src={asset(pic.src)} style={{ ...fitted, ...img }} />
+        )}
       </div>
     );
   } else {

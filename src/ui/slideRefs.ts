@@ -2,6 +2,7 @@ import { open as chooseFiles } from '@tauri-apps/plugin-dialog';
 import type { Project } from './api';
 import { esc, fileUrl } from './format';
 import { icon } from './icons';
+import { openPicker } from './mediaPicker';
 import { toast } from './state';
 
 /**
@@ -12,7 +13,6 @@ import { toast } from './state';
 
 const MAX = 4;
 const refs = new Map<string, string[]>();
-let browsing: string | null = null;
 
 export const refsOf = (key: string) => refs.get(key) ?? [];
 
@@ -32,18 +32,9 @@ const chip = (p: Project, key: string, r: string) => {
 export function refsField(p: Project | undefined, key: string, busy: boolean) {
   if (!p) return '';
   const list = refsOf(key);
-  const images = p.media.filter((m) => !m.video && m.thumb);
-  const grid =
-    browsing === key && !busy
-      ? `<div class="ref-grid">${
-          images
-            .map((m) => `<button type="button" class="ref-pick ${list.includes(m.id) ? 'on' : ''}" data-ref-pick="${esc(key)}" data-ref="${esc(m.id)}" title="${esc(m.description || m.id)}"><img src="${fileUrl(m.thumb)}" alt="" loading="lazy" /></button>`)
-            .join('') || '<p class="muted">La médiathèque n’a pas encore d’image.</p>'
-        }</div>`
-      : '';
   const add =
     list.length < MAX && !busy
-      ? `<button type="button" class="ghost small" data-ref-browse="${esc(key)}">${icon('image', 13)} ${browsing === key ? 'Fermer la médiathèque' : 'Médiathèque'}</button>
+      ? `<button type="button" class="ghost small" data-ref-browse="${esc(key)}">${icon('image', 13)} Médiathèque</button>
          <button type="button" class="ghost small" data-ref-file="${esc(key)}">${icon('paperclip', 13)} Fichier…</button>`
       : '';
   return `<div class="slide-refs">
@@ -51,7 +42,7 @@ export function refsField(p: Project | undefined, key: string, busy: boolean) {
       ${list.map((r) => chip(p, key, r)).join('')}
       ${add}
       <span class="muted small-text">${list.length ? 'Codex s’en inspire : style, personnages, couleurs.' : 'Facultatif : des images dont Codex s’inspire.'}</span>
-    </div>${grid}`;
+    </div>`;
 }
 
 function toggle(key: string, r: string) {
@@ -74,13 +65,14 @@ export function onRefsClick(t: HTMLElement, rerender: () => void): boolean {
   const browse = el('data-ref-browse');
   if (browse) {
     const key = browse.dataset.refBrowse!;
-    browsing = browsing === key ? null : key;
-    rerender();
+    // Les fichiers du Mac déjà choisis comptent aussi dans les quatre.
+    const pick = (r: string) => (toggle(key, r), rerender(), refsOf(key));
+    openPicker({ project: key.split('|')[0], kind: 'image', described: true, target: 'les références de Codex', use: 'Ajouter', current: refsOf(key), many: { max: MAX, toggle: pick } });
     return true;
   }
-  const pick = el('data-ref-pick') ?? el('data-ref-remove');
-  if (pick) {
-    toggle(pick.dataset.refPick ?? pick.dataset.refRemove!, pick.dataset.ref!);
+  const drop = el('data-ref-remove');
+  if (drop) {
+    toggle(drop.dataset.refRemove!, drop.dataset.ref!);
     rerender();
     return true;
   }

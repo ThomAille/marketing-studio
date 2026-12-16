@@ -1,15 +1,18 @@
 import type { MediaItem, Project } from './api';
 import type { Detail, Post } from './atelierApi';
-import { A, hooks, inModel } from './atelierState';
-import { curEl, loadStyles, sceneIndex, screenOf, styled } from './atelierStyle';
+import { $, A, hooks, inModel, painted } from './atelierState';
+import { BLOCKS_MAX, blocksOf, curEl, isBlock, loadStyles, sceneIndex, screenOf, styled } from './atelierStyle';
 import { modelSection } from './atelierFollow';
-import { backgroundGroup, elName, elSections, layerRows, vautPour } from './atelierStyleView';
+import { backgroundGroup, blockRows, elName, elSections, layerRows, vautPour } from './atelierStyleView';
 import { seekScreen } from './atelierStage';
-import { thumbOf } from './atelierView';
+import { sceneStart, showOffset, thumbOf } from './atelierView';
+import { setClipWindow } from './atelierEdit';
+import { ZONE_COLORS } from './atelierMedia';
+import { onTrim, trimHead, trimView } from './clipTrim';
 import { voiceBlock, voiceLine } from './atelierVoice';
 import { setAbout } from './editorAsk';
-import { edSec, scopeClose, scopeHead, sheetHead, type Crumb } from './editorScope';
-import { clipTime, esc } from './format';
+import { edSec, scopeClose, scopeHead, type Crumb } from './editorScope';
+import { esc } from './format';
 import { icon, type IconName } from './icons';
 import { templates } from './templates';
 
@@ -17,8 +20,8 @@ import { templates } from './templates';
  * L'éditeur d'une vidéo à trois niveaux, comme le carrousel (docs/maquette/editeur) : toute la vidéo (son modèle,
  * son style, l'accroche, la voix, ses scènes), une scène (son visuel, son texte, sa durée, sa mise en page), un calque.
  * L'état reste celui de l'Atelier : A.tab « scenes » est la vidéo entière, « style » une scène (A.screen dit laquelle :
- * l'accroche, une scène, l'écran de fin), A.el un calque ; « texts » la Publication, « media » la médiathèque posée
- * par-dessus le panneau.
+ * l'accroche, une scène, l'écran de fin), A.el un calque ou un bloc de texte ; « texts » la Publication. Un visuel se
+ * choisit dans la fenêtre Médiathèque (atelierPick.ts), se recadre sur l'aperçu (atelierCrop.ts).
  */
 
 export const counter = (text: string | null | undefined, max: number) => {
@@ -41,7 +44,7 @@ const videoCrumb = (): Crumb => (inModel() ? { label: 'Tout le modèle', icon: '
 export function goScene(u: Unit, seek = true) {
   const post = A.detail?.post;
   if (!post) return;
-  Object.assign(A, { tab: 'style', el: null, pickFor: null, sheet: null });
+  Object.assign(A, { tab: 'style', el: null, crop: false });
   if (u === 'end') Object.assign(A, { screen: 'end', selected: null });
   else Object.assign(A, { screen: u === 0 ? 'hook' : 'scene', selected: Math.min(u, post.scenes.length - 1) });
   if (!A.styles) void loadStyles();
@@ -65,17 +68,12 @@ export function onLevelClick(t: HTMLElement): boolean {
   return false;
 }
 
-/** Échap remonte d'un niveau : calque › scène › toute la vidéo ; la médiathèque se referme. */
+/** Échap remonte d'un niveau : calque › scène › toute la vidéo ; le recadrage se termine d'abord. */
 export function levelUp(): boolean {
   // Une vidéo ouverte et montée seulement : un carrousel ou un post texte peut occuper l'Atelier.
   if (!A.open || !A.detail || !A.mounted) return false;
-  if (A.tab === 'media') {
-    const back = A.pickFor;
-    A.pickFor = null;
-    A.sheet = null;
-    if (typeof back === 'number') goScene(back, false);
-    else A.tab = 'scenes';
-  } else if (A.tab === 'style' && A.el) A.el = null;
+  if (A.tab === 'style' && A.crop) A.crop = false;
+  else if (A.tab === 'style' && A.el) A.el = null;
   else if (A.tab === 'style') A.tab = 'scenes';
   else return false;
   hooks.render();
@@ -124,31 +122,76 @@ export function wholeLevel(p: Project, d: Detail, advised: string[], naming: boo
       <span class="muted small-text">Elle s’affiche sur la scène 1 · *mot* pour le mettre en couleur</span></label>`, counter(post.hook, 70))}
     ${edSec('Modèle', modelSection(d, advised, naming))}
     ${voiceBlock(d) ? edSec('Voix off', voiceBlock(d)) : ''}
-    ${edSec('Visuels', `<div class="row"><button class="small" data-side-tab="media">${icon('folder', 13)} Ouvrir la médiathèque</button><button class="ghost small" data-atelier-ask-visual>${icon('sparkles', 13)} Demander un visuel à Iris</button></div>`)}
+    ${edSec('Visuels', `<div class="row"><button class="small" data-pick-for="any">${icon('folder', 13)} Ouvrir la médiathèque</button><button class="ghost small" data-atelier-ask-visual>${icon('sparkles', 13)} Demander un visuel à Iris</button></div>`)}
   </div>`;
 }
 
 // ---------------------------------------------------------------- une scène
 
-/** Une scène tirée d'un clip : son passage et son son. */
-const clipFields = (i: number, s: Post['scenes'][number], clip: NonNullable<MediaItem['video']>, chosen: string | null) => {
-  const options = clip.moments.map((mo) => `<option value="${esc(mo.name)}" ${mo.name === chosen ? 'selected' : ''}>${clipTime(mo.start, true)} – ${clipTime(mo.end, true)} · ${esc(mo.description || mo.name)}</option>`);
-  if (s.start != null) options.unshift(`<option value="" selected>à partir de ${clipTime(s.start, true)}</option>`);
-  return `<div class="scene-row">
-      ${options.length ? `<label class="grow">Passage<select data-scene-field="${i}|moment">${options.join('')}</select></label>` : ''}
-      ${clip.audio ? `<label class="toggle"><input type="checkbox" data-scene-field="${i}|sound" ${s.sound ? 'checked' : ''} /> Son du clip</label>` : ''}
-    </div>`;
+/** La scène (non l'écran de fin) que règle le panneau. */
+const sceneNow = (post: Post): number | null => {
+  const u = unitNow(post);
+  return A.tab === 'style' && u !== 'end' && post.scenes[u] ? u : null;
 };
+
+/** Le passage d'un clip que montre une scène, en secondes du clip : celui de l'aperçu, sinon ce que dit la scène. */
+function clipPart(d: Detail, i: number, clip: NonNullable<MediaItem['video']>) {
+  const s = d.post!.scenes[i];
+  const speed = s.speed ?? 1;
+  const moment = clip.moments.find((x) => x.name === s.moment) ?? (s.start == null && !s.moment ? clip.moments[0] : undefined);
+  const shown = d.preview?.props.scenes[i];
+  const start = shown?.video?.start ?? s.start ?? moment?.start ?? 0;
+  const kept = shown && d.preview ? (shown.frames / d.preview.fps) * speed : s.seconds ? s.seconds * speed : moment ? moment.end - moment.start : 4;
+  return { start, end: Math.min(clip.duration, start + kept), speed, moment: s.start == null ? moment ?? null : null };
+}
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const times = (v: number) => `×${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`;
+
+/** Une scène tirée d'un clip : son passage sur la pellicule, sa vitesse, son son. */
+function clipSection(p: Project, d: Detail, i: number, m: MediaItem) {
+  const clip = m.video!;
+  const s = d.post!.scenes[i];
+  const { start, end, speed, moment } = clipPart(d, i, clip);
+  const speeds = [...new Set([...SPEEDS, speed])].sort((a, b) => a - b);
+  const bar = trimView({ id: 'scene', game: p.id, image: m.id, duration: clip.duration, start, end, speed, moments: clip.moments, moment: moment?.name ?? null });
+  return edSec('Passage du clip', `${bar}
+    <p class="muted small-text">Tire le début ou la fin, ou glisse le passage le long du clip : l’aperçu suit.</p>
+    <div class="clip-speed"><span>Vitesse</span><div class="vs-seg wide" role="group" aria-label="Vitesse du clip">${speeds
+      .map((v) => `<button class="${v === speed ? 'on' : ''}" data-scene-speed="${i}|${v}" title="${v === 1 ? 'La vitesse du clip' : v < 1 ? 'Au ralenti : le même passage dure plus longtemps' : 'En accéléré : le même passage dure moins longtemps'}">${times(v)}</button>`)
+      .join('')}</div></div>
+    ${clip.audio ? `<label class="check"><input type="checkbox" data-scene-field="${i}|sound" ${s.sound ? 'checked' : ''} /><span>Son du clip${s.sound && speed !== 1 ? ' <span class="muted">· à la vitesse du clip</span>' : ''}</span></label>` : ''}`);
+}
+
+/** Ce que l'écran garde du visuel : un cadrage de la médiathèque, ou le sien, fait sur l'aperçu. */
+function cropSection(s: Post['scenes'][number], i: number, m: MediaItem | undefined) {
+  const zones = m?.zoneDefs ?? [];
+  if (!zones.length) return '';
+  const on = s.crop ? null : s.zone ?? zones[0].name;
+  const chips = zones.length > 1 || s.crop
+    ? `<div class="row">${zones.map((z, k) => `<button class="zone-chip ${z.name === on ? 'on' : ''}" data-scene-zone="${esc(z.name)}" style="--zone:${ZONE_COLORS[k % ZONE_COLORS.length]}">${esc(z.name)} <span class="muted">${z.fit === 'contain' ? 'image entière' : 'plein cadre'}</span></button>`).join('')}</div>`
+    : '';
+  if (inModel()) return chips ? edSec('Cadrage', chips) : '';
+  const state = s.crop ? `<span class="muted small-text">recadré à la main${s.crop.zoom > 1 ? `, ${times(s.crop.zoom)}` : ''}</span>` : '';
+  return edSec('Cadrage', `${chips}<div class="row"><button class="small ${A.crop ? 'on' : ''}" data-crop-toggle>${icon('crop', 13)} ${A.crop ? 'Terminer le cadrage' : 'Recadrer sur l’aperçu'}</button>
+    ${s.crop ? `<button class="ghost small" data-crop-drop="${i}">${icon('undo', 13)} Cadrage d’origine</button>` : ''}</div>`, state);
+}
+
+/** Les textes que la scène a en plus du sien, posés où on veut sur l'aperçu. */
+function blocksSection(d: Detail) {
+  const n = blocksOf(d.post!).length;
+  return edSec('Blocs de texte', `${n ? blockRows(blocksOf(d.post!)) : '<p class="muted small-text">D’autres textes sur cette scène, en plus du sien : un prix, une légende, une étape… Chacun se place, se règle et s’anime seul.</p>'}
+    ${n < BLOCKS_MAX ? `<div class="row"><button class="small" data-vs-add="block">${icon('plus', 13)} Ajouter un bloc de texte</button></div>` : ''}`, n ? `<span class="counter">${n}/${BLOCKS_MAX}</span>` : '');
+}
 
 /** Le visuel, le texte et la durée d'une scène (l'accroche pour la première). */
 function sceneFields(p: Project, d: Detail, i: number) {
   const post = d.post!;
   const s = post.scenes[i];
   const m = p.media.find((x) => x.id === s.image);
-  const zones = m?.zones ?? [];
   const clip = m?.video ?? null;
-  const moment = clip ? (clip.moments.find((x) => x.name === s.moment) ?? (s.start == null && !s.moment ? clip.moments[0] : undefined)) : undefined;
-  const natural = moment ? Math.round((moment.end - moment.start) * 10) / 10 : clip ? 4 : 2.8;
+  const part = clip ? clipPart(d, i, clip) : null;
+  const natural = part ? Math.round(((part.end - part.start) / part.speed) * 10) / 10 : 2.8;
   // Avec un style vidéo, c'est la mise en page qui place le texte : « en haut / en bas » ne servirait à rien.
   const placed = !!A.styles && styled(post, A.styles);
   const text = i === 0
@@ -161,9 +204,7 @@ function sceneFields(p: Project, d: Detail, i: number) {
         <div class="scene-row">
           <label>Durée<input type="number" min="1.2" max="${clip ? 10 : 5}" step="0.1" value="${s.seconds ?? natural}" data-scene-field="${i}|seconds" /></label>
           ${i === 0 || placed ? '' : `<label>Texte<select data-scene-field="${i}|position"><option value="top" ${s.position !== 'bottom' ? 'selected' : ''}>en haut</option><option value="bottom" ${s.position === 'bottom' ? 'selected' : ''}>en bas</option></select></label>`}
-          ${zones.length > 1 ? `<label>Cadrage<select data-scene-field="${i}|zone">${zones.map((z) => `<option ${s.zone === z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select></label>` : ''}
         </div>
-        ${clip ? clipFields(i, s, clip, moment?.name ?? null) : ''}
         ${inModel() ? '' : voiceLine(d, i)}
       </div>
     </div>`;
@@ -173,9 +214,9 @@ function sceneFields(p: Project, d: Detail, i: number) {
 function layoutSections(d: Detail, u: Unit) {
   const post = d.post!;
   const cat = A.styles;
-  if (!cat) return edSec('Mise en page', '<p class="muted small-text">Chargement des styles…</p>');
+  if (!cat) return edSec('Mise en page', '<p class="muted small-text">Chargement…</p>');
   if (!styled(post, cat))
-    return edSec('Mise en page', `<p class="muted small-text">La vidéo garde les écrans de son montage : ses textes ne se déplacent pas. Prends un modèle dans « Toute la vidéo », ou retouche-les à la main.</p>
+    return edSec('Mise en page', `<p class="muted small-text">La vidéo garde les écrans de son montage : l’accroche et le texte des scènes ne se déplacent pas (les blocs de texte, si). Prends un modèle dans « Toute la vidéo », ou retouche-les à la main.</p>
       <div class="row"><button class="small" data-vs-act="start">${icon('hand', 13)} Retoucher à la main</button><button class="ghost small" data-side-tab="scenes">Choisir un modèle</button></div>`);
   const screen = screenOf(post, cat);
   const where = u === 'end' ? 'de l’écran de fin' : u === 0 ? 'de l’accroche' : inModel() ? 'de l’écran « Scène »' : `de la scène ${u + 1}`;
@@ -183,6 +224,12 @@ function layoutSections(d: Detail, u: Unit) {
     ${edSec(`Calques <span class="muted">· ${screen.elements.length}</span>`, `${layerRows(cat, screen, A.screen, post, d)}
       <p class="muted small-text">Clique un calque (ici ou sur l’aperçu) pour le régler seul ${where}. ⌘Z annule.</p>`, '<span class="muted small-text">le premier est devant</span>')}`;
 }
+
+const mediaOf = (p: Project, post: Post, u: number) => p.media.find((x) => x.id === post.scenes[u]?.image);
+const clipOf = (p: Project, post: Post, u: number) => {
+  const m = mediaOf(p, post, u);
+  return m?.video ? m : null;
+};
 
 export function sceneLevel(p: Project, d: Detail) {
   const post = d.post!;
@@ -211,6 +258,7 @@ export function sceneLevel(p: Project, d: Detail) {
     ${u === 'end' ? '' : model
       ? edSec('Exemple', `${sceneFields(p, d, u)}<p class="muted small-text">Le visuel et le texte d’exemple : ils servent à voir l’écran, ils ne vont pas dans le modèle.</p>`)
       : edSec('La scène', sceneFields(p, d, u))}
+    ${u === 'end' ? '' : `${clipOf(p, post, u) ? clipSection(p, d, u, clipOf(p, post, u)!) : ''}${cropSection(post.scenes[u], u, mediaOf(p, post, u))}${model ? '' : blocksSection(d)}`}
     ${layoutSections(d, u)}
   </div>${foot}`;
 }
@@ -223,11 +271,14 @@ function layerLevel(d: Detail, e: NonNullable<ReturnType<typeof curEl>>) {
   const post = d.post!;
   const cat = A.styles!;
   const u = unitNow(post);
-  const name = elName(e, A.screen, cat);
+  const block = isBlock(A.el);
+  const name = block ? 'bloc de texte' : elName(e, A.screen, cat);
   const kind = e.type === 'text' ? 'Texte' : e.type === 'shape' ? 'Forme' : 'Image';
   const quote = e.type === 'text' ? plain(e.role === 'title' && u === 0 ? post.hook : e.role === 'text' && typeof u === 'number' ? post.scenes[u]?.text : e.text) : '';
-  const all = A.screen === 'scene' && post.scenes.length >= 2 && !A.only && !post.layout?.only?.[String(sceneIndex(post))];
-  const says = inModel()
+  const all = !block && A.screen === 'scene' && post.scenes.length >= 2 && !A.only && !post.layout?.only?.[String(sceneIndex(post))];
+  const says = block
+    ? `Ne touche que ce bloc, sur la scène ${Number(u) + 1}. Glisse-le sur l’aperçu, tire ses poignées ; *mot* pour le faire ressortir.`
+    : inModel()
     ? `Ne touche que ce calque (${esc(name)}) de l’écran « ${esc(unitShort(u))} », dans chaque vidéo faite avec ce modèle.`
     : all
     ? `Ce calque est le même sur toutes les scènes : ce que tu changes ici vaut pour toutes, sauf si tu choisis « Scène ${u === 'end' ? '' : Number(u) + 1} seulement ».`
@@ -235,7 +286,7 @@ function layerLevel(d: Detail, e: NonNullable<ReturnType<typeof curEl>>) {
   const head = scopeHead('layer', [videoCrumb(), { label: unitShort(u), attr: 'data-ve-desel' }, { label: name }], LAYER_ICON[e.type] ?? 'type',
     `${kind}${quote ? ` <q>${esc(quote.slice(0, 36))}</q>` : ` <span class="muted">· ${esc(name)}</span>`}`, says,
     { close: scopeClose('data-ve-desel', 'Revenir à la scène') });
-  const vaut = vautPour(post);
+  const vaut = block ? '' : vautPour(post);
   return `<div class="ed-top">${head}</div><div class="side-body">
     ${vaut ? `<div class="ed-vaut-box">${vaut}</div>` : ''}
     ${elSections(cat, e, A.screen, post)}
@@ -245,26 +296,61 @@ function layerLevel(d: Detail, e: NonNullable<ReturnType<typeof curEl>>) {
     <button class="icon-btn danger" data-vs-act="delete" title="Retirer ce calque (Suppr)" aria-label="Retirer ce calque">${icon('trash', 14)}</button></footer>`;
 }
 
-// ---------------------------------------------------------------- la médiathèque, posée sur le panneau
-
-export function mediaHead(d: Detail) {
-  const to = A.pickFor;
-  const back = typeof to === 'number' ? `data-ve-go="${to}"` : 'data-side-tab="scenes"';
-  const [label, target] = to === null ? ['Parcourir', 'la médiathèque du projet'] : to === 'new' ? ['Choisir le visuel de', 'la nouvelle scène'] : ['Choisir le visuel de', `la scène ${to + 1}`];
-  return d.post ? sheetHead(back, label, target) : '';
-}
-
 /** Sur l'aperçu : la scène réglée a un cadre blanc et son nom ; toute la vidéo, son nom seul. */
 export function stageMarks() {
   const box = document.getElementById('atelier-stage-box');
   const tag = document.getElementById('ve-scope-tag');
   const post = A.detail?.post;
   if (!box || !tag) return;
-  const scope = !post || A.tab === 'texts' || A.tab === 'media' ? '' : A.tab === 'scenes' ? 'whole' : A.el ? 'layer' : 'unit';
+  const scope = !post || A.tab === 'texts' ? '' : A.tab === 'scenes' ? 'whole' : A.el ? 'layer' : 'unit';
   box.dataset.scope = scope;
   tag.hidden = !scope || scope === 'layer';
   tag.textContent = scope === 'whole' ? (inModel() ? 'Tout le modèle' : 'Toute la vidéo') : post && scope === 'unit' ? unitShort(unitNow(post)) : '';
   const e = A.styles && scope === 'layer' ? curEl() : null;
   const unit = post && (scope === 'unit' || scope === 'layer') ? unitShort(unitNow(post)).toLowerCase() : null;
-  setAbout(unit && e && A.styles ? `${unit} › ${elName(e, A.screen, A.styles)}` : unit);
+  setAbout(unit && e && A.styles ? `${unit} › ${isBlock(A.el) ? 'bloc de texte' : elName(e, A.screen, A.styles)}` : unit);
+}
+
+// ---------------------------------------------------------------- le curseur du clip et l'aperçu
+
+/** Sur la pellicule : l'instant du clip que montre l'aperçu. */
+export function clipHead() {
+  const d = A.detail;
+  const pv = d?.preview;
+  const i = d?.post ? sceneNow(d.post) : null;
+  const video = i === null ? null : pv?.props.scenes[i]?.video;
+  if (!d || !pv || i === null || !video) return trimHead('scene', null);
+  const f = A.frame - sceneStart(d, i);
+  trimHead('scene', f < 0 || f >= pv.scenes[i] ? null : video.start + (f / pv.fps) * (video.speed ?? 1));
+}
+
+/** Pendant qu'on tire le passage, l'aperçu montre l'image tenue ; au relâché, il entre dans la scène. */
+export function initSceneTrim() {
+  onTrim('scene', {
+    live: (start, end, edge) => {
+      const d = A.detail;
+      const pv = d?.preview;
+      const i = d?.post ? sceneNow(d.post) : null;
+      const scene = i === null ? null : pv?.props.scenes[i];
+      if (!d || !pv || i === null || !scene?.video || !A.player) return;
+      // Une image où la scène est déjà entière (elle entre en fondu) : le clip s'y cale sur l'instant voulu.
+      const off = showOffset(i, pv.scenes[i]);
+      scene.video.start = Math.max(0, (edge === 'end' ? end - 0.05 : start) - (off / pv.fps) * (scene.video.speed ?? 1));
+      A.player.pause();
+      hooks.stage();
+      A.player.seek(sceneStart(d, i) + off);
+    },
+    done: (start, end) => {
+      const d = A.detail;
+      const i = d?.post ? sceneNow(d.post) : null;
+      if (i === null) return;
+      // Le geste a déplacé le curseur sans redessiner le panneau.
+      const side = $('#atelier-side');
+      if (side) painted.delete(side);
+      void setClipWindow(i, start, end).then(() => {
+        // Pas enregistré : l'aperçu reprend le passage de la scène.
+        if (A.detail === d) void hooks.loadDetail();
+      });
+    },
+  });
 }

@@ -125,3 +125,97 @@ fn a_video_takes_its_style_and_its_own_edits() {
     assert_eq!(used(&ws, &game.id).get("mon-style"), None);
     let _ = fs::remove_dir_all(&ws.root);
 }
+
+/// Une image posée sur la couverture : celle de la médiathèque, ou un fichier qu'Iris n'a pas encore décrit.
+#[test]
+fn a_cover_shows_its_own_pictures() {
+    let ws = workspace("couverture");
+    let mut game = crate::engine::plan::tests::game();
+    for (id, clip) in [("a", false), ("b", false), ("clip", true)] {
+        let mut def = json!({ "file": format!("{id}.png"), "description": "", "zones": { "tout": { "x": 0.5, "y": 0.5, "zoom": 1.0 } } });
+        if clip {
+            def["video"] = json!({ "duration": 5.0, "audio": false, "moments": {} });
+        }
+        game.images.insert(id.into(), serde_json::from_value(def).unwrap());
+    }
+    let dir = crate::engine::config::imports_dir(&ws, &game.id);
+    fs::create_dir_all(&dir).unwrap();
+    image::RgbaImage::from_pixel(8, 6, image::Rgba([200, 10, 10, 255])).save(dir.join("affiche.png")).unwrap();
+    let manifest: Manifest = serde_json::from_value(json!({ "b": { "path": "essai/img/b.jpg", "width": 10, "height": 10 } })).unwrap();
+    let cover = |src: &str| post(&json!({ "cover": { "kind": "dessin", "elements": [{ "type": "image", "src": src, "x": 10, "y": 10, "w": 40, "h": 20, "zoom": 2, "focus": [10, 90] }] } }).to_string());
+
+    let s = props(&ws, &game, &cover("b"), &manifest, 300).unwrap();
+    assert_eq!((&s["look"]["images"]["b"], &s["cover"]["elements"][0]["zoom"]), (&json!("essai/img/b.jpg"), &json!(2.0)));
+
+    // Le fichier déposé est converti à côté des autres visuels ; absent, il ne casse pas la couverture.
+    let s = props(&ws, &game, &cover("@medias/affiche.png"), &manifest, 300).unwrap();
+    let rel = s["look"]["images"]["@medias/affiche.png"].as_str().unwrap().to_string();
+    assert!(rel.ends_with(".jpg") && ws.assets().join(&rel).is_file(), "{rel}");
+    let s = props(&ws, &game, &cover("@medias/absente.png"), &manifest, 300).unwrap();
+    assert_eq!(s["look"]["images"], json!({}));
+
+    let wrong = |src: &str| crate::engine::validate::validate_post(&game, &cover(src), &Default::default()).iter().any(|e| e.contains("couverture : image inconnue"));
+    assert!(!wrong("b") && !wrong("@medias/affiche.png") && !wrong("@logo"));
+    assert!(wrong("partie") && wrong("clip"), "une image supprimée, ou un clip");
+
+    let p = cover("@medias/affiche.png");
+    assert!(shows(&p, "affiche", "@medias/affiche.png") && shows(&p, "a", "a.png") && !shows(&p, "c", "c.png"));
+    let _ = fs::remove_dir_all(&ws.root);
+}
+
+/// Le mode d'emploi donné à Iris suit le moteur : ses exemples se lisent, et il nomme tout ce qui existe.
+#[test]
+fn the_manual_matches_the_engine() {
+    use crate::engine::carousel::{anim, element as el};
+    use crate::engine::{blueprint::Blueprint, templates};
+    let md = include_str!("../../../../config/prompts/videos.md");
+    let example = |name: &str| -> serde_json::Value {
+        let start = md.find(&format!("```json {name}\n")).unwrap_or_else(|| panic!("pas d'exemple {name}")) + name.len() + 9;
+        serde_json::from_str(&md[start..start + md[start..].find("\n```").unwrap()]).unwrap_or_else(|e| panic!("exemple {name} : {e}"))
+    };
+
+    // La vidéo : tous les champs de l'exemple existent (rien ne se perd à la lecture), et elle passe la vérification.
+    let raw = example("post");
+    let post: Post = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&post).unwrap()["scenes"][2]["crop"], raw["scenes"][2]["crop"]);
+    assert_eq!(post.scenes[1].speed, Some(1.5));
+    let mut blocks = post.scenes[2].blocks.clone();
+    el::normalize(&mut blocks);
+    assert_eq!(blocks.len(), 1);
+    // Avec une médiathèque qui a ces visuels, l'app l'accepte telle quelle.
+    let mut game = crate::engine::plan::tests::game();
+    let zone = serde_json::json!({ "x": 0.5, "y": 0.5, "zoom": 1.0 });
+    for (id, clip) in [("salon", false), ("lettre", false), ("clip-bureau", true)] {
+        let mut def = serde_json::json!({ "file": "a", "description": "", "zones": { "ensemble": zone, "fenetre": zone } });
+        if clip {
+            def["video"] = serde_json::json!({ "duration": 12.0, "audio": false, "moments": {} });
+        }
+        game.images.insert(id.into(), serde_json::from_value(def).unwrap());
+    }
+    assert_eq!(crate::engine::validate::validate_post(&game, &post, &Default::default()), Vec::<String>::new());
+
+    // Le modèle : ses trois écrans survivent à la remise au propre, à l'identique.
+    let styles: ProjectStyles = serde_json::from_value(example("video-styles.json")).unwrap();
+    let mut tidied = styles.clone();
+    tidy(&mut tidied);
+    let (a, b) = (&styles.styles[0], &tidied.styles[0]);
+    assert_eq!((&a.id, &a.hook, &a.scene, &a.end), (&b.id, &b.hook, &b.scene, &b.end));
+    let role = |s: &Screen, r: &str| s.elements.iter().any(|e| e.role.as_deref() == Some(r));
+    assert!(role(&a.hook, "title") && role(&a.scene, "text") && role(&a.end, "title") && role(&a.end, "text"));
+    let model: Blueprint = serde_json::from_value(example("models.json")["models"][0].clone()).unwrap();
+    assert!(model.is_video() && model.style.as_deref() == Some(a.id.as_str()) && templates::find(model.montage.as_deref().unwrap()).is_some());
+
+    let named = |id: &str| md.contains(&format!("`{id}`"));
+    let ids: Vec<&str> = templates::ALL.iter().map(|t| t.id)
+        .chain(base().iter().map(|t| t.id.as_str()))
+        .chain(SCREENS.iter().map(|(id, _)| *id))
+        .chain(VEILS.iter().copied()).chain(FREEDOMS.iter().copied()).chain(COVERS.iter().copied())
+        .chain(el::VIDEO_TEXT_BGS.iter().map(|(id, _)| *id)).chain(el::MARKS.iter().map(|(id, _)| *id))
+        .chain(el::FRAMES.iter().map(|(id, _)| *id)).chain(el::COLORS.iter().copied())
+        .chain(el::SHAPES.iter().map(|s| s.id))
+        .chain(anim::EFFECTS.iter().map(|(id, _)| *id)).chain(anim::BY.iter().map(|(id, _)| *id))
+        .chain(["image", "text", "seconds", "zone", "crop", "position", "blocks", "say", "reveal", "moment", "start", "speed", "sound"])
+        .collect();
+    let missing: Vec<&str> = ids.into_iter().filter(|id| !named(id)).collect();
+    assert!(missing.is_empty(), "absents de config/prompts/videos.md : {missing:?}");
+}

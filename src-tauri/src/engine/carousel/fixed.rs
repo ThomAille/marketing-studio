@@ -52,7 +52,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign) -> String {
     let full = matches!(lay.id, "plein-cadre" | "photo") || named == Some("image") || (lay.id == "couverture" && named.is_none() && picture.is_some());
     let backdrop = if full { picture.clone() } else { None };
     let painted = backdrop::paint(ctx, s, lay.id, full, backdrop.as_deref());
-    let focus = s.focus.map(|[x, y]| format!("--focus:{x}% {y}%;")).unwrap_or_default();
+    let crop = backdrop::Crop::of(s).css();
     let fit = s.fit.as_deref().map(|f| format!("--fit:{f};")).unwrap_or_default();
     let edit = |b: &str| s.edits.get(b);
     let app = ctx.app;
@@ -80,7 +80,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign) -> String {
                         "",
                         &format!(r#"<img src="{}" alt="{}">"#, esc(&ctx.urls.of(&p)), esc(&s.image_prompt)),
                         edit(b),
-                        &format!("{fit}{focus}"),
+                        &format!("{fit}{crop}"),
                     ),
                     None if app && (!s.image_prompt.is_empty() || lay.id == "image-haut") => {
                         let said = if s.image_prompt.is_empty() {

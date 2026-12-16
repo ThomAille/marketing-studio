@@ -17,9 +17,12 @@ export type SceneInput = {
   position: 'top' | 'bottom';
   frames: number;
   /** Clip vidéo : `src` est la vidéo, jouée à partir de `start` secondes ; `poster` sert au fond flouté. */
-  video?: { start: number; muted: boolean; poster: string | null };
+  /** `speed` : 2 va deux fois plus vite, 0.5 au ralenti ; absent : la vitesse du clip. `start` reste en temps du clip. */
+  video?: { start: number; muted: boolean; poster: string | null; speed?: number };
   /** Voix off : la phrase de la scène (fichier WAV) et sa durée en images ; elle commence après VOICE_LEAD images. */
   voice?: { src: string; frames: number };
+  /** Les blocs de texte posés en plus sur cette scène, par-dessus n'importe quel montage (blocks.tsx). */
+  blocks?: StyleElement[];
 };
 
 /** Silence avant la phrase de la voix off, dans sa scène (src-tauri/src/engine/voice : LEAD_FRAMES). */
@@ -85,6 +88,8 @@ export type StyleElement = {
   frame?: string;
   fit?: 'cover' | 'contain';
   focus?: [number, number];
+  /** Recadrage : l'image agrandie dans son cadre autour de `focus`. */
+  zoom?: number;
   veil?: number;
   shape?: string;
   anim?: { effect: string; by?: string };
