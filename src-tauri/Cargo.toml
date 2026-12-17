@@ -1,6 +1,6 @@
 [package]
 name = "tool-marketing"
-version = "0.7.1"
+version = "0.8.0"
 description = "Marketing Studio : vidéos courtes générées et programmées automatiquement"
 edition = "2021"
 default-run = "tool-marketing"
