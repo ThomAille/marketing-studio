@@ -509,7 +509,7 @@ export const api = {
   /** Change le format d'un post (text, image, carousel, story) : son texte, sa photo et sa conversation le suivent. */
   postFormat: (gameId: string, id: string, format: string) => invoke<void>('post_format', { gameId, id, format }),
   /** « Faire une story » à partir d'un contenu (`video:<unité>/<post>` ou l'identifiant d'un post) ; renvoie la story. */
-  storyFrom: (gameId: string, source: string) => invoke<string>('story_from', { gameId, source }),
+  storyFrom: (gameId: string, source: string) => invoke<{ id: string; context: string }>('story_from', { gameId, source }),
   postAddNetwork: (gameId: string, id: string, network: string) => invoke<string>('post_add_network', { gameId, id, network }),
   postToPhone: (gameId: string, id: string) => invoke<string>('post_to_phone', { gameId, id }),
   /** L'image d'un post texte ; null la retire. */

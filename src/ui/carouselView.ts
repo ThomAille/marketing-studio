@@ -12,14 +12,14 @@ import { editModes, pubHead, scopeClose, scopeHead } from './editorScope';
 import { dateShort, esc, fileUrl, secs } from './format';
 import { formatMenu } from './formatSwitch';
 import { icon } from './icons';
-import { edBar, item } from './editorBar';
+import { edBar, item, storyMenu } from './editorBar';
 import { postMoment, whenMenu } from './when';
 import { cleanTitle, postStep, whenOf } from './lexicon';
 import { netName } from './posts';
 import { postPublishTab } from './publishTab';
 import { refsField } from './slideRefs';
 import { app } from './state';
-import { MAX_SCREENS, isStory, stickerBox, storyEmptyChat, storyEmptyStage, unitOf } from './storyView';
+import { MAX_SCREENS, beatOf, isStory, stickerBox, storyEmptyChat, storyEmptyStage, unitOf } from './storyView';
 
 /** Les morceaux de l'Atelier des carrousels en HTML : la liste, la barre, la pellicule, le panneau de droite. */
 
@@ -90,8 +90,7 @@ export function barView(_p: Project, d: CarouselDetail) {
     undo: `<button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
       <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>`,
     story: story ? undefined
-      : n ? `data-story-from="${esc(`${d.gameId}|${d.id}`)}" title="Une story Instagram à partir de ce contenu : elle s’ouvre à côté, à retoucher puis valider (le contenu ne change pas)"`
-      : 'disabled title="Ajoute d’abord une diapositive"',
+      : storyMenu(`${d.gameId}|${d.id}`, image ? 'l’image seule' : 'les trois premières diapositives, puis « La suite sur le profil »', [d, ...d.twins].some((x) => x.channel === 'instagram'), n ? '' : 'Ajoute d’abord une diapositive'),
     more,
     openMenu: C.confirmRemove ? 'more' : undefined,
     validate,
@@ -115,7 +114,7 @@ export function toolsView(d: CarouselDetail) {
     return `<span class="cs-count">Post image${lay ? ` · ${esc(lay)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${play(d, i)}${comment}`;
   return `
     <button class="icon-btn" data-cs-go="${i - 1}" ${i > 0 ? '' : 'disabled'} aria-label="Diapositive précédente">${icon('left', 14)}</button>
-    <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(lay!)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
+    <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(beatOf(d, i) || lay!)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
     <button class="icon-btn" data-cs-go="${i + 1}" ${i < n - 1 ? '' : 'disabled'} aria-label="Diapositive suivante">${icon('right', 14)}</button>
     <span class="bar-spacer"></span>
     <span class="cs-over" id="cs-over"></span>
@@ -131,7 +130,7 @@ export function stripView(d: CarouselDetail) {
       (html, i) => `<div class="cs-thumb ${i === C.slide ? 'on' : ''}" data-cs-go="${i}" draggable="true" data-cs-drag="${i}" title="${unitOf(d)} ${i + 1} · glisse pour ${isStory(d) ? 'le' : 'la'} déplacer">
         <span class="cs-mini" style="width:${Math.round(d.width * k)}px;height:${Math.round(d.height * k)}px"><span class="cs-scale" style="--k:${k};transform:scale(${k})">${html}</span></span>
         <span class="cs-thumb-n">${i + 1}</span>${d.durations[i] != null ? `<span class="cs-thumb-anim" title="Animée : une vidéo de ${secs(d.durations[i]!)}">${icon('play', 9)}</span>` : ''}
-        ${d.problems.some((p) => p.slide === i) ? `<span class="cs-thumb-warn" title="${esc(d.problems.filter((p) => p.slide === i).map((p) => p.text).join(' · '))}">${icon('alert', 11)}</span>` : ''}
+        ${beatOf(d, i) ? `<span class="cs-beat">${beatOf(d, i)}</span>` : ''}${d.problems.some((p) => p.slide === i) ? `<span class="cs-thumb-warn" title="${esc(d.problems.filter((p) => p.slide === i).map((p) => p.text).join(' · '))}">${icon('alert', 11)}</span>` : ''}
       </div>`,
     )
     .join('');

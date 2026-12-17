@@ -236,4 +236,5 @@ button.kc:hover:not(:disabled) { transform: translateY(-2px); box-shadow: inset 
 .kc.sk .ed-menu { margin-left: auto; }
 .sk-phone { display: inline-flex; align-items: center; gap: 4px; color: var(--healthy); }
 .drawer-when { display: flex; margin: 0 0 12px; }
-.drawer-when .ed-menu.right .ed-pop { left: 0; right: auto; }
+.drawer-when .ed-menu.right .ed-pop, .drawer-actions .ed-menu .ed-pop { left: 0; right: auto; }
+.drawer-actions .ed-menu .ed-pop { top: auto; bottom: calc(100% + 6px); }

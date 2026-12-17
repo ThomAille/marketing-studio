@@ -28,7 +28,7 @@ export type Bar = {
   /** Sélecteur de versions, boutons annuler/rétablir : déjà en HTML. */
   versions?: string;
   undo?: string;
-  /** Le bouton « Faire une story » : ses attributs (`data-story-from=…`, `disabled`, `title`) ; absent pour une story. */
+  /** « Faire une story ▾ » (storyMenu) ; absent pour une story. */
   story?: string;
   /** Les entrées du menu ⋯ (boutons `.ed-item`). */
   more: string;
@@ -55,7 +55,7 @@ export function edBar(b: Bar) {
     ${stepChip(b.step, b.stepDetail)}
     <span class="bar-spacer"></span>
     ${b.versions ?? ''}${b.undo ?? ''}
-    ${b.story ? `<button class="ghost small ed-story" ${b.story}>${icon('phone', 14)} Faire une story</button>` : ''}
+    ${b.story ?? ''}
     ${menu('more', `<span class="ghost icon-btn" title="Autres actions">${icon('more', 16)}</span>`, b.more, '', b.openMenu === 'more')}
     ${b.validate}`;
 }
@@ -63,6 +63,19 @@ export function edBar(b: Bar) {
 /** Un menu déroulant (`<details>`) : se ferme au clic dehors ou avec Échap. */
 export const menu = (id: string, summary: string, body: string, cls = '', open = false) =>
   `<details class="ed-menu ${cls}" data-ed-menu="${id}" ${open ? 'open' : ''}><summary>${summary}</summary><div class="ed-pop">${body}</div></details>`;
+
+/**
+ * « Faire une story ▾ » d'un contenu : Iris la raconte (accroche, narration avec le post en partage, action), ou l'app
+ * reprend le contenu tel quel, tout de suite (`asIs` dit ce que ça donne). `share` : il est sur Instagram, la story peut le
+ * montrer en partage. `off` : pourquoi ce n'est pas encore possible.
+ */
+export const storyMenu = (key: string, asIs: string, share: boolean, off = '') =>
+  off
+    ? `<button class="ghost small ed-story" disabled title="${esc(off)}">${icon('phone', 14)} Faire une story</button>`
+    : menu('story', `<span class="ghost small ed-story" title="Une story Instagram à partir de ce contenu, qui ne change pas">${icon('phone', 14)} Faire une story ${icon('chevronDown', 12)}</span>`,
+        `<span class="ed-pop-label">À partir de ce contenu</span>
+        ${whenOption(`data-story-from="${esc(key)}" data-story-tell="${share ? 'partage' : ''}"`, 'La raconter avec Iris', `une accroche, une petite histoire${share ? ' avec ton post en partage' : ''}, une action : elle l’écrit, tu retouches`)}
+        ${whenOption(`data-story-from="${esc(key)}"`, 'Le reprendre tel quel', `${asIs} : tout de suite, sans Iris`)}`, 'right');
 
 export const item = (attrs: string, ic: IconName, label: string, cls = '') => `<button class="ed-item ${cls}" ${attrs}>${icon(ic, 14)} ${esc(label)}</button>`;
 

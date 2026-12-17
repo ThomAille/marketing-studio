@@ -21,6 +21,8 @@ pub struct Detail {
     pub status: String,
     /// « carousel », ou « image » : un post d'une seule diapositive.
     pub format: String,
+    /// Story : le contenu dont elle vient (`video:<unité>/<post>` ou un brouillon), tel qu'il se partage sur Instagram.
+    pub from: Option<String>,
     pub slot: Option<String>,
     pub local_date: Option<String>,
     pub local_time: Option<String>,
@@ -163,6 +165,7 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         status: draft.status,
         format: draft.format.clone(),
         slot: draft.slot,
+        from: drafts::field(ws, project, id, "from").and_then(|f| super::shared::on_instagram(ws, project, &f)),
         local_date: draft.local_date,
         local_time: draft.local_time,
         planned: draft.planned,

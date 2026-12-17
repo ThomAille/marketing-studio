@@ -10,6 +10,8 @@ import { carouselApi } from './carouselApi';
 import { openCarousel } from './carouselState';
 import { onRefsClick } from './slideRefs';
 import { applyWhen, postMoment } from './when';
+import { sendChat, setChatContext } from './chat';
+import { chat } from './chatState';
 
 /** Où publier à la main, réseau par réseau. */
 export const COMPOSE: Record<string, string> = {
@@ -140,25 +142,33 @@ type Deps = {
   openAtelier: (projectId: string) => void;
 };
 
+/** Le premier message à Iris quand on lui demande de raconter un contenu en story (ses consignes : carousel/storytelling.rs). */
+const tellText = (share: boolean) => `Raconte ce contenu en story : une accroche, une narration${share ? ' avec le post en partage' : ''}, puis une action. Écris directement une première version.`;
+
 export function initPosts(deps: Deps) {
   const find = (k: string) => deps.drafts().find((d) => postKey(d) === k);
   document.addEventListener('click', async (ev) => {
     const t = ev.target as HTMLElement;
     if (onRefsClick(t, deps.rerender)) return;
-    // « Faire une story » (menu ⋯ des éditeurs) : la story naît à part, et s'ouvre dans son éditeur.
+    // « Faire une story ▾ » (editorBar.ts, storyMenu) : la story naît à part, et s'ouvre dans son éditeur.
     const story = t.closest<HTMLElement>('[data-story-from]');
     if (story) {
       const v = story.dataset.storyFrom!;
       const [pid, source] = [v.slice(0, v.indexOf('|')), v.slice(v.indexOf('|') + 1)];
       story.closest('details')?.removeAttribute('open');
+      const tell = story.dataset.storyTell !== undefined;
       try {
-        const id = await api.storyFrom(pid, source);
+        const { id, context } = await api.storyFrom(pid, source);
+        // La conversation passe à la story avant que son éditeur s'ouvre (comme create.ts).
+        if (tell) await setChatContext(context);
         // Depuis le volet du Planning : il se ferme, l'éditeur de la story prend sa place.
         story.closest('#drawer')?.querySelector<HTMLElement>('[data-action="close"]')?.click();
         await deps.changed();
         showIn(pid, id);
         deps.openAtelier(pid);
-        deps.toast('Story créée à partir du contenu : retouche-la, puis valide-la');
+        if (!tell) deps.toast('Story créée à partir du contenu : retouche-la, puis valide-la');
+        else if (chat.context === context && !chat.busy) void sendChat(tellText(story.dataset.storyTell === 'partage'));
+        else deps.toast('Iris répond dans une autre conversation : quand elle a fini, demande-lui ici de raconter la story');
       } catch (e) {
         deps.toast(String(e), 'error');
       }

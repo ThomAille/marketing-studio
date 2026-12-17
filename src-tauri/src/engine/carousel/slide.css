@@ -114,6 +114,11 @@
 .cs.story .b-sticker strong { font-size: 38px; line-height: 1.2; font-weight: 700; }
 .cs.story .b-sticker .opt { display: block; padding: 18px 20px; border-radius: 20px; background: #f1f1f1; font-size: 32px; font-weight: 600; line-height: 1.25; }
 .cs.story .b-sticker .opt.good { background: #d9f4e0; color: #13863a; }
+.cs.story .b-sticker.k-publication { gap: 10px; padding: 18px; }
+.cs.story .b-sticker.k-publication strong { display: none; }
+.cs.story .b-sticker .shared { display: flex; flex-direction: column; gap: 14px; min-height: 420px; text-align: left; font-size: 30px; border-radius: 22px; background: #f1f1f1; overflow: hidden; }
+.cs.story .b-sticker .shared b { padding: 16px 20px 0; font-weight: 600; }
+.cs.story .b-sticker .shared img { display: block; width: 100%; max-height: 980px; object-fit: cover; }
 .cs.story .b-sticker .slider { position: relative; display: flex; align-items: center; height: 64px; }
 .cs.story .b-sticker .slider i { flex: 1; height: 14px; border-radius: 7px; background: linear-gradient(90deg, #f0c3d6, #e1306c); }
 .cs.story .b-sticker .slider b { position: absolute; left: 34%; font-size: 58px; line-height: 1; }

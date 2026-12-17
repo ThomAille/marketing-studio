@@ -9,6 +9,7 @@ pub mod chat;
 pub mod comments;
 pub mod config;
 pub mod connections;
+pub mod copywriting;
 pub mod costs;
 pub mod creation;
 pub mod drafts;

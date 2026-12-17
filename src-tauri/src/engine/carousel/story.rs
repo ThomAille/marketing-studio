@@ -64,6 +64,7 @@ pub fn video_tag(ctx: &super::render::Ctx, s: &SlideDesign) -> String {
 
 /// Les stickers qu'un écran peut prévoir : (id, nom).
 pub const KINDS: &[(&str, &str)] = &[
+    ("publication", "Post partagé"),
     ("sondage", "Sondage"),
     ("quiz", "Quiz"),
     ("question", "Question"),
@@ -79,8 +80,8 @@ pub const KINDS: &[(&str, &str)] = &[
 pub struct Sticker {
     /// Un des KINDS.
     pub kind: String,
-    /// La question (sondage, quiz, question, curseur), le titre du compte à rebours, le texte du
-    /// lien, ou le @compte de la mention.
+    /// La question (sondage, quiz, question, curseur), le titre du compte à rebours ou du post partagé,
+    /// le texte du lien, ou le @compte de la mention.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub text: String,
     /// Les réponses d'un sondage ou d'un quiz (2 à 4).
@@ -92,6 +93,9 @@ pub struct Sticker {
     /// L'adresse d'un lien.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
+    /// Le post partagé : un brouillon du projet, ou `video:<unité>/<post>` (shared.rs).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub post: String,
     /// L'emoji du curseur.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub emoji: String,
@@ -103,6 +107,7 @@ pub struct Sticker {
 /// Noms que Claude pourrait employer.
 fn alias(kind: &str) -> Option<&'static str> {
     Some(match kind.trim().to_lowercase().as_str() {
+        "publication" | "post" | "partage" | "share" | "post-partage" | "post partagé" => "publication",
         "sondage" | "poll" | "vote" => "sondage",
         "quiz" => "quiz",
         "question" | "questions" | "ask" | "boite-a-questions" | "boîte à questions" => "question",
@@ -126,7 +131,7 @@ pub fn normalize(sticker: &mut Option<Sticker>) {
         return;
     };
     s.kind = kind.into();
-    for t in [&mut s.text, &mut s.url, &mut s.emoji, &mut s.date] {
+    for t in [&mut s.text, &mut s.url, &mut s.post, &mut s.emoji, &mut s.date] {
         *t = t.trim().to_string();
     }
     s.options = s.options.iter().map(|o| o.trim().to_string()).filter(|o| !o.is_empty()).take(4).collect();
@@ -136,6 +141,9 @@ pub fn normalize(sticker: &mut Option<Sticker>) {
     s.answer = s.answer.filter(|a| kind == "quiz" && *a < s.options.len());
     if kind != "lien" {
         s.url.clear();
+    }
+    if kind != "publication" {
+        s.post.clear();
     }
     if kind != "curseur" {
         s.emoji.clear();
@@ -148,6 +156,7 @@ pub fn normalize(sticker: &mut Option<Sticker>) {
 /// Ce qu'il manque au sticker pour être posé tel quel.
 fn missing(s: &Sticker) -> Option<&'static str> {
     match s.kind.as_str() {
+        "publication" if s.post.is_empty() => Some("le post à partager"),
         "sondage" | "quiz" if s.text.is_empty() => Some("la question"),
         "sondage" | "quiz" if s.options.len() < 2 => Some("2 à 4 réponses"),
         "quiz" if s.answer.is_none() => Some("la bonne réponse"),
@@ -181,6 +190,7 @@ pub fn has_sticker(d: &Design) -> bool {
 pub fn describe(s: &Sticker) -> String {
     let quote = |t: &str| if t.is_empty() { String::new() } else { format!(" « {t} »") };
     match s.kind.as_str() {
+        "publication" => format!("post partagé{} : ouvre-le dans Instagram, avion › Ajouter à ta story, puis cet écran en photo, derrière lui", quote(&s.text)),
         "sondage" | "quiz" => {
             let options: Vec<String> = s
                 .options
@@ -203,8 +213,8 @@ pub fn notes(d: &Design) -> Vec<String> {
     d.slides.iter().enumerate().filter_map(|(i, s)| s.sticker.as_ref().map(|k| format!("Écran {} : {}", i + 1, describe(k)))).collect()
 }
 
-/// Le sticker dans l'aperçu de l'Atelier (jamais dans l'image) : là où il sera posé.
-pub fn html(s: &Sticker, edit: Option<&BlockEdit>) -> String {
+/// Le sticker dans l'aperçu de l'Atelier (jamais dans l'image) : là où il sera posé ; un post partagé se voit.
+pub fn html(ctx: &super::render::Ctx, s: &Sticker, edit: Option<&BlockEdit>) -> String {
     let place = match edit.filter(|e| e.placed()) {
         Some(e) => format!("left:{}%;top:{}%;{}", e.x.unwrap_or(0.0), e.y.unwrap_or(0.0), e.w.map(|w| format!("width:{w}%;")).unwrap_or_default()),
         None => String::new(),
@@ -216,6 +226,10 @@ pub fn html(s: &Sticker, edit: Option<&BlockEdit>) -> String {
         .map(|(i, o)| format!(r#"<span class="opt{}">{}</span>"#, if s.kind == "quiz" && s.answer == Some(i) { " good" } else { "" }, esc(o)))
         .collect();
     let body = match s.kind.as_str() {
+        "publication" => {
+            let picture = (ctx.image)(&super::shared::picture(&s.post)).map(|f| format!(r#"<img src="{}" alt="">"#, esc(&ctx.urls.of(&f)))).unwrap_or_default();
+            format!(r#"<span class="shared"><b>{}</b>{picture}</span>"#, esc(&ctx.look.handle))
+        }
         "curseur" => format!(r#"<span class="slider"><i></i><b>{}</b></span>"#, esc(if s.emoji.is_empty() { "😍" } else { &s.emoji })),
         "compte-a-rebours" => format!(r#"<span class="opt">{}</span>"#, esc(if s.date.is_empty() { "date à choisir" } else { &s.date })),
         "lien" => format!(r#"<span class="opt">🔗 {}</span>"#, esc(if s.text.is_empty() { &s.url } else { &s.text })),
@@ -260,8 +274,6 @@ mod tests {
         let p = problems(&d);
         assert!(p.iter().any(|p| p.slide == Some(1) && p.text.contains("la bonne réponse")));
         assert!(!p.iter().any(|p| p.slide == Some(0)));
-        let h = html(poll, None);
-        assert!(h.contains(r#"class="b b-sticker k-sondage""#) && h.contains("<strong>Qui est le coupable ?</strong>") && h.contains("Le bouffon"));
     }
 
     /// Une story créée (sur Instagram, en 9:16 même si Claude écrit autre chose), montrée sans compte ni numéro, avec
@@ -298,6 +310,7 @@ mod tests {
         assert_eq!(c::after_turn(&ws, &c::context(&project, &id)), None);
         let d = c::detail(&ws, &project, &id, "asset://localhost/").unwrap();
         assert_eq!(d.design.ratio, "9:16");
+        assert!(d.slides[1].contains("<strong>Qui ?</strong>") && d.slides[1].contains("Le bouffon"));
         assert!(d.slides[1].contains("b-sticker k-sondage") && d.slides[1].contains("safe top") && d.slides[0].contains(" story"));
         assert!(!d.slides[0].contains(r#"class="foot""#), "ni compte ni numéro sur une story");
         assert!(d.problems.is_empty(), "{:?}", d.problems);

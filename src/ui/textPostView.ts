@@ -2,7 +2,7 @@ import type { Draft, Project } from './api';
 import { chatHandle, sideHandle } from './columns';
 import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
-import { edBar, item } from './editorBar';
+import { edBar, item, storyMenu } from './editorBar';
 import { postMoment, whenMenu } from './when';
 import { edSec, editModes, pubHead, scopeHead } from './editorScope';
 import { esc, fileUrl, shortDay } from './format';
@@ -104,7 +104,7 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
     nets: [d.channel],
     step,
     stepDetail: step === 'programme' || step === 'publie' ? `${d.outside ? `dans ${netName(d.channel)} · ` : ''}${whenOf(d)}` : '',
-    story: empty ? 'disabled title="Écris d’abord le post"' : `data-story-from="${k}" title="Une story Instagram à partir de ce contenu : elle s’ouvre à côté, à retoucher puis valider (le contenu ne change pas)"`,
+    story: storyMenu(`${d.gameId}|${d.id}`, 'un écran avec sa première phrase', false, empty ? 'Écris d’abord le post' : ''),
     more,
     openMenu: confirmRemove ? 'more' : undefined,
     validate,

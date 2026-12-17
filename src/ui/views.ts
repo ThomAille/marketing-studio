@@ -14,6 +14,7 @@ import {
   shortDay,
   todayIso,
 } from './format';
+import { storyMenu } from './editorBar';
 import { icon } from './icons';
 
 /** Où en est un réseau d'un post : publié, en attente après l'heure, en échec, ou à venir. */
@@ -394,7 +395,7 @@ export const drawerView = (item: Item, rendering: boolean, platforms: string[], 
       ${on('facebook') ? captionBlock('Facebook', `${c.facebookTitle}\n\n${c.facebook}`, 'facebook') : ''}
       ${on('x') ? captionBlock('X', c.x, 'x') : ''}
       <div class="drawer-actions">
-        ${item.status !== 'skipped' ? `<button data-story-from="${esc(`${item.gameId}|video:${item.key}`)}" title="Une story Instagram avec cette vidéo, à retoucher puis valider">${icon('phone', 14)} Faire une story</button>` : ''}
+        ${item.status !== 'skipped' ? storyMenu(`${item.gameId}|video:${item.key}`, 'la vidéo montée, 60 s au plus', on('instagram')) : ''}
         ${item.status === 'skipped'
           ? `<button data-unskip="${esc(item.key)}">Remettre dans la file</button>`
           : item.status !== 'published'

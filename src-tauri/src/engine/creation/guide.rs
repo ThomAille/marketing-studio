@@ -2,7 +2,7 @@
 //! forme) et dans celle d'un post texte (l'écrire, l'utilisateur le voyant dans l'Atelier).
 
 use super::super::workspace::Workspace;
-use super::super::{carousel, config, drafts, publish, strategy};
+use super::super::{carousel, config, copywriting, drafts, publish, strategy};
 
 /// Les consignes de la conversation de création du projet.
 pub fn rules(ws: &Workspace, project: &str) -> String {
@@ -57,13 +57,14 @@ config/games/{project}/atelier/ et la réserve de vidéos posts.json.
   - `video` : une vidéo verticale courte (Reels, TikTok, Shorts) montée par l'app avec les visuels du projet : montrer, faire réagir, toucher du monde ;
   - `carousel` : des diapositives à faire glisser (Instagram, LinkedIn en document, TikTok) : apprendre, lister, raconter en étapes, faire enregistrer ;
   - `image` : un post d'une seule image et sa légende : une annonce, une capture forte, une citation, un chiffre ;
-  - `story` : une story Instagram de 1 à 7 écrans verticaux, qui disparaît en 24 h : faire participer (sondage, question, quiz, curseur), \
+  - `story` : une story Instagram de 1 à 7 écrans verticaux, qui disparaît en 24 h ; {telling} (dans la fiche, `brief` donne les trois). Pour faire participer (sondage, question, quiz, curseur), \
 montrer les coulisses, rappeler une sortie (compte à rebours), envoyer vers un post. content-calendar : 3 par semaine au moins, une par \
 jour idéalement ; social-content : des sondages, des questions et des curseurs pour l'engagement. Une story sans sticker part toute seule ; \
 avec un sticker, l'utilisateur la publie depuis son téléphone ;
   - `text` : un post texte (LinkedIn, X, Threads, Bluesky) : un avis, une histoire vécue, une leçon, une question.
 - Réseaux du projet : {networks}. Choisis le format d'après ce que le sujet doit faire (faire commenter, apprendre, montrer, raconter) et \
 d'après le mélange de formats de la stratégie : ce qui manque cette semaine compte plus que ce qui a déjà été fait.{focus}
+- {angle} : dis-le dans `brief`.
 - Quand l'utilisateur demande quoi publier : propose 2 ou 3 contenus, deux lignes chacun au plus : le format, le réseau, le pilier, l'idée, \
 et pourquoi maintenant. Quand il en choisit un, ou dès qu'il dit ce qu'il veut faire, écris sa fiche dans un bloc de code `contenu` (un \
 objet JSON, une fiche par bloc), par exemple :
@@ -80,7 +81,9 @@ trois cartes au-dessus de la conversation ; « Choisir » crée le contenu.
 - Ici, ne crée ni brouillon, ni vidéo, ni maquette : la fiche suffit. Tu peux mettre à jour la stratégie ou la réserve d'idées si \
 l'utilisateur le demande (config/prompts/sections.md pour leur format).
 - Après la création, le premier message de la conversation suivante te dit ce qui a été créé : écris-le alors d'après la fiche, sans tout \
-redemander."
+redemander.",
+        telling = carousel::storytelling::SHORT,
+        angle = copywriting::SHORT
     )
 }
 
@@ -119,6 +122,7 @@ POST TEXTE — tu écris un seul post texte, `{id}`, pour {network}, avec l'util
 - Son fichier : config/games/{project}/drafts/{id}.md, l'en-tête puis le TEXTE du post. Mets dans `title` le sujet en quelques \
 mots, sans « Post » devant (l'app affiche déjà le format) ; garde le reste de l'en-tête tel quel et n'y écris pas d'heure. {state}
 - Méthode : le skill OpenClaudia {skill} (charge-le). {network} : {rule}.
+{copy}
 - Texte brut : le réseau n'affiche pas le Markdown (ni **gras**, ni titres #, ni listes à cases) ; les retours à la ligne, si.
 - Ce qu'il faut dire : {strategy}.{charter}
 - Pour écrire ou changer le post, écris ce fichier (Write la première fois, Edit ensuite) : l'app recharge l'aperçu dès que tu as écrit.
@@ -130,6 +134,7 @@ du format, en haut de l'éditeur ; le texte devient la légende, l'image la phot
 - Les retours de l'utilisateur : applique chacun, puis réponds par une ligne par retour (ce que tu as changé), sans recopier le post.
 - Demande vague : propose l'angle en une phrase et écris directement une première version ; l'utilisateur corrigera en la lisant.",
         network = publish::label(&draft.channel),
+        copy = copywriting::RULE,
         image = match &draft.image {
             Some(i) => format!("Le post a pour image « {i} »."),
             None => "Le post n'a pas d'image.".into(),

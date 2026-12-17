@@ -89,10 +89,11 @@ pub fn post_format(state: State<'_, AppState>, game_id: String, id: String, form
     creation::convert::change_format(&state.ws, &game_id, &id, &format).map_err(err)
 }
 
-/// « Faire une story » à partir d'un contenu (`video:<unité>/<post>` ou un post) ; renvoie l'identifiant de la story.
+/// « Faire une story » à partir d'un contenu (`video:<unité>/<post>` ou un post) ; renvoie la story et sa conversation.
 #[tauri::command]
-pub fn story_from(state: State<'_, AppState>, game_id: String, source: String) -> CmdResult<String> {
-    creation::story::story_from(&state.ws, &game_id, &source).map_err(err)
+pub fn story_from(state: State<'_, AppState>, game_id: String, source: String) -> CmdResult<creation::Created> {
+    let id = creation::story::story_from(&state.ws, &game_id, &source).map_err(err)?;
+    Ok(creation::Created { kind: "story".into(), context: carousel::context(&game_id, &id), id, moved: false })
 }
 
 /// L'image d'un post texte (un visuel de la médiathèque, ou `@medias/…`) ; `None` la retire.

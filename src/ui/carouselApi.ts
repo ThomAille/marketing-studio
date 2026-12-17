@@ -5,8 +5,8 @@ import type { MusicPick, Twin } from './api';
 
 /** Retouche d'un bloc : position et largeur en % de la diapositive, taille en px (sur 1080 de large). */
 export type BlockEdit = { x?: number; y?: number; w?: number; h?: number; size?: number; align?: string; color?: string };
-/** Le sticker d'un écran de story, posé dans Instagram (sondage, quiz, question, curseur, compte-a-rebours, lien, mention). */
-export type Sticker = { kind: string; text?: string; options?: string[]; answer?: number; url?: string; emoji?: string; date?: string };
+/** Le sticker d'un écran de story, posé dans Instagram (publication : un post du projet en partage, `post` ; sondage, quiz, question, curseur, compte-a-rebours, lien, mention). */
+export type Sticker = { kind: string; text?: string; options?: string[]; answer?: number; url?: string; post?: string; emoji?: string; date?: string };
 /** Le fond d'un texte : une pastille, un bandeau ou un surlignage. */
 export type TextBg = { style: string; color?: string };
 /**
@@ -154,6 +154,8 @@ export type CarouselDetail = {
   durations: (number | null)[];
   /** Le compte du projet, tel que le pied de page l'écrit. */
   handle: string;
+  /** Story : le contenu dont elle vient, tel qu'il se partage sur Instagram (`video:<unité>/<post>` ou un brouillon). */
+  from: string | null;
   /** [id, nom] des stickers qu'un écran de story peut prévoir. */
   stickerKinds: [string, string][];
   /** [nom, couleur] : fonds et couleurs de texte de l'identité visuelle. */

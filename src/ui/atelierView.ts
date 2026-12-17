@@ -5,7 +5,7 @@ import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
 import { dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
 import { icon } from './icons';
-import { edBar, item } from './editorBar';
+import { edBar, item, storyMenu } from './editorBar';
 import { netName } from './posts';
 import { netsText, videoLeaves, videoRoutes, whenGroup, whenMenu, type Moment } from './when';
 import { checksGroup, howBox, type Check } from './publishTab';
@@ -110,9 +110,7 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean) => {
     step,
     stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync ? 'nouvelle version' : d.slot && (step === 'programme' || step === 'publie') ? `${d.outside ? `dans ${netsText(videoMoment(p, d).nets)} · ` : ''}${dateShort(d.slot)}` : '',
     versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Choisis une version pour y aller. Rien ne s’ajoute à la liste tant que tu ne changes rien.">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
-    story: d.postId || d.publishedPost
-      ? `data-story-from="${esc(`${p.id}|video:${p.id}/${d.postId ?? d.publishedPost}`)}" title="Une story Instagram avec la vidéo du calendrier, telle qu’elle est montée (60 s au plus) : elle s’ouvre à côté, à retoucher puis valider"`
-      : 'disabled title="Mets d’abord la vidéo au calendrier (Valider) : la story reprend sa vidéo montée"',
+    story: storyMenu(`${p.id}|video:${p.id}/${d.postId ?? d.publishedPost}`, 'la vidéo montée, 60 s au plus', p.platforms.includes('instagram'), d.postId || d.publishedPost ? '' : 'Valide d’abord la vidéo : la story reprend sa vidéo montée'),
     more: `${d.postId && d.inSync ? item(`data-video-download="${esc(d.postId)}"`, 'download', 'Télécharger la vidéo') : ''}
       ${d.postId && d.inSync && !d.awaiting ? item(`data-stock-phone="${esc(`${p.id}|${d.postId}`)}"`, 'phone', d.phone ? 'Renvoyer sur le téléphone' : 'Envoyer sur le téléphone') : ''}
       ${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}

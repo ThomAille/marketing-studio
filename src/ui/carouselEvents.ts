@@ -17,7 +17,7 @@ import { beforeFormatChange } from './formatSwitch';
 import { cropKey, initCrop, onCropClick } from './carouselCrop';
 import { pickSlideImage } from './carouselPick';
 import { emptyChat } from './carouselView';
-import { MAX_SCREENS, isStory } from './storyView';
+import { MAX_SCREENS, isStory, shareable } from './storyView';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 import { musicOf } from './publishTab';
 import { addTwin, sendToPhone } from './twins';
@@ -161,8 +161,13 @@ function onSlideClick(t: HTMLElement, data: (sel: string) => string | null, d: C
   if (sticker !== null)
     return changeSlide((s) => {
       // Changer de sorte garde la question ; les réponses ne vont qu'au sondage et au quiz.
-      s.sticker = sticker ? { kind: sticker, text: s.sticker?.text, options: ['sondage', 'quiz'].includes(sticker) ? s.sticker?.options : undefined } : undefined;
-      if (!sticker && s.edits?.sticker) {
+      const shared = s.sticker?.kind === 'publication';
+      const share = sticker === 'publication' && C.detail ? shareable(C.detail)[0] : undefined;
+      const text = sticker === 'publication' ? share?.[1] : shared ? undefined : s.sticker?.text;
+      s.sticker = sticker ? { kind: sticker, text, post: share?.[0], options: ['sondage', 'quiz'].includes(sticker) ? s.sticker?.options : undefined } : undefined;
+      // Un post partagé prend le milieu de l'écran ; les autres stickers, leur place d'origine.
+      if (sticker === 'publication') s.edits = { ...s.edits, sticker: { x: 20, y: 29, w: 60 } };
+      else if ((!sticker || shared) && s.edits?.sticker) {
         const e = { ...s.edits };
         delete e.sticker;
         s.edits = e;
@@ -270,6 +275,10 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
     const set = t.dataset.csSet as 'title' | 'channel' | undefined;
     if (set) return void settings(set, t.value);
     if (t.matches('[data-cs-ratio]')) return change((design) => void (design.ratio = t.value), { label: 'format' });
+    if (t.matches('[data-cs-sticker-post]')) {
+      const [post, text] = shareable(C.detail).find(([v]) => v === t.value) ?? [t.value, ''];
+      return changeSlide((s) => void (s.sticker && Object.assign(s.sticker, { post, text })), 'post partagé');
+    }
     if (t.matches('[data-cs-sticker-answer]'))
       return changeSlide((s) => void (s.sticker && (s.sticker.answer = t.value === '' ? undefined : Number(t.value))), 'bonne réponse');
     if (t.matches('[data-cs-size-range]') && C.block) {
