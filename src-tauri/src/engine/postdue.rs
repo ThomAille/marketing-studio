@@ -7,7 +7,7 @@
 //! automatique s'arrête et attend l'utilisateur. Le valider à nouveau, ou le remettre à relire, efface tout.
 
 use anyhow::Result;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 
 use super::carousel;
@@ -17,14 +17,13 @@ use super::drafts::{self, Draft};
 use super::instagram;
 use super::journal::Logger;
 use super::linkedin::{self, Failure, Media};
+use super::moment;
 use super::publish::{label, local};
 use super::textposts;
 use super::workspace::Workspace;
 
 /// Ce que l'app publie elle-même une fois validé : (réseau, format).
 pub const ROUTES: &[(&str, &str)] = &[("linkedin", "text"), ("linkedin", "image"), ("linkedin", "carousel"), ("instagram", "story")];
-/// Au-delà, le créneau est manqué (Mac éteint ou en veille) : on ne publie pas des heures après.
-const LATE_HOURS: i64 = 6;
 
 /// Compte qui publie pour le projet (même règle que l'interface : son compte, sinon le projet).
 pub fn account_of(ws: &Workspace, game: &Game) -> String {
@@ -107,7 +106,7 @@ pub async fn run(ws: &Workspace, tz: Tz, log: &mut Logger) -> Result<bool> {
             set(ws, &d, &[("sending", None), ("error", Some(msg))])?;
             continue;
         }
-        if slot < now - Duration::hours(LATE_HOURS) {
+        if moment::late(slot, now) {
             let last = d.note.as_ref().map(|m| format!(" ; dernier essai : {m}")).unwrap_or_default();
             let msg = format!("créneau manqué (prévu le {}){last} : publie-le toi-même, ou remets-le à relire pour une autre heure", local(tz, slot));
             log.error(format!("{name}, {key} : créneau manqué"));
@@ -140,6 +139,7 @@ pub async fn run(ws: &Workspace, tz: Tz, log: &mut Logger) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Duration;
 
     fn workspace(tag: &str) -> Workspace {
         let root = std::env::temp_dir().join(format!("postdue-{tag}-{}", std::process::id()));

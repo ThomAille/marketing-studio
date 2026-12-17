@@ -66,6 +66,12 @@ pub struct Draft {
     pub local_date: Option<String>,
     pub local_time: Option<String>,
     pub planned: bool,
+    /// À la place d'une heure (en-tête `when`, moment.rs) : « stock », ou « maintenant » dès qu'il sera validé.
+    pub when: Option<String>,
+    /// Le prochain créneau libre qu'il prendrait (absent : le projet n'en a pas pour lui).
+    pub free: Option<String>,
+    /// L'utilisateur l'a programmé lui-même dans l'app du réseau (en-tête `outside`) : rien à faire, il y part seul.
+    pub outside: bool,
     /// Carrousel : la légende et les diapositives.
     pub caption: String,
     pub slides: Vec<super::textposts::Slide>,
@@ -185,6 +191,9 @@ pub(super) fn load_one(game: &Game, path: &std::path::Path) -> Option<(Draft, Ra
         local_date: None,
         local_time: None,
         planned: false,
+        when: get(&header, "when").filter(|w| matches!(*w, "stock" | "maintenant")).map(String::from),
+        free: None,
+        outside: get(&header, "outside").is_some(),
         image,
         image_src: None,
         caption,
@@ -253,7 +262,7 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
             .entry(key)
             .or_insert_with(|| config::load_game(ws, &d.game_id).is_ok_and(|g| super::postdue::sends_itself(ws, &g, &d.channel, &d.format)));
         // Instagram ne pose pas de sticker : une story qui en prévoit un se publie depuis le téléphone.
-        d.auto = sends && d.stickers.is_empty();
+        d.auto = sends && d.stickers.is_empty() && !d.outside;
     }
     // À relire d'abord, puis validés (par heure), puis publiés.
     let rank = |d: &Draft| match d.status.as_str() {
@@ -267,6 +276,18 @@ pub fn list(ws: &Workspace) -> Result<Vec<Draft>> {
         _ => b.modified.cmp(&a.modified),
     }));
     Ok(out)
+}
+
+/// Les heures des posts validés d'un projet, lues dans leurs en-têtes.
+pub fn held(ws: &Workspace, game_id: &str, tz: chrono_tz::Tz) -> Vec<chrono::DateTime<chrono::Utc>> {
+    let files = fs::read_dir(drafts_dir(ws, game_id)).into_iter().flatten().flatten().map(|e| e.path());
+    files
+        .filter(|p| p.extension().is_some_and(|e| e == "md"))
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .map(|t| parse(&t).0)
+        .filter(|h| get(h, "status") == Some("ready") && get(h, "channel").is_some_and(textposts::is_post))
+        .filter_map(|h| textposts::parse_slot(tz, get(&h, "slot")?))
+        .collect()
 }
 
 fn path_of(ws: &Workspace, game_id: &str, draft_id: &str) -> Result<PathBuf> {

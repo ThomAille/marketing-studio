@@ -48,6 +48,9 @@ function goingAlone(): Going[] {
       if (app.hidden.has(i.gameId)) continue;
       const tone = toneOf(i);
       if (tone !== 'prog' && tone !== 'pub') continue;
+      // Publiée à la main (« Je publie moi-même », ou programmée dans l'app du réseau) : elle ne part pas d'ici.
+      const direct = Object.values(i.direct);
+      if (tone === 'prog' && direct.length && direct.every((x) => x.unlinked)) continue;
       out.push({
         date: d.date, time: i.localTime ?? '', title: plainHook(i.hook), color: i.gameColor, id: i.gameId, name: i.gameName, open: `data-open="${esc(i.key)}"`,
         sub: i.platforms.map((p) => PLATFORM_LABEL[p] ?? p).join(', '), done: tone === 'pub',

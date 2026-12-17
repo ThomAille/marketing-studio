@@ -1,15 +1,16 @@
-import { api } from './api';
 import { atelierApi, type Post, type Scene } from './atelierApi';
 import { A, fail, hooks, projectId } from './atelierState';
 import { noteTag } from './atelierView';
 import { sendChat } from './chat';
 import { chat } from './chatState';
-import { dateShort } from './format';
 import { currentProject, toast } from './state';
 import { autoVoice } from './atelierVoice';
 import { templateName } from './templates';
 
-/** Modifications d'une vidéo depuis l'interface, retours envoyés à Claude, ajout au calendrier. */
+/** Modifications d'une vidéo depuis l'interface, retours envoyés à Claude. La valider, et choisir quand elle part : when.ts. */
+
+/** La dernière retouche en cours d'enregistrement : valider l'attend. */
+export let saving: Promise<unknown> = Promise.resolve();
 
 export async function save(mutate: (post: Post) => void, label: string, undoable = true) {
   const d = A.detail;
@@ -18,7 +19,9 @@ export async function save(mutate: (post: Post) => void, label: string, undoable
   mutate(post);
   const before = d.post;
   try {
-    A.detail = await atelierApi.save(projectId(), A.open, post, label);
+    const call = atelierApi.save(projectId(), A.open, post, label);
+    saving = call.catch(() => {});
+    A.detail = await call;
     if (undoable) A.undo = [...A.undo.slice(-59), before];
   } catch (e) {
     fail(e);
@@ -164,19 +167,4 @@ export async function addNote(text: string) {
     fail(e);
   }
   hooks.render();
-}
-
-export async function toCalendar(kind: string) {
-  const d = A.detail;
-  if (!d || !A.open) return;
-  try {
-    const postId = await atelierApi.toCalendar(projectId(), A.open, kind !== 'end');
-    void api.render(projectId(), postId).catch(() => {});
-    await Promise.all([hooks.loadDetail(), hooks.refresh()]);
-    // Dire quand et où la retrouver : validée, elle quitte « À valider ».
-    const at = A.detail?.postId === postId ? A.detail.slot : null;
-    toast(`Validée${at ? ` : elle part le ${dateShort(at)}` : ', en attente d’un créneau libre'}. Elle est dans Contenus, colonne « Prêts ».`);
-  } catch (e) {
-    fail(e);
-  }
 }

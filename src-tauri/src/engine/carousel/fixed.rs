@@ -100,7 +100,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign) -> String {
     blocks += &super::story::video_tag(ctx, s);
     if ctx.story && app {
         if let Some(k) = &s.sticker {
-            blocks += &super::story::html(k, edit("sticker"));
+            blocks += &super::story::html(ctx, k, edit("sticker"));
         }
         blocks += r#"<i class="safe top"></i><i class="safe bottom"></i>"#;
     }

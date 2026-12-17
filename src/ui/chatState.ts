@@ -50,6 +50,10 @@ export const hooks = {
   emptyView: ((_context: string) => null) as (context: string) => string | null,
   /** Après chaque rendu de la conversation (la page Créer avec Iris en tire ses pistes). */
   rendered: (() => {}) as () => void,
+  /** Le message écrit dans la saisie, avant de partir (dans un éditeur : sur quoi il porte). */
+  framed: ((text: string) => text) as (text: string) => string,
+  /** Un message se prépare dans la saisie (dans un éditeur : la conversation repliée s'ouvre). */
+  wanted: (() => {}) as () => void,
 };
 
 export const cardOf = (r: Request): CardState => {

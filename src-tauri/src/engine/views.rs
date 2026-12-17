@@ -18,6 +18,7 @@ use super::schedule;
 use super::state::{self, key, Direct, DirectState, PlatformResult, RunSummary, State, Status};
 use super::stats::{self, Counts, StatsFile};
 use super::time::{local_date, parse_hhmm, start_of_local_day};
+use super::unlinked;
 use super::workspace::Workspace;
 
 #[derive(Serialize)]
@@ -180,6 +181,7 @@ fn status_name(s: PlanStatus) -> &'static str {
 pub fn overview(ws: &Workspace, start: Option<&str>, days: Option<u32>) -> Result<Overview> {
     let span = u64::from(days.unwrap_or(7).clamp(1, 42));
     let ctx = load_ctx(ws)?;
+    unlinked::settle_outside(ws)?;
     let st = state::load(ws)?;
     let tz = ctx.tz;
     let now = Utc::now();
@@ -234,7 +236,9 @@ fn to_publish(view: &ViewCtx, now: DateTime<Utc>) -> Vec<ItemView> {
     let until = start_of_local_day(tz, today + Days::new(1));
     let mut list: Vec<(DateTime<Utc>, ItemView)> = Vec::new();
     for (k, e) in &view.state.posts {
-        let Some(slot) = e.slot.filter(|t| *t >= from && *t < until) else {
+        // Une vidéo publiée partout à la main n'est en ligne que quand il le dit : elle attend aussi longtemps qu'il faut.
+        let waits = e.status == Some(Status::Scheduled) && unlinked::only_by_hand(e);
+        let Some(slot) = e.slot.filter(|t| (*t >= from || waits) && *t < until) else {
             continue;
         };
         let status = match e.status {

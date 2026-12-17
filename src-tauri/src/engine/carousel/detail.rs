@@ -21,10 +21,17 @@ pub struct Detail {
     pub status: String,
     /// « carousel », ou « image » : un post d'une seule diapositive.
     pub format: String,
+    /// Story : le contenu dont elle vient (`video:<unité>/<post>` ou un brouillon), tel qu'il se partage sur Instagram.
+    pub from: Option<String>,
     pub slot: Option<String>,
     pub local_date: Option<String>,
     pub local_time: Option<String>,
     pub planned: bool,
+    /// Son moment (moment.rs) : « stock » ou « maintenant », le prochain créneau libre, et s'il est programmé
+    /// par l'utilisateur dans l'app du réseau.
+    pub when: Option<String>,
+    pub free: Option<String>,
+    pub outside: bool,
     pub auto: bool,
     pub caption: String,
     pub design: Design,
@@ -158,9 +165,13 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         status: draft.status,
         format: draft.format.clone(),
         slot: draft.slot,
+        from: drafts::field(ws, project, id, "from").and_then(|f| super::shared::on_instagram(ws, project, &f)),
         local_date: draft.local_date,
         local_time: draft.local_time,
         planned: draft.planned,
+        when: draft.when,
+        free: draft.free,
+        outside: draft.outside,
         auto: draft.auto,
         caption: draft.caption,
         problems: problems(&design, &draft.format),

@@ -102,7 +102,7 @@ fn has_status(st: &State, project: &str, post_id: &str, wanted: Status) -> bool 
 }
 
 /// Les entrées d'un post dans data/state.json : une par langue.
-fn keys(st: &State, project: &str, post_id: &str) -> Vec<String> {
+pub(super) fn keys(st: &State, project: &str, post_id: &str) -> Vec<String> {
     let mine = |k: &str| k.split_once('/').is_some_and(|(unit, pid)| pid == post_id && (unit == project || unit.strip_prefix(project).is_some_and(|r| r.starts_with('@'))));
     st.posts.keys().filter(|k| mine(k)).cloned().collect()
 }

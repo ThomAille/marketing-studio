@@ -1,5 +1,5 @@
-//! Instagram sans compte connecté : l'app programme quand même le
-//! Reel, « à la main ». Le jour J, la vidéo part dans Photos (manual.rs) et Planning › À publier
+//! Instagram sans compte connecté, ou projet que l'utilisateur publie lui-même (sur tous ses réseaux) : l'app
+//! programme quand même la vidéo, « à la main ». Le jour J, la vidéo part dans Photos (manual.rs) et Planning › À publier
 //! aujourd'hui propose de télécharger la vidéo, de copier la légende et de dire « C'est publié ».
 //! L'app n'appelle pas l'API Instagram pour ces posts (due.rs, settle.rs, commentaires) tant que
 //! le compte n'est pas connecté. Une fois connecté, elle retrouve leur Reel (légende, lien) pour
@@ -14,11 +14,13 @@ use std::path::PathBuf;
 use super::config::{self, Game, Post, Studio};
 use super::connections;
 use super::journal::Logger;
-use super::publish::{local, Publishers};
-use super::state::{self, Direct, DirectState, PlatformResult, Status};
+use super::publish::{label, local, Publishers};
+use super::state::{self, Direct, DirectState, PlatformResult, PostState, Status};
 use super::workspace::Workspace;
 
 pub const NETWORK: &str = "instagram";
+/// Les réseaux où une vidéo se publie (à la main, dans un projet publié à la main).
+pub const VIDEO_NETWORKS: &[&str] = &["instagram", "tiktok", "youtube"];
 /// Phrase du journal, pour la programmation comme pour le rattrapage.
 pub const ROUTE: &str = "Instagram à publier à la main (compte pas connecté)";
 
@@ -33,9 +35,24 @@ pub fn entry(account: &str) -> Direct {
     Direct::new(DirectState::Waiting, account, None).manual(true).unlinked(true)
 }
 
-/// Un projet publie sur Instagram : il y a peut-être des Reels à publier à la main.
+/// Un projet publie sur Instagram, ou publie tout à la main : il y a peut-être des vidéos à publier soi-même.
 pub fn possible(studio: &Studio, games: &[(Game, Vec<Post>)]) -> bool {
-    games.iter().any(|(g, _)| config::auto_platforms(studio, g).iter().any(|p| p == NETWORK))
+    games.iter().any(|(g, _)| g.publishes_by_hand() && g.makes_videos() || config::auto_platforms(studio, g).iter().any(|p| p == NETWORK))
+}
+
+/// Les réseaux où l'utilisateur publie lui-même les vidéos de ce projet.
+pub fn by_hand(studio: &Studio, game: &Game) -> Vec<String> {
+    config::auto_platforms(studio, game).into_iter().filter(|p| VIDEO_NETWORKS.contains(&p.as_str())).collect()
+}
+
+/// Publiée seulement par l'utilisateur : l'app ne peut pas savoir qu'elle est partie.
+pub fn only_by_hand(e: &PostState) -> bool {
+    !e.direct.is_empty() && e.direct.values().all(|d| d.unlinked)
+}
+
+/// L'utilisateur l'a programmée lui-même dans l'app de ses réseaux (stock.rs).
+pub fn is_outside(e: &PostState) -> bool {
+    only_by_hand(e) && e.status == Some(Status::Scheduled) && e.direct.values().any(|d| d.state == DirectState::Scheduled)
 }
 
 /// Le projet publie sur Instagram, mais son compte n'est pas connecté.
@@ -104,28 +121,71 @@ fn reel_url(raw: &str) -> Result<String> {
     Ok(u)
 }
 
-/// « C'est publié » : le Reel est en ligne. L'adresse, facultative, sert de lien dans l'app.
-pub fn mark_published(ws: &Workspace, unit: &str, post_id: &str, url: Option<&str>) -> Result<()> {
-    let url = url.filter(|u| !u.trim().is_empty()).map(reel_url).transpose()?;
+/// Adresse d'un post collée par l'utilisateur, pour un réseau.
+fn post_url(net: &str, raw: &str) -> Result<String> {
+    if net == NETWORK {
+        return reel_url(raw);
+    }
+    let u = raw.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) || u.chars().any(char::is_whitespace) {
+        bail!("Colle l'adresse du post sur {} : elle commence par https://", label(net));
+    }
+    Ok(u.to_string())
+}
+
+/// « C'est publié » : la vidéo est en ligne sur ce réseau. L'adresse, facultative, sert de lien dans l'app.
+/// Une fois publiée sur tous les réseaux où l'utilisateur la publie lui-même, la vidéo passe dans « Publiés ».
+pub fn mark_published(ws: &Workspace, unit: &str, post_id: &str, net: &str, url: Option<&str>) -> Result<()> {
+    let url = url.filter(|u| !u.trim().is_empty()).map(|u| post_url(net, u)).transpose()?;
     let k = state::key(unit, post_id);
     let found = state::update(ws, |s| {
         let Some(e) = s.posts.get_mut(&k) else {
             return false;
         };
-        let Some(d) = e.direct.get_mut(NETWORK).filter(|d| d.unlinked && matches!(d.state, DirectState::Waiting | DirectState::Draft)) else {
+        let Some(d) = e.direct.get_mut(net).filter(|d| d.unlinked && matches!(d.state, DirectState::Waiting | DirectState::Draft | DirectState::Scheduled)) else {
             return false;
         };
         d.state = DirectState::Published;
         d.url = url.clone();
         d.message = None;
-        e.results.insert(NETWORK.into(), PlatformResult { success: true, url: url.clone(), message: None });
-        e.updated_at = Some(Utc::now());
+        e.results.insert(net.into(), PlatformResult { success: true, url: url.clone(), message: None });
+        let now = Utc::now();
+        if only_by_hand(e) && e.direct.values().all(|d| d.state == DirectState::Published) {
+            e.status = Some(Status::Published);
+            // Publiée avant sa date : elle est sortie maintenant.
+            e.slot = e.slot.map(|t| t.min(now)).or(Some(now));
+        }
+        e.updated_at = Some(now);
         true
     })?;
     if !found {
-        bail!("Ce post n'attend pas de publication à la main sur Instagram");
+        bail!("Cette vidéo n'attend pas de publication à la main sur {}", label(net));
     }
     Ok(())
+}
+
+/// Les vidéos que l'utilisateur a programmées dans l'app de ses réseaux, une fois leur heure passée : en ligne.
+pub fn settle_outside(ws: &Workspace) -> Result<usize> {
+    let now = Utc::now();
+    let due = |e: &PostState| is_outside(e) && e.slot.is_some_and(|t| t <= now);
+    if !state::load(ws)?.posts.values().any(due) {
+        return Ok(0);
+    }
+    state::update(ws, |s| {
+        let mut done = 0;
+        for e in s.posts.values_mut().filter(|e| due(e)) {
+            for (net, d) in e.direct.iter_mut().filter(|(_, d)| d.state == DirectState::Scheduled) {
+                d.state = DirectState::Published;
+                e.results.insert(net.clone(), PlatformResult { success: true, url: d.url.clone(), message: None });
+            }
+            if e.direct.values().all(|d| d.state == DirectState::Published) {
+                e.status = Some(Status::Published);
+            }
+            e.updated_at = Some(now);
+            done += 1;
+        }
+        done
+    })
 }
 
 pub(crate) fn downloads_dir() -> Result<PathBuf> {
@@ -277,13 +337,13 @@ mod tests {
         let state = json!({ "posts": { "jeu/a": { "status": "published", "slot": Utc::now(), "platforms": ["instagram"],
             "direct": { "instagram": { "state": "draft", "account": "jeu", "manual": true, "unlinked": true } } } } });
         fs::write(ws.state_file(), state.to_string()).unwrap();
-        assert!(mark_published(&ws, "jeu", "a", Some("https://exemple.com/reel/1")).is_err());
-        mark_published(&ws, "jeu", "a", Some(" www.instagram.com/reel/abc/ ")).unwrap();
+        assert!(mark_published(&ws, "jeu", "a", NETWORK, Some("https://exemple.com/reel/1")).is_err());
+        mark_published(&ws, "jeu", "a", NETWORK, Some(" www.instagram.com/reel/abc/ ")).unwrap();
         let e = state::load(&ws).unwrap().posts["jeu/a"].clone();
         assert_eq!(e.direct["instagram"].state, DirectState::Published);
         assert_eq!(e.results["instagram"].url.as_deref(), Some("https://www.instagram.com/reel/abc/"));
-        assert!(mark_published(&ws, "jeu", "a", None).is_err(), "déjà publié");
-        assert!(mark_published(&ws, "jeu", "inconnu", None).is_err());
+        assert!(mark_published(&ws, "jeu", "a", NETWORK, None).is_err(), "déjà publié");
+        assert!(mark_published(&ws, "jeu", "inconnu", NETWORK, None).is_err());
         assert!(!state::load(&ws).unwrap().posts.contains_key("jeu/inconnu"));
     }
 

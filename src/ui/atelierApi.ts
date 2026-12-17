@@ -105,8 +105,9 @@ export type CalendarPost = {
   pillar: string;
   image: string | null;
   caption: string;
-  /** pending : écrite par Claude, attend ton accord (projet où tu valides) ; planned : validée, dans la file d'attente. */
-  status: 'pending' | 'planned' | 'scheduled' | 'published' | 'failed' | 'skipped';
+  /** pending : écrite par Claude, attend ton accord (projet où tu valides) ; planned : validée, dans la file d'attente ;
+   *  stock : validée, sans date. */
+  status: 'pending' | 'planned' | 'stock' | 'scheduled' | 'published' | 'failed' | 'skipped';
   slot: string | null;
   /** Dans la file d'attente : le créneau libre qu'elle prendra. */
   planned: string | null;
@@ -114,6 +115,12 @@ export type CalendarPost = {
   /** Sa fiche dans Contenus : un contenu n'en a qu'une, celle de sa dernière version. */
   shown: boolean;
   published: string | null;
+  /** En stock parce que sa date est passée sans qu'elle parte. */
+  missed: string | null;
+  /** Où elle est sur le téléphone, envoyée depuis le stock. */
+  phone: string | null;
+  /** Programmée par l'utilisateur dans l'app du réseau. */
+  outside: boolean;
 };
 
 export type Listing = { drafts: DraftSummary[]; calendar: CalendarPost[] };
@@ -148,6 +155,15 @@ export type Detail = {
   /** Où en est son post du calendrier, et quand il part ou est parti. */
   status: CalendarPost['status'] | null;
   slot: string | null;
+  /** Le moment choisi (when.ts) : « maintenant », « stock » ou une date ; null : le prochain créneau libre. */
+  when: string | null;
+  /** Sa date est passée sans qu'elle parte. */
+  missed: string | null;
+  /** Le prochain créneau libre, et celui de la fin de la file (là où l'app publie seule). */
+  free: string | null;
+  last: string | null;
+  phone: string | null;
+  outside: boolean;
   /** La dernière fois que ce contenu est sorti, et le post de cette sortie. */
   published: string | null;
   publishedPost: string | null;
@@ -182,7 +198,6 @@ export const atelierApi = {
     invoke<Note[]>('atelier_note_add', { gameId, id, note }),
   removeNote: (gameId: string, id: string, noteId: string) => invoke<Note[]>('atelier_note_remove', { gameId, id, noteId }),
   notesSent: (gameId: string, id: string, ids: string[]) => invoke<Note[]>('atelier_notes_sent', { gameId, id, ids }),
-  toCalendar: (gameId: string, id: string, next: boolean) => invoke<string>('atelier_to_calendar', { gameId, id, next }),
   /** Retire le contenu (corbeille) ; renvoie ce qui a été fait. */
   remove: (gameId: string, id: string) => invoke<string>('atelier_remove', { gameId, id }),
 };

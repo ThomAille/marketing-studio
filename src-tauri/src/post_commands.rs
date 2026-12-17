@@ -1,5 +1,5 @@
-//! Commandes de l'interface pour publier un post soi-même : télécharger sa vidéo, dire qu'un
-//! Reel Instagram (compte pas connecté) est publié, noter le morceau à ajouter sur le réseau.
+//! Commandes de l'interface pour publier un post soi-même : télécharger sa vidéo, dire qu'elle est
+//! publiée sur un réseau, noter le morceau à ajouter sur le réseau.
 
 use chrono::{DateTime, Utc};
 use tauri::State;
@@ -20,12 +20,12 @@ pub fn download_video(state: State<'_, AppState>, game_id: String, post_id: Stri
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// « C'est publié » pour un Reel Instagram publié à la main ; l'adresse du Reel est facultative.
+/// « C'est publié » pour une vidéo publiée à la main sur un réseau ; l'adresse du post est facultative.
 #[tauri::command]
-pub fn mark_instagram_published(state: State<'_, AppState>, game_id: String, post_id: String, url: Option<String>) -> CmdResult<()> {
-    unlinked::mark_published(&state.ws, &game_id, &post_id, url.as_deref()).map_err(err)?;
+pub fn mark_published(state: State<'_, AppState>, game_id: String, post_id: String, network: String, url: Option<String>) -> CmdResult<()> {
+    unlinked::mark_published(&state.ws, &game_id, &post_id, &network, url.as_deref()).map_err(err)?;
     let shown = url.as_deref().map(str::trim).filter(|u| !u.is_empty()).map(|u| format!(" — {u}")).unwrap_or_default();
-    Logger::new(&state.ws).info(format!("Instagram : {game_id}/{post_id} publié à la main{shown}"));
+    Logger::new(&state.ws).info(format!("{network} : {game_id}/{post_id} publié à la main{shown}"));
     Ok(())
 }
 

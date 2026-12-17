@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Mutex;
 
+use super::moment::{self, When};
 use super::workspace::Workspace;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,8 +62,9 @@ pub struct Direct {
     /// Mode brouillon : l'utilisateur termine et publie lui-même depuis l'app du réseau.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manual: bool,
-    /// Compte pas connecté (Instagram) : l'utilisateur publie lui-même sur le site du réseau,
-    /// l'app n'appelle jamais son API pour ce post (unlinked.rs).
+    /// Compte pas connecté (Instagram), ou projet publié à la main : l'utilisateur publie lui-même sur le
+    /// réseau, l'app n'appelle jamais son API pour ce post (unlinked.rs). `Scheduled` : il l'a programmé
+    /// lui-même dans l'app du réseau.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unlinked: bool,
 }
@@ -115,6 +117,13 @@ pub struct PostState {
     /// Projet où l'utilisateur valide chaque post : l'empreinte de la vidéo qu'il a validée (approval.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<String>,
+    /// Le moment choisi pour cette vidéo (moment.rs) : une date précise, ou en stock. Absent : le prochain créneau
+    /// libre, à son tour. Il est noté sur la langue principale et vaut pour toutes.
+    #[serde(default, deserialize_with = "moment::lenient", skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
+    /// Où la vidéo est allée sur le téléphone, envoyée depuis le stock (stock.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phone: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

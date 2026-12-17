@@ -4,6 +4,7 @@ import { esc } from './format';
 import { byHand } from './kinds';
 import { icon } from './icons';
 import { whenOf } from './lexicon';
+import { postMoment, whenGroup } from './when';
 import { musicGroup, type MusicTarget } from './musicPick';
 import { netName } from './posts';
 import { describe, isStory, MAX_SCREENS } from './storyView';
@@ -11,7 +12,7 @@ import { checks as textChecks, TEXT_NETWORKS } from './textPostView';
 import { alsoOn, phoneBox, takenBy } from './twins';
 
 /**
- * L'onglet Publication, le même dans les cinq éditeurs : Où · Quand · Texte · Comment il part ·
+ * L'onglet Publication, le même dans les cinq éditeurs : Où · Quand (when.ts) · Texte · Comment il part ·
  * Vérifié avant publication. Ici, celui des posts (carrousel, image, story, post texte) ; la vidéo
  * reprend `howBox` et `checksGroup` (atelierView.ts).
  */
@@ -54,26 +55,11 @@ export const checksGroup = (list: Check[]) =>
 /** Comment il partira : tout seul, ou depuis ton téléphone (et pourquoi). */
 export const howBox = (auto: boolean, text: string) => group('Comment il part', `<div class="howbox ${auto ? '' : 'main'}">${icon(auto ? 'zap' : 'phone', 16)}<span>${text}</span></div>`);
 
-type Slotted = { status: string; planned: boolean; slot: string | null; localDate: string | null; localTime: string | null };
-
-/** Quand : le prochain créneau libre du projet, ou une date précise. `attr` : le préfixe des attributs de l'éditeur (cs, tp). */
-export function whenGroup(d: Slotted, attr: 'cs' | 'tp', videoProject: boolean) {
-  const done = d.status === 'done';
-  const fixed = !!d.slot && !d.planned;
-  const free = d.planned && d.localDate ? `${whenOf(d)}${d.status === 'ready' ? '' : ' pour l’instant'}` : videoProject ? 'les créneaux de ce projet vont aux vidéos : choisis une date' : 'pas de créneau libre pour l’instant';
-  const value = fixed ? `${d.localDate}T${d.localTime ?? '12:00'}` : '';
-  return group(
-    'Quand',
-    `<button class="pub-radio ${fixed ? '' : 'on'}" data-${attr}-slot-free ${done || !fixed ? 'disabled' : ''}><span class="o"></span><span><strong>Prochain créneau libre</strong><span class="hint">${esc(free)}</span></span></button>
-     <label class="pub-radio ${fixed ? 'on' : ''}"><span class="o"></span><span><strong>Date précise</strong>
-       <input type="datetime-local" data-${attr}-set="slot" value="${esc(value)}" ${done ? 'disabled' : ''} /></span></label>`,
-  );
-}
-
 /** La façon dont un post partira, en une phrase ; s'il ne part pas seul, la vraie raison et où la régler. */
-function route(p: Project, d: { auto: boolean; channel: string; format: string; localDate: string | null; localTime: string | null; image?: string | null }, stickers: number) {
-  const when = whenOf(d);
-  if (d.auto) return `Part tout seul sur ${esc(netName(d.channel))}${when ? ` ${esc(when)}` : ''}, une fois validé.`;
+function route(p: Project, d: { auto: boolean; channel: string; format: string; localDate: string | null; localTime: string | null; when: string | null; outside: boolean; image?: string | null }, stickers: number) {
+  if (d.outside) return `Tu l’as programmé toi-même dans ${esc(netName(d.channel))} : il y part sans l’app.`;
+  const when = d.when ? '' : whenOf(d);
+  if (d.auto) return `Part tout seul sur ${esc(netName(d.channel))}${when ? ` ${esc(when)}` : d.when === 'stock' ? ' quand tu lui donneras une date' : ''}, une fois validé.`;
   if (d.format === 'story' && stickers)
     return 'À publier depuis ton téléphone : Instagram ne pose pas les stickers par son API. Le jour venu, ses écrans arrivent dans Photos et elle t’attend dans Aujourd’hui, avec les stickers à poser.';
   const what =
@@ -96,7 +82,7 @@ export const musicOf = (d: CarouselDetail): MusicTarget => ({
 });
 
 /** Publication d'un carrousel, d'un post image ou d'une story. */
-export function postPublishTab(p: Project, d: CarouselDetail, caption: string, videoProject: boolean) {
+export function postPublishTab(p: Project, d: CarouselDetail, caption: string) {
   const story = isStory(d);
   const done = d.status === 'done';
   const max = MAX[d.channel];
@@ -120,7 +106,7 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
   ];
   return `<div class="side-body">
     ${group('Où', where)}
-    ${whenGroup(d, 'cs', videoProject)}
+    ${whenGroup(postMoment(d))}
     ${group('Texte', text)}
     ${musicGroup(musicOf(d), { alone: d.auto, done })}
     ${howBox(d.auto, route(p, d, stickers.length))}
@@ -130,14 +116,14 @@ export function postPublishTab(p: Project, d: CarouselDetail, caption: string, v
 }
 
 /** Publication d'un post texte (son texte se règle en Édition). */
-export function textPublishTab(p: Project, d: Draft, text: string, videoProject: boolean) {
+export function textPublishTab(p: Project, d: Draft, text: string) {
   const done = d.status === 'done';
   const nets = [...new Set([d.channel, ...p.platforms.filter((x) => TEXT_NETWORKS.includes(x))])];
   const own = nets.filter((x) => x === d.channel || !takenBy(d).has(x));
   const instagram = p.platforms.includes('instagram') ? 'Instagram ne prend pas de post texte : passe-le en post image pour l’y mettre aussi.' : '';
   return `<div class="side-body">
     ${group('Où', `<select data-tp-set="channel" ${done ? 'disabled' : ''}>${own.map((x) => `<option value="${esc(x)}" ${x === d.channel ? 'selected' : ''}>${esc(netName(x))}</option>`).join('')}</select>${alsoOn(d, nets, instagram)}`)}
-    ${whenGroup(d, 'tp', videoProject)}
+    ${whenGroup(postMoment(d))}
     ${group('Texte', '<p class="muted small-text">Le texte du post et son image se règlent en <button class="link-btn" data-tp-tab="text">Édition</button>.</p>')}
     ${howBox(d.auto, route(p, d, 0))}
     ${phoneBox(d)}

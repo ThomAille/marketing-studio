@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::approval;
 use super::config::{Game, Post};
+use super::moment::{self, When};
 use super::state::{key, State, Status};
 use super::time::{local_weekday, slot_instants};
 
@@ -42,13 +43,14 @@ pub struct Plan {
 
 /// Les posts déjà envoyés gardent leur créneau ; les autres remplissent les créneaux libres
 /// dans l'ordre de la réserve, en respectant `days` et `after`. Chaque langue d'un projet
-/// (unité) a ses créneaux, sa file et ses clés d'état.
+/// (unité) a ses créneaux, sa file et ses clés d'état. Une vidéo qui a sa date (moment.rs) part ce jour-là,
+/// sans prendre la place d'une autre ; une vidéo en stock ne part pas.
 pub fn build_plan(tz: Tz, games: &[(Game, Vec<Post>)], state: &State, now: DateTime<Utc>, until: DateTime<Utc>) -> Result<Plan> {
     let mut plan = Plan::default();
     for (game, posts) in games {
         let unit = game.unit();
         let mut placed: HashMap<&str, DateTime<Utc>> = HashMap::new();
-        let mut taken: HashSet<DateTime<Utc>> = HashSet::new();
+        let mut taken: HashSet<DateTime<Utc>> = game.held.iter().copied().collect();
         let mut used: HashSet<&str> = HashSet::new();
         for post in posts {
             let Some(ps) = state.posts.get(&key(&unit, &post.id)) else {
@@ -81,7 +83,23 @@ pub fn build_plan(tz: Tz, games: &[(Game, Vec<Post>)], state: &State, now: DateT
         let waits = |post: &Post| {
             approval::needed(game) && main_posts.and_then(|ps| ps.iter().find(|p| p.id == post.id)).is_none_or(|p| approval::awaits(game, state, p))
         };
-        let mut queue: Vec<&Post> = posts.iter().filter(|p| !used.contains(p.id.as_str()) && !waits(p)).collect();
+        let mut queue: Vec<&Post> = Vec::new();
+        for post in posts.iter().filter(|p| !used.contains(p.id.as_str()) && !waits(p)) {
+            match state.posts.get(&key(&game.id, &post.id)).and_then(|e| e.when) {
+                None => queue.push(post),
+                // Date passée sans que rien parte (Mac éteint) : elle revient en stock. Une autre langue, traduite
+                // après coup, prend son prochain créneau libre.
+                Some(When::At(t)) if moment::late(t, now) => queue.extend(game.locale.as_ref().map(|_| post)),
+                Some(When::At(t)) => {
+                    placed.insert(&post.id, t);
+                    taken.insert(t);
+                    if t <= until {
+                        plan.items.push(PlannedItem { unit: unit.clone(), post_id: post.id.clone(), slot: t, status: PlanStatus::Planned });
+                    }
+                }
+                Some(When::Stock | When::Now) => {}
+            }
+        }
         let start = now + Duration::minutes(LEAD_MINUTES);
         for slot in slot_instants(tz, &game.slots, start, until)? {
             if taken.contains(&slot) {
@@ -184,6 +202,7 @@ pub(crate) mod tests {
             main_language: "fr".into(),
             folders: Vec::new(),
             cards: BTreeMap::new(),
+            held: Vec::new(),
         }
     }
 
@@ -291,6 +310,35 @@ pub(crate) mod tests {
         // « a », écrite par Claude, attend son accord : seule « b » prend un créneau, dans chaque langue.
         let got: Vec<(&str, &str)> = plan.items.iter().map(|i| (i.unit.as_str(), i.post_id.as_str())).collect();
         assert_eq!(got, vec![("jeu", "b"), ("jeu@en", "b")]);
+    }
+
+    #[test]
+    fn a_chosen_date_is_kept_and_the_stock_never_leaves() {
+        let tz = parse_tz("Europe/Paris").unwrap();
+        let mut en = game();
+        en.locale = Some("en".into());
+        en.language = "en".into();
+        let posts = || vec![post("a"), post("b"), post("c"), post("d")];
+        let choose = |when| PostState { when: Some(when), ..Default::default() };
+        let mut state = State::default();
+        // « a » en stock, « b » dimanche à 18:30 (un créneau du projet), « c » maintenant, « d » à son tour.
+        let sunday = Utc.with_ymd_and_hms(2026, 11, 29, 17, 30, 0).unwrap();
+        state.posts.insert(key("jeu", "a"), choose(When::Stock));
+        state.posts.insert(key("jeu", "b"), choose(When::At(sunday)));
+        state.posts.insert(key("jeu", "c"), choose(When::At(now())));
+        let mut main = game();
+        // Le créneau de samedi est pris par un carrousel validé.
+        main.held = vec![Utc.with_ymd_and_hms(2026, 11, 28, 17, 30, 0).unwrap()];
+        let plan = build_plan(tz, &[(main.clone(), posts())], &state, now(), now() + Duration::days(4)).unwrap();
+        let got: Vec<(&str, DateTime<Utc>)> = plan.items.iter().map(|i| (i.post_id.as_str(), i.slot)).collect();
+        assert_eq!(got, vec![("c", now()), ("b", sunday), ("d", sunday + Duration::days(1))]);
+        // Le choix vaut pour les autres langues. Une date manquée revient en stock dans la langue principale ;
+        // une autre langue, traduite après coup, prend son prochain créneau.
+        let later = now() + Duration::hours(7);
+        let plan = build_plan(tz, &[(main, posts()), (en, posts())], &state, later, later + Duration::days(3)).unwrap();
+        let of = |unit: &str| plan.items.iter().filter(|i| i.unit == unit).map(|i| i.post_id.as_str()).collect::<Vec<_>>();
+        assert_eq!(of("jeu"), vec!["b", "d"]);
+        assert_eq!(of("jeu@en"), vec!["b", "c", "d"]);
     }
 
     #[test]

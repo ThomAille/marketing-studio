@@ -4,13 +4,14 @@
 //! les posts texte validés (postdue.rs).
 
 use anyhow::{anyhow, bail, Result};
-use chrono::{Duration, Utc};
+use chrono::Utc;
 use chrono_tz::Tz;
 
 use super::captions;
 use super::config::{Game, Post};
 use super::connections;
 use super::journal::Logger;
+use super::moment;
 use super::pipeline::Ctx;
 use super::publish::{self, label, local, Publishers};
 use super::settle;
@@ -18,8 +19,6 @@ use super::state::{self, DirectState, PlatformResult, Status};
 use super::workspace::Workspace;
 use super::xpost::{self, Outcome};
 
-/// Au-delà, le créneau est manqué (Mac éteint ou en veille) : on ne publie pas des heures après.
-const LATE_HOURS: i64 = 6;
 /// Réseaux publiés par l'app elle-même à l'heure prévue.
 pub const AT_SLOT: &[&str] = &["instagram", "x"];
 
@@ -74,7 +73,7 @@ async fn at_slot(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: Tz,
                 _ => continue,
             }
             changed = true;
-            if slot < now - Duration::hours(LATE_HOURS) {
+            if moment::late(slot, now) {
                 let why = d.message.clone().map(|m| format!(" ; dernier essai : {m}")).unwrap_or_default();
                 fail(ws, k, net, format!("créneau manqué (prévu le {}){why}", local(tz, slot)))?;
                 log.error(format!("{name}, {k} : créneau manqué{why}"));
@@ -231,15 +230,16 @@ fn x_url(raw: &str) -> Result<String> {
     Ok(format!("https://x.com/{account}/status/{id}"))
 }
 
-/// Instagram et X à l'heure, brouillons TikTok du jour, puis suivi si quelque chose a bougé.
-pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log: &mut Logger) -> Result<()> {
+/// Envoie ce qui est dû : Instagram et X à l'heure, posts validés, brouillons TikTok du jour, fichiers sur le
+/// téléphone, puis suivi si quelque chose a bougé.
+pub async fn send(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log: &mut Logger) -> Result<()> {
     let changed = at_slot(pubs, &ctx.games, ctx.tz, log).await?;
     // Posts texte et carrousels validés (LinkedIn), si le réseau est relié.
     if let Err(e) = super::postdue::run(pubs.ws, ctx.tz, log).await {
         log.error(format!("Posts à l'heure : {e:#}"));
     }
     publish::send_tiktok_drafts(pubs, ctx.tz, daily, log).await?;
-    let prepared = super::manual::prepare_instagram(pubs.ws, ctx.tz, daily, log).await?;
+    let prepared = super::manual::prepare(pubs.ws, ctx.tz, &ctx.games, daily, log).await?;
     // Carrousels, posts image, stories et posts texte avec image publiés à la main : leurs images dans Photos.
     if let Err(e) = super::phone::prepare(pubs.ws, ctx.tz, daily, log).await {
         log.error(format!("Images sur le téléphone : {e:#}"));
@@ -249,6 +249,12 @@ pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log:
     if (changed || prepared || super::manual::following(pubs.ws)) && !daily {
         settle::settle(pubs, &ctx.games, ctx.tz, log).await?;
     }
+    Ok(())
+}
+
+/// Ce qui est dû, puis la notification du jour, les commentaires et les chiffres.
+pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log: &mut Logger) -> Result<()> {
+    send(pubs, ctx, daily, log).await?;
     if let Err(e) = super::manual::session(pubs.ws, &ctx.studio, ctx.tz, &ctx.games, log) {
         log.error(format!("Brouillons du jour : {e:#}"));
     }
@@ -270,6 +276,7 @@ pub async fn publish_due(pubs: &mut Publishers<'_>, ctx: &Ctx, daily: bool, log:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::Duration;
     use serde_json::json;
 
     #[tokio::test]

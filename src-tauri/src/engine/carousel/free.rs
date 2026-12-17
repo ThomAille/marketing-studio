@@ -179,7 +179,7 @@ pub fn slide(ctx: &Ctx, d: &Design, i: usize, s: &SlideDesign, list: &[Element])
     body += &super::story::video_tag(ctx, s);
     if ctx.story && ctx.app {
         if let Some(k) = &s.sticker {
-            body += &super::story::html(k, s.edits.get("sticker"));
+            body += &super::story::html(ctx, k, s.edits.get("sticker"));
         }
         body += r#"<i class="safe top"></i><i class="safe bottom"></i>"#;
     }

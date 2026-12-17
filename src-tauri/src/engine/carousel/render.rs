@@ -190,6 +190,9 @@ pub fn image_file(ws: &Workspace, game: &Game, reference: &str) -> Option<PathBu
     if r.starts_with(super::story::POSTER) || r.starts_with(super::story::CLIP) {
         return super::story::video_media(ws, r);
     }
+    if r.starts_with(super::shared::COVER) {
+        return super::shared::cover(ws, game, r);
+    }
     let file = match game.images.get(r) {
         Some(def) if def.video.is_some() => return None,
         Some(def) => def.file.replace("{lang}", &game.language),

@@ -54,7 +54,12 @@ async fn send(ws: &Workspace, d: &Draft) -> Result<String> {
     if !has_visual(d) {
         bail!("ce post n'a pas d'image : son texte se copie depuis l'app");
     }
-    let mut place = notify::files_to_photos(ws, &files(ws, d).await?).await?;
+    let caption = match d.format.as_str() {
+        "text" => &d.body,
+        "story" => "",
+        _ => d.caption.as_str(),
+    };
+    let mut place = notify::files_to_photos(ws, &files(ws, d).await?, caption).await?;
     // LinkedIn montre un carrousel en document qu'on fait défiler : son PDF va aussi dans iCloud Drive.
     if d.format == "carousel" && d.channel == "linkedin" {
         if let Some(dir) = notify::phone_folder() {
@@ -91,7 +96,7 @@ fn slot_of(d: &Draft) -> Option<DateTime<Utc>> {
 /// envoyé, et c'est son jour (au passage quotidien, sinon dès trois heures avant ; un échec attend le passage
 /// quotidien). Deux jours après son heure, il est trop tard.
 fn due(d: &Draft, tz: Tz, now: DateTime<Utc>, daily: bool) -> Option<DateTime<Utc>> {
-    if d.status != "ready" || d.auto || d.phone.is_some() || !has_visual(d) {
+    if d.status != "ready" || d.auto || d.outside || d.phone.is_some() || !has_visual(d) {
         return None;
     }
     let slot = slot_of(d)?;

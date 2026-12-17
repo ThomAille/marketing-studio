@@ -2,11 +2,13 @@
 //! faites d'éléments qu'il pose lui-même), les mises en page du projet, et le plan d'un carrousel selon la
 //! méthode social-content d'OpenClaudia.
 
+use super::super::copywriting;
 use super::super::strategy;
 use super::super::workspace::Workspace;
 use super::element::{FRAMES, SHAPES};
 use super::layouts;
 use super::model::{self, COVER_WORDS_MAX, MAX_SLIDES, WORDS_MAX};
+use super::storytelling;
 
 /// Les fonds que la maquette peut prendre, avec ceux du projet (page Identité).
 fn backgrounds(ws: &Workspace, project: &str) -> String {
@@ -58,35 +60,39 @@ pub fn short(project: &str) -> String {
         "Un carrousel : le brouillon (format: carousel) a la légende pour corps, et sa maquette est dans config/games/{project}/drafts/<identifiant>.slides.json \
 ({{\"ratio\": \"4:5\", \"slides\": [{{\"layout\": …, \"elements\": [textes, images, formes, décors posés en %]}}, …]}} ; les mises en page du projet \
 sont dans config/games/{project}/layouts.json, ses modèles dans config/games/{project}/models.json). Un post image est la même chose avec `format: image` et une seule diapositive ; une story \
-Instagram, avec `format: story`, 1 à 7 écrans en 9:16. Le mieux est de les monter dans l'Atelier du projet (« Créer un contenu ») : \
-l'utilisateur les voit et les retouche pendant que tu les écris, et tu y as toutes les consignes."
+Instagram, avec `format: story`, 1 à 7 écrans en 9:16 ; {telling}. Le mieux est de les monter dans l'Atelier du projet (« Créer un contenu ») : \
+l'utilisateur les voit et les retouche pendant que tu les écris, et tu y as toutes les consignes.",
+        telling = storytelling::SHORT
     )
 }
 
 /// Le plan d'un contenu, selon sa sorte.
-fn plan(kind: &str) -> String {
+fn plan(kind: &str, by_hand: bool) -> String {
     match kind {
         "image" => "- Post image : une seule diapositive, jamais plus. Une photo seule (une vraie capture, une photo, un visuel déjà composé) : une \
 image plein cadre sans texte, et `\"foot\": false`. Un visuel avec un texte court (une citation, un chiffre, une annonce) : le texte en éléments, \
-posé sur la photo (avec `veil`) ou à côté. Tout le message passe dans l'image et la légende : l'image arrête le défilement, la légende raconte.".into(),
+posé sur la photo (avec `veil`) ou à côté. Tout le message passe dans l'image et la légende : l'image arrête le défilement, la légende raconte.\n".to_string()
+            + copywriting::RULE,
         "story" => format!(
-            "- Une story (social-content, content-calendar) : 1 à {screens} écrans, {screens} au plus ; une idée par écran, lisible en trois secondes \
-(une vingtaine de mots au plus). Le premier écran accroche, car on passe à la story suivante d'un geste ; le dernier fait agir : un sticker, \
-ou un renvoi vers le dernier post. Instagram couvre les 250 px du haut (le compte, la barre de progression) et les 340 px du bas (la réponse) : \
+            "{telling}
+- Instagram couvre les 250 px du haut (le compte, la barre de progression) et les 340 px du bas (la réponse) : \
 garde les textes entre 13 % et 82 % de la hauteur. L'app ne met ni compte, ni numéro, ni « Glisse » : Instagram montre lui-même le compte et la progression.
-- `sticker`, facultatif, un par écran au plus : {{\"kind\": …, \"text\": …}}. `kind` : sondage (`text` la question, `options` 2 à 4 \
+- `sticker`, facultatif, un par écran au plus : {{\"kind\": …, \"text\": …}}. `kind` : publication (un post du projet en partage : `post` l'identifiant \
+de son brouillon, ou `video:<projet>/<id dans posts.json>`, `text` son titre ; il doit être en ligne sur Instagram avant la story), sondage (`text` la question, `options` 2 à 4 \
 réponses courtes), quiz (`text`, `options`, `answer` l'indice de la bonne réponse, 0 pour la première), question (`text` la question posée \
 aux abonnés), curseur (`text`, `emoji`), compte-a-rebours (`text` le titre, `date` « 2026-12-24 18:00 »), lien (`url`, `text` le texte du \
 bouton), mention (`text` « @compte »). L'app le montre en pointillés là où il ira, jamais dans l'image : l'utilisateur le pose dans Instagram. \
 Une story avec un sticker se publie depuis le téléphone ; sans sticker, elle part toute seule à son heure. N'en mets que là où il fait \
 participer, et laisse-lui la place (le bas du milieu de l'écran, ou ailleurs avec `edits.sticker` : {{\"x\", \"y\", \"w\"}} en %).",
-            screens = super::story::MAX_SCREENS
+            telling = storytelling::plan(by_hand)
         ),
         _ => format!(
             "- Le plan (social-content, « Carousel Outlines ») : la couverture accroche et doit marcher seule dans le fil ; puis le contexte (pourquoi ça \
 compte) ; un point par diapositive ; un récap ; la dernière demande une action (s'abonner, enregistrer, commenter, essayer). 5 à 10 diapositives \
 en général, {MAX_SLIDES} au plus. Une idée par diapositive, {WORDS_MAX} mots au plus, l'accroche de couverture en {COVER_WORDS_MAX} mots au \
-plus. L'app numérote les diapositives, met « Glisse → » sur la couverture et le compte du projet en bas : ne les écris pas."
+plus. L'app numérote les diapositives, met « Glisse → » sur la couverture et le compte du projet en bas : ne les écris pas.
+{copy}",
+            copy = copywriting::RULE
         ),
     }
 }
@@ -248,7 +254,7 @@ qu'on a **envie de câliner**\", \"font\": \"titre\", \"size\": 88, \"x\": 7.4, 
 - Les retours de l'utilisateur arrivent ainsi : « [diapo 3 · titre] trop long » (le rôle de l'élément, ou sa sorte : « [diapo 2 · scotch] »), \
 « [diapo 2 · en haut à droite] … ». Applique chaque retour, puis réponds par une ligne par retour (ce que tu as changé), sans répéter toute la maquette.
 - Demande vague : propose l'angle en une phrase et écris directement une première version complète ; l'utilisateur corrigera en la regardant.",
-        plan = plan(&kind),
+        plan = plan(&kind, storytelling::by_hand(ws, project)) + &if kind == "story" { storytelling::source(ws, project, id) } else { String::new() },
         backgrounds = backgrounds(ws, project),
         project_layouts = project_layouts(ws, project),
         models = super::super::blueprint::guide(ws, project, if kind.is_empty() { "carousel" } else { &kind }, design.as_ref().and_then(|d| d.model.as_deref())),

@@ -3,7 +3,7 @@ import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { chatHandle, sideHandle } from './columns';
-import { askBar, talkClass, talkClose } from './editorAsk';
+import { talkClass, talkHead } from './editorAsk';
 import { starfield } from './iris';
 import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
 import { modelBar, modelsSheet, saveModelSheet, saveSheet } from './carouselModel';
@@ -12,12 +12,14 @@ import { editModes, pubHead, scopeClose, scopeHead } from './editorScope';
 import { dateShort, esc, fileUrl, secs } from './format';
 import { formatMenu } from './formatSwitch';
 import { icon } from './icons';
-import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
+import { edBar, item, storyMenu } from './editorBar';
+import { postMoment, whenMenu } from './when';
 import { cleanTitle, postStep, whenOf } from './lexicon';
+import { netName } from './posts';
 import { postPublishTab } from './publishTab';
 import { refsField } from './slideRefs';
 import { app } from './state';
-import { MAX_SCREENS, isStory, stickerBox, storyEmptyChat, storyEmptyStage, unitOf } from './storyView';
+import { MAX_SCREENS, beatOf, isStory, stickerBox, storyEmptyChat, storyEmptyStage, unitOf } from './storyView';
 
 /** Les morceaux de l'Atelier des carrousels en HTML : la liste, la barre, la pellicule, le panneau de droite. */
 
@@ -41,7 +43,7 @@ export const workView = (p: Project) => `
   <div class="atelier-work cs-work ${talkClass()}" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="cs-bar"></div>
     <div class="atelier-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel">${talkClose}<div id="atelier-chat-note"></div></section>
+      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel">${talkHead('slides', p.color)}<div id="atelier-chat-note"></div></section>
       ${chatHandle}
       <section class="atelier-stage cs-stage" aria-label="Diapositive">${starfield(40, 3)}
         <div class="cs-tools" id="cs-tools"></div>
@@ -52,7 +54,6 @@ export const workView = (p: Project) => `
       ${sideHandle}
       <aside class="atelier-side" id="cs-side" aria-label="Mise en page, textes et images"></aside>
     </div>
-    ${askBar('slides', p.color)}
   </div>`;
 
 export function barView(_p: Project, d: CarouselDetail) {
@@ -73,12 +74,8 @@ export function barView(_p: Project, d: CarouselDetail) {
     : `${story ? '' : item(`data-cs-export="pdf" ${off}`, 'download', C.exporting === 'pdf' ? 'PDF…' : 'Télécharger le PDF (LinkedIn)')}${item(`data-cs-export="png" ${off}`, 'download', C.exporting === 'png' ? (moving ? 'Images et vidéos…' : 'Images…') : `Télécharger les images${moving ? ' et les vidéos' : ''}${story ? ' (sans les stickers)' : ''}`)}${item(`data-cs-export="mp4" ${off}`, 'play', C.exporting === 'mp4' ? 'Vidéo…' : 'Télécharger en une vidéo (Reel, TikTok)')}`;
   const more = `${exports}${d.status === 'ready' && !d.auto ? item('data-cs-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
     ${item('data-cs-remove', 'trash', C.confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
-  const options = d.slot ? whenOption('data-cs-validate', d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
   const later = d.problems.length ? `<span class="ed-blocked">${d.problems.length} point${d.problems.length > 1 ? 's' : ''} à revoir : <button class="link-btn" data-cs-tab="post">voir Publication</button></span>` : '';
-  const validate =
-    d.status === 'done' ? ''
-    : d.status === 'ready' ? '<button class="small" data-cs-unvalidate>Repasser en brouillon</button>'
-    : validateMenu(`${options}${whenAt('data-cs-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}${later}`, !n, d.slot ? whenOf(d) : '');
+  const validate = whenMenu(postMoment(d), { empty: !n, note: later });
   return edBar({
     back: 'data-cs-back',
     titleAttr: 'data-cs-set="title"',
@@ -87,13 +84,12 @@ export function barView(_p: Project, d: CarouselDetail) {
     formatMenu: formatMenu(d),
     nets: [d.channel],
     step,
-    stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
+    stepDetail: step === 'programme' || step === 'publie' ? `${d.outside ? `dans ${netName(d.channel)} · ` : ''}${whenOf(d)}` : '',
     versions: d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Choisis une version pour y aller. Rien ne s’ajoute à la liste tant que tu ne changes rien.">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
     undo: `<button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
       <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>`,
     story: story ? undefined
-      : n ? `data-story-from="${esc(`${d.gameId}|${d.id}`)}" title="Une story Instagram à partir de ce contenu : elle s’ouvre à côté, à retoucher puis valider (le contenu ne change pas)"`
-      : 'disabled title="Ajoute d’abord une diapositive"',
+      : storyMenu(`${d.gameId}|${d.id}`, image ? 'l’image seule' : 'les trois premières diapositives, puis « La suite sur le profil »', [d, ...d.twins].some((x) => x.channel === 'instagram'), n ? '' : 'Ajoute d’abord une diapositive'),
     more,
     openMenu: C.confirmRemove ? 'more' : undefined,
     validate,
@@ -117,7 +113,7 @@ export function toolsView(d: CarouselDetail) {
     return `<span class="cs-count">Post image${lay ? ` · ${esc(lay)}` : ''}</span><span class="bar-spacer"></span><span class="cs-over" id="cs-over"></span>${play(d, i)}${comment}`;
   return `
     <button class="icon-btn" data-cs-go="${i - 1}" ${i > 0 ? '' : 'disabled'} aria-label="Diapositive précédente">${icon('left', 14)}</button>
-    <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(lay!)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
+    <span class="cs-count">${n ? `${unitOf(d)} ${i + 1} / ${n} · ${esc(beatOf(d, i) || lay!)}` : isStory(d) ? 'Pas encore d’écran' : 'Pas encore de diapositive'}</span>
     <button class="icon-btn" data-cs-go="${i + 1}" ${i < n - 1 ? '' : 'disabled'} aria-label="Diapositive suivante">${icon('right', 14)}</button>
     <span class="bar-spacer"></span>
     <span class="cs-over" id="cs-over"></span>
@@ -133,7 +129,7 @@ export function stripView(d: CarouselDetail) {
       (html, i) => `<div class="cs-thumb ${i === C.slide ? 'on' : ''}" data-cs-go="${i}" draggable="true" data-cs-drag="${i}" title="${unitOf(d)} ${i + 1} · glisse pour ${isStory(d) ? 'le' : 'la'} déplacer">
         <span class="cs-mini" style="width:${Math.round(d.width * k)}px;height:${Math.round(d.height * k)}px"><span class="cs-scale" style="--k:${k};transform:scale(${k})">${html}</span></span>
         <span class="cs-thumb-n">${i + 1}</span>${d.durations[i] != null ? `<span class="cs-thumb-anim" title="Animée : une vidéo de ${secs(d.durations[i]!)}">${icon('play', 9)}</span>` : ''}
-        ${d.problems.some((p) => p.slide === i) ? `<span class="cs-thumb-warn" title="${esc(d.problems.filter((p) => p.slide === i).map((p) => p.text).join(' · '))}">${icon('alert', 11)}</span>` : ''}
+        ${beatOf(d, i) ? `<span class="cs-beat">${beatOf(d, i)}</span>` : ''}${d.problems.some((p) => p.slide === i) ? `<span class="cs-thumb-warn" title="${esc(d.problems.filter((p) => p.slide === i).map((p) => p.text).join(' · '))}">${icon('alert', 11)}</span>` : ''}
       </div>`,
     )
     .join('');
@@ -324,7 +320,7 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: 
   </div>${unitFoot(d)}`;
 }
 
-export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean, sizes: Record<string, number> = {}) {
+export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, sizes: Record<string, number> = {}) {
   const pub = C.tab === 'post' && !d.editing;
   // Un modèle ne se publie pas : son éditeur n'a pas de Publication.
   const modes = d.editing ? '' : editModes(pub, 'data-cs-tab', 'slide', 'post');
@@ -335,7 +331,7 @@ export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow
   if (C.tab === 'bp-save' && d.editing) return saveSheet(d);
   if (pub) {
     const what = isStory(d) ? 'toute la story' : d.format === 'image' ? 'le post image' : 'tout le carrousel';
-    return `${modes}<div class="ed-top">${pubHead(wholeCrumb(d), what)}</div>${error}${postPublishTab(p, d, caption, videoProject)}`;
+    return `${modes}<div class="ed-top">${pubHead(wholeCrumb(d), what)}</div>${error}${postPublishTab(p, d, caption)}`;
   }
   const whole = C.whole && !C.el && !C.block && !(d.format === 'image' && d.design.slides.length <= 1);
   return `${modes}${error}${whole ? wholeView(d) : slideTab(p, d, sizeNow, sizes)}`;

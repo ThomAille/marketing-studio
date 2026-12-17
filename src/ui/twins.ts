@@ -6,13 +6,7 @@ import { icon } from './icons';
 import { netName } from './posts';
 import { toast } from './state';
 
-type Post = { gameId: string; id: string; channel: string; format: string; status: string; auto: boolean; twins: Twin[]; phone: string | null; phoneError: string | null; image?: string | null };
-
-/** « · validé aussi pour Instagram » : les autres réseaux du post, validés avec lui. */
-export const alsoValidated = (d: { twins: Twin[] }) => {
-  const nets = d.twins.filter((t) => t.status !== 'done').map((t) => netName(t.channel));
-  return nets.length ? ` · validé aussi pour ${nets.join(', ')}` : '';
-};
+type Post = { gameId: string; id: string; channel: string; format: string; status: string; auto: boolean; when: string | null; outside: boolean; twins: Twin[]; phone: string | null; phoneError: string | null; image?: string | null };
 
 /** Les réseaux qu'un autre brouillon du post occupe déjà : celui-ci ne peut pas y passer. */
 export const takenBy = (d: Post) => new Set(d.twins.map((t) => t.channel));
@@ -53,13 +47,13 @@ const hasVisual = (d: Post) => d.format !== 'text' || !!d.image;
 
 /** Publié à la main : ses images arrivent dans Photos le jour venu, ou tout de suite avec le bouton. */
 export function phoneBox(d: Post) {
-  if (d.auto || d.status === 'done' || !hasVisual(d)) return '';
+  if (d.auto || d.outside || d.status === 'done' || !hasVisual(d)) return '';
   const what = d.format === 'story' ? 'ses écrans' : d.format === 'carousel' ? 'ses images' : 'son image';
   const line = d.phone
     ? `${icon('ok', 13)} Sur ton téléphone : ${esc(d.phone)}`
     : d.phoneError
       ? `${icon('alert', 13)} Pas envoyé sur le téléphone : ${esc(d.phoneError)}`
-      : `${icon('phone', 13)} ${d.status === 'ready' ? 'Le jour venu' : 'Une fois validé, le jour venu'}, ${what} arrive${d.format === 'image' || d.format === 'text' ? '' : 'nt'} dans Photos sur ton téléphone (album « Marketing Studio »)${d.format === 'carousel' ? ', la première en tête quand tu choisis les photos' : ''}.`;
+      : `${icon('phone', 13)} ${d.when === 'stock' ? 'Quand tu veux, d’ici ou depuis Contenus' : d.when === 'maintenant' ? 'Dès que tu valides' : d.status === 'ready' ? 'Le jour venu' : 'Une fois validé, le jour venu'}, ${what} arrive${d.format === 'image' || d.format === 'text' ? '' : 'nt'} dans Photos sur ton téléphone (album « Marketing Studio »)${d.format === 'carousel' ? ', la première en tête quand tu choisis les photos' : ''}.`;
   return `<div class="phone-box"><p class="hint ${d.phoneError ? 'warn-text' : ''}">${line}</p>
     <button class="small" data-phone-send>${icon('phone', 13)} ${d.phone ? 'Renvoyer sur le téléphone' : 'Envoyer sur le téléphone maintenant'}</button></div>`;
 }

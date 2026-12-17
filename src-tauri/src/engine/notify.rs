@@ -52,10 +52,12 @@ pub fn show(title: &str, subtitle: &str, body: &str) -> Result<()> {
 
 // L'album d'abord, puis les fichiers un par un : importés ensemble, Photos les range dans un ordre quelconque.
 // Chacun est daté d'une seconde après le précédent, même s'il portait déjà une date (vidéo montée, photo).
+// La légende du post devient celle du fichier dans Photos : sur l'iPhone, elle se lit et se copie sous l'image.
 const PHOTOS_SCRIPT: &str = r#"on run argv
   set albumName to item 1 of argv
+  set legend to item 2 of argv
   set fs to {}
-  repeat with i from 2 to count of argv
+  repeat with i from 3 to count of argv
     set end of fs to POSIX file (item i of argv)
   end repeat
   set total to count of fs
@@ -68,15 +70,21 @@ const PHOTOS_SCRIPT: &str = r#"on run argv
       try
         set date of item 1 of added to startDate + i
       end try
+      if legend is not "" then
+        try
+          set description of item 1 of added to legend
+        end try
+      end if
     end repeat
   end tell
 end run"#;
 
-async fn import_photos(files: &[PathBuf]) -> Result<()> {
+async fn import_photos(files: &[PathBuf], caption: &str) -> Result<()> {
     let child = tokio::process::Command::new("osascript")
         .arg("-e")
         .arg(PHOTOS_SCRIPT)
         .arg(ALBUM)
+        .arg(caption)
         .args(files)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -104,15 +112,6 @@ fn fallback_dir() -> PathBuf {
     phone_folder().unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join("Movies").join(ALBUM))
 }
 
-/// Dépose la vidéo dans Photos (album « Marketing Studio ») ; si Photos refuse, dans iCloud Drive.
-/// Renvoie où elle est, en clair.
-pub async fn to_photos(ws: &Workspace, video: &Path, name: &str) -> Result<String> {
-    if !video.is_file() {
-        bail!("vidéo introuvable : {}", video.display());
-    }
-    files_to_photos(ws, &[(video.to_path_buf(), name.to_string())]).await
-}
-
 /// Copie les fichiers dans `dir`, au nom du post (toutes les langues ont des vidéos du même nom, les
 /// diapositives s'appellent 01, 02…). Renvoie les copies dans l'ordre où les envoyer : du dernier au premier,
 /// chacune datée d'une seconde après la précédente. Instagram montre les plus récentes d'abord : la première
@@ -130,17 +129,20 @@ fn stage(dir: &Path, files: &[(PathBuf, String)]) -> Result<Vec<PathBuf>> {
 }
 
 /// Dépose ces fichiers (chemin, nom à lui donner) dans Photos, pour qu'Instagram les montre dans cet ordre
-/// (voir `stage`). Si Photos refuse, ils vont dans iCloud Drive. Renvoie où ils sont.
-pub async fn files_to_photos(ws: &Workspace, files: &[(PathBuf, String)]) -> Result<String> {
+/// (voir `stage`), avec la légende du post. Si Photos refuse, ils vont dans iCloud Drive. Renvoie où ils sont.
+pub async fn files_to_photos(ws: &Workspace, files: &[(PathBuf, String)], caption: &str) -> Result<String> {
     if files.is_empty() {
         bail!("rien à envoyer");
+    }
+    if let Some((gone, _)) = files.iter().find(|(f, _)| !f.is_file()) {
+        bail!("fichier introuvable : {}", gone.display());
     }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let dir = ws.tmp().join(format!("photos-{}-{stamp}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let staged = stage(&dir, files)?;
-    let place = match import_photos(&staged).await {
+    let place = match import_photos(&staged, caption).await {
         Ok(()) => format!("Photos, album « {ALBUM} »"),
         Err(e) => {
             let fallback = fallback_dir();

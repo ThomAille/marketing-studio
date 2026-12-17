@@ -9,6 +9,7 @@ import { starfield } from './iris';
 import { handDetails, handTools, kindLabel, netName, pasteOf, postKey, whenLine } from './posts';
 import { projectMark } from './shell';
 import { app } from './state';
+import { choiceOf, momentText, postMoment, whenQuick } from './when';
 import { dueOf, formatOf, minutesOf, networkOf, projectOf, titleOf, turnItems, verbOf, type Turn } from './turn';
 
 const T = {
@@ -96,14 +97,16 @@ function after(t: Turn): { text: string; checks: [boolean, string][]; note: stri
   if (t.kind === 'valider') {
     const d = t.d;
     const checks: [boolean, string][] = [
-      [!!d.slot, d.slot ? `Créneau : ${whenLine(d, day)}` : 'Pas encore de créneau : « Retoucher » pour en choisir un'],
+      [!!d.slot || !!d.when, d.when ? `Moment : ${momentText(postMoment(d))}` : d.slot ? `Créneau : ${whenLine(d, day)}` : 'Pas de créneau libre : publie-le maintenant, garde-le en stock, ou « Retoucher » pour choisir une date'],
       [d.auto, d.auto ? `${netName(d.channel)} relié : Iris le publie seule` : `${netName(d.channel)} pas relié : tu le postes toi-même`],
     ];
     if (d.format !== 'text') checks.push([true, kindLabel(d)]);
     if (d.format === 'story' && d.stickers.length) checks.push([false, 'Stickers à poser à la main dans Instagram']);
     if (d.music) checks.push([true, `Morceau : « ${d.music.title} » — ${d.music.artist}`]);
     const at = whenLine(d, day);
-    const text = !d.slot ? 'Pas encore de créneau : « Retoucher » pour en choisir un, puis valide.'
+    const m = postMoment(d);
+    const text = choiceOf(m) === 'stock' || !d.slot && !d.when ? 'Après ton accord, il reste en stock, sans date : tu l’envoies sur ton téléphone ou lui donnes une date quand tu veux, en haut de Contenus.'
+      : choiceOf(m) === 'now' ? `Après ton accord, ${m.now}.`
       : d.auto ? `Après ton accord, Iris le publie seule ${at} sur ${netName(d.channel)}.`
       : d.format === 'story' && d.stickers.length ? `Après ton accord, elle t’attendra ici ${at} : tu la publies depuis ton téléphone, avec ses stickers.`
       : `Après ton accord, il t’attendra ici ${at} : tu le colles toi-même sur ${netName(d.channel)}.`;
@@ -131,7 +134,7 @@ function after(t: Turn): { text: string; checks: [boolean, string][]; note: stri
   const { net, byHand, where } = t.v;
   return {
     text: byHand
-      ? 'Télécharge la vidéo, publie-la sur instagram.com avec sa légende, puis « C’est publié ».'
+      ? `Publie-la sur ${esc(netName(net))} avec sa légende (depuis Photos sur ton téléphone, ou en la téléchargeant ici), puis « C’est publié ».`
       : net === 'tiktok' ? 'Le brouillon est dans ta boîte de réception TikTok : ajoute un son si tu veux, colle la légende et publie. L’app voit seule qu’il est parti.'
       : 'Ouvre le brouillon dans l’app du réseau, colle la légende et publie. L’app voit seule qu’il est parti.',
     checks: [],
@@ -147,11 +150,13 @@ function buttons(t: Turn): { mid: Btn | null; ok: Btn; skip: Btn; tools: string 
   const later: Btn = { label: 'Plus tard', kbd: '→', attr: 'data-tri="later"' };
   if (t.kind === 'valider') {
     const k = esc(postKey(t.d));
+    const m = postMoment(t.d);
     return {
       skip: later,
       mid: { label: 'Retoucher', kbd: 'R', attr: `data-post="atelier|${k}" data-tri-leave` },
-      ok: t.d.slot ? { label: 'Valider', kbd: 'V', attr: `data-post="validate|${k}"` } : { label: 'Valider', kbd: 'V', attr: '', disabled: true },
-      tools: `<button class="ghost small danger" data-draft="delete|${k}">Écarter</button>`,
+      ok: choiceOf(m) === 'stock' || (!t.d.slot && !t.d.when) ? { label: 'Garder en stock', kbd: 'V', attr: `data-post="stock|${k}"` }
+        : { label: choiceOf(m) === 'now' ? 'Publier maintenant' : 'Valider', kbd: 'V', attr: `data-post="validate|${k}"` },
+      tools: `${whenQuick(m, !t.d.slot && !t.d.when ? 'stock' : choiceOf(m))}<button class="ghost small danger" data-draft="delete|${k}">Écarter</button>`,
     };
   }
   if (t.kind === 'hand') {
@@ -183,7 +188,7 @@ function buttons(t: Turn): { mid: Btn | null; ok: Btn; skip: Btn; tools: string 
   }
   const key = esc(t.v.item.key);
   if (t.v.byHand)
-    return { skip: later, mid: { label: 'Légende et vidéo', kbd: 'R', attr: `data-open="${key}"` }, ok: { label: 'C’est publié', kbd: 'V', attr: `data-by-hand="${key}"` }, tools: `<div class="tri-row">${t.v.html}</div>` };
+    return { skip: later, mid: { label: 'Légende et vidéo', kbd: 'R', attr: `data-open="${key}"` }, ok: { label: 'C’est publié', kbd: 'V', attr: `data-by-hand="${key}|${esc(t.v.net)}"` }, tools: `<div class="tri-row">${t.v.html}</div>` };
   return { skip: later, mid: null, ok: { label: 'Légende et vidéo', kbd: 'V', attr: `data-open="${key}"` }, tools: '' };
 }
 

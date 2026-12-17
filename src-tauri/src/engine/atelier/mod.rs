@@ -20,10 +20,12 @@ use super::workspace::Workspace;
 
 mod content;
 mod model;
+mod moment;
 mod notes;
 mod view;
 mod withdraw;
 pub use content::{open_post, to_calendar, Talk};
+pub use moment::{is_validated, release, set_moment, unvalidate};
 pub use model::{create_for_model, discard_model_draft, draft_of_model, model_of};
 pub use notes::{add_note, mark_sent, remove_note, NewNote, Note};
 pub use withdraw::withdraw;
@@ -72,6 +74,9 @@ struct Meta {
     current: Option<u32>,
     #[serde(default)]
     notes: Vec<Note>,
+    /// Le moment souhaité, choisi avant de valider (moment.rs) ; validée, il passe dans data/state.json.
+    #[serde(default, deserialize_with = "super::moment::lenient", skip_serializing_if = "Option::is_none")]
+    when: Option<super::moment::When>,
     /// Le modèle de vidéo dont c'est l'exemple caché (model.rs) : hors des contenus, jamais au calendrier.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,

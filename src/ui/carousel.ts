@@ -15,13 +15,10 @@ import { setAbout } from './editorAsk';
 import { setChatContext } from './chat';
 import { chat } from './chatState';
 import { draftList } from './drafts';
-import { shortDay } from './format';
-import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { refsOf } from './slideRefs';
 import { app, currentProject, toast } from './state';
 import { MAX_SCREENS, isStory, unitOf } from './storyView';
-import { alsoValidated } from './twins';
 
 /**
  * L'Atelier d'un carrousel : Claude le monte dans la conversation, l'aperçu montre les diapositives
@@ -338,7 +335,7 @@ export function renderCarousel(stale = false) {
   if (C.tab === 'layouts') ensurePreviews();
   if (C.tab === 'models') ensureTrials();
   const side = $('#cs-side');
-  if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), makesVideos(p.formats), sizesNow()));
+  if (!typingIn(side)) paint(side, sideView(p, d, d.caption, blockSize(), sizesNow()));
 }
 
 /** Ce que le panneau règle, montré sur l'image : la diapositive (cadre blanc et son nom), un calque (cadre bleu,
@@ -393,16 +390,13 @@ export async function exportAs(kind: 'pdf' | 'png' | 'mp4') {
   }
 }
 
-/** Valide (à son heure, ou à `slot`, « 2026-12-08T18:00 »), repasse en brouillon, ou marque publié. */
-export async function status(to: 'ready' | 'draft' | 'done', slot?: string) {
+/** « C'est publié » : il l'a mis en ligne lui-même. Le valider et choisir quand il part : when.ts. */
+export async function markDone() {
   const d = C.detail;
   if (!d) return;
   try {
-    await api.draftStatus(d.gameId, d.id, to, to === 'ready' ? (slot ?? d.slot) : null, null);
-    const [day, time] = slot ? slot.split('T') : [d.localDate, d.localTime];
-    const at = day ? ` ${shortDay(day)} à ${time ?? ''}` : '';
-    if (to === 'ready') toast((d.auto ? `Validé : Iris le publie sur ${netName(d.channel)}${at}` : `Validé : à publier sur ${netName(d.channel)}${at}`) + alsoValidated(d));
-    if (to === 'done') toast(`« ${d.title} » est publié sur ${netName(d.channel)}`);
+    await api.draftStatus(d.gameId, d.id, 'done', null, null);
+    toast(`« ${d.title} » est publié sur ${netName(d.channel)}`);
     await hooks.refresh();
     await load();
   } catch (e) {
@@ -410,15 +404,22 @@ export async function status(to: 'ready' | 'draft' | 'done', slot?: string) {
   }
 }
 
-export async function settings(field: 'title' | 'channel' | 'slot', value: string) {
+/** Relit ce qui ne dépend pas de la maquette (son moment, son état) sans toucher à l'historique d'annulation. */
+export async function reread() {
+  const d = C.detail;
+  if (!d) return;
+  const fresh = await carouselApi.detail(d.gameId, d.id);
+  if (C.open === fresh.id) take(fresh, false);
+  renderCarousel();
+}
+
+export async function settings(field: 'title' | 'channel', value: string) {
   const d = C.detail;
   if (!d) return;
   try {
     await carouselApi.settings(d.gameId, d.id, { [field]: value });
     await hooks.refresh();
-    const fresh = await carouselApi.detail(d.gameId, d.id);
-    if (C.open === fresh.id) take(fresh, false);
-    renderCarousel();
+    await reread();
   } catch (e) {
     fail(e);
     renderCarousel(true);

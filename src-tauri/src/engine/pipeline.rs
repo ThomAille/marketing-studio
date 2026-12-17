@@ -12,7 +12,8 @@ use super::due;
 use super::generate::generate_posts;
 use super::journal::Logger;
 use super::locale::{self, Coverage};
-use super::plan::{build_plan, PlanStatus};
+use super::moment;
+use super::plan::{build_plan, PlanStatus, PlannedItem};
 use super::publish::{self, Publishers};
 use super::render::{build_job, is_fresh, render_jobs};
 use super::settle;
@@ -54,7 +55,8 @@ pub fn load_ctx(ws: &Workspace) -> Result<Ctx> {
     let mut errors = Vec::new();
     let mut coverage = HashMap::new();
     for id in &studio.games {
-        let game = config::load_game(ws, id)?;
+        let mut game = config::load_game(ws, id)?;
+        moment::hold(ws, tz, &mut game);
         let posts = config::load_posts(ws, id)?;
         let (errs, valid) = validate_game(&game, &posts);
         errors.extend(errs);
@@ -82,7 +84,7 @@ pub fn fmt_local(tz: Tz, t: DateTime<Utc>) -> String {
     t.with_timezone(&tz).format("%d/%m à %H:%M").to_string()
 }
 
-struct RunLock(std::path::PathBuf);
+pub(super) struct RunLock(std::path::PathBuf);
 
 /// Un passage tourne en ce moment (ici ou lancé par launchd) : son verrou a moins de 3 heures.
 pub fn run_in_progress(ws: &Workspace) -> bool {
@@ -112,7 +114,7 @@ impl RunLock {
     }
 
     /// Attend la fin d'un passage en cours (une publication à l'heure dure quelques minutes).
-    async fn acquire(ws: &Workspace, wait: std::time::Duration) -> Result<Self> {
+    pub(super) async fn acquire(ws: &Workspace, wait: std::time::Duration) -> Result<Self> {
         let start = std::time::Instant::now();
         loop {
             if let Some(lock) = Self::try_acquire(ws)? {
@@ -121,7 +123,7 @@ impl RunLock {
             if start.elapsed() >= wait {
                 bail!("Un passage est déjà en cours");
             }
-            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
     }
 }
@@ -184,32 +186,64 @@ async fn daily(ws: &Workspace, log: &mut Logger) -> Result<()> {
     if due.is_empty() {
         log.info("Rien de nouveau à programmer.");
     } else {
-        let keys: Vec<String> = due.iter().map(|i| key(&i.unit, &i.post_id)).collect();
-        render_keys(ws, &ctx, &manifests, &keys, log).await?;
-        if can_publish {
-            let current = state::load(ws)?;
-            for item in due {
-                let Some((game, post)) = ctx.find(&item.unit, &item.post_id) else {
-                    continue;
-                };
-                // Projet publié à la main : la vidéo est prête, l'utilisateur la publie lui-même.
-                if game.publishes_by_hand() {
-                    continue;
-                }
-                let k = key(&item.unit, &post.id);
-                let Some(render) = current.posts.get(&k).and_then(|e| e.render.clone()) else {
-                    log.error(format!("{k} : pas de vidéo, programmation reportée"));
-                    continue;
-                };
-                let video = ws.data().join(&render.video);
-                publish::schedule(&mut pubs, &ctx.studio, ctx.tz, game, post, item.slot, &video, log).await?;
-            }
-        }
+        send_planned(&mut pubs, &ctx, &manifests, &due, &[], can_publish, log).await?;
     }
     if can_publish {
         due::publish_due(&mut pubs, &ctx, true, log).await?;
     }
     Ok(())
+}
+
+/// Monte ces vidéos (et celles de `also`), puis programme les premières à leur créneau.
+pub(super) async fn send_planned(
+    pubs: &mut Publishers<'_>,
+    ctx: &Ctx,
+    manifests: &HashMap<String, Manifest>,
+    due: &[PlannedItem],
+    also: &[String],
+    can_publish: bool,
+    log: &mut Logger,
+) -> Result<()> {
+    let ws = pubs.ws;
+    let keys: Vec<String> = due.iter().map(|i| key(&i.unit, &i.post_id)).chain(also.iter().cloned()).collect();
+    render_keys(ws, ctx, manifests, &keys, log).await?;
+    if !can_publish {
+        return Ok(());
+    }
+    let current = state::load(ws)?;
+    for item in due {
+        let Some((game, post)) = ctx.find(&item.unit, &item.post_id) else {
+            continue;
+        };
+        let k = key(&item.unit, &post.id);
+        let Some(render) = current.posts.get(&k).and_then(|e| e.render.clone()) else {
+            log.error(format!("{k} : pas de vidéo, programmation reportée"));
+            continue;
+        };
+        let video = ws.data().join(&render.video);
+        publish::schedule(pubs, &ctx.studio, ctx.tz, game, post, item.slot, &video, log).await?;
+    }
+    Ok(())
+}
+
+/// Les vidéos dont l'utilisateur a choisi la date, qui approche, et que rien n'a encore programmées (l'app
+/// s'est fermée avant la fin de leur montage, ou il a échoué).
+async fn catch_up_chosen(pubs: &mut Publishers<'_>, ctx: &Ctx, log: &mut Logger) -> Result<()> {
+    let ws = pubs.ws;
+    let st = state::load(ws)?;
+    let now = Utc::now();
+    let soon = now + Duration::hours(3);
+    if !st.posts.values().any(|e| e.status.is_none() && matches!(e.when, Some(moment::When::At(t)) if t <= soon && !moment::late(t, now))) {
+        return Ok(());
+    }
+    let chosen = |i: &PlannedItem| st.posts.get(&key(super::locale::split_unit(&i.unit).0, &i.post_id)).is_some_and(|e| e.when.is_some());
+    let due: Vec<PlannedItem> =
+        build_plan(ctx.tz, &ctx.games, &st, now, soon)?.items.into_iter().filter(|i| i.status == PlanStatus::Planned && chosen(i)).collect();
+    if due.is_empty() {
+        return Ok(());
+    }
+    let manifests = sync_assets(ws, ctx, log);
+    send_planned(pubs, ctx, &manifests, &due, &[], true, log).await
 }
 
 /// Passage de publication à l'heure (`--publish-due`, toutes les 15 minutes) : Instagram, X et
@@ -222,6 +256,9 @@ pub async fn run_publish_due(ws: &Workspace, mut log: Logger) -> Result<()> {
     let mut pubs = Publishers::new(ws)?;
     if !pubs.any() && !unlinked::possible(&ctx.studio, &ctx.games) {
         return Ok(());
+    }
+    if let Err(e) = catch_up_chosen(&mut pubs, &ctx, &mut log).await {
+        log.error(format!("Vidéos à leur date : {e:#}"));
     }
     due::publish_due(&mut pubs, &ctx, false, &mut log).await
 }
@@ -282,7 +319,7 @@ pub async fn generate_batch(ws: &Workspace, game_id: &str, count: usize, dry_run
     Ok(new_posts)
 }
 
-fn sync_assets(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> HashMap<String, Manifest> {
+pub(super) fn sync_assets(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> HashMap<String, Manifest> {
     let mut manifests = HashMap::new();
     // Les langues en pause n'ont rien à rendre.
     for (game, _) in ctx.games.iter().filter(|(g, _)| g.active) {

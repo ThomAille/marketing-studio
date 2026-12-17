@@ -10,8 +10,9 @@ use std::collections::{HashMap, HashSet};
 use super::super::config::{self, Game, Post};
 use super::super::state::{self, State, Status};
 use super::super::workspace::Workspace;
-use super::super::{approval, assets, plan, render, time, validate, voice};
+use super::super::{approval, assets, config::Studio, moment, plan, render, time, unlinked, validate, voice};
 use super::content::{self, published_at, Contents};
+use super::moment::{shown, PLAN_DAYS};
 use super::{check, check_project, context, load_meta, same_content, work_or_last, Note, FPS};
 
 // ---------------------------------------------------------------- liste
@@ -50,7 +51,7 @@ pub struct CalendarPost {
     pub image: Option<String>,
     pub caption: String,
     /// pending (écrite par Claude, attend l'accord de l'utilisateur : approval.rs), planned (validée,
-    /// dans la file d'attente), scheduled, published, failed, skipped.
+    /// dans la file d'attente), stock (validée, sans date : moment.rs), scheduled, published, failed, skipped.
     pub status: String,
     pub slot: Option<DateTime<Utc>>,
     /// Dans la file d'attente : le créneau libre qu'elle prendra si rien ne change.
@@ -60,6 +61,12 @@ pub struct CalendarPost {
     pub shown: bool,
     /// La dernière fois que ce contenu est sorti, dans une version d'avant.
     pub published: Option<DateTime<Utc>>,
+    /// En stock parce que sa date est passée sans que rien parte.
+    pub missed: Option<DateTime<Utc>>,
+    /// Où elle est sur le téléphone, envoyée depuis le stock.
+    pub phone: Option<String>,
+    /// L'utilisateur l'a programmée lui-même dans l'app du réseau.
+    pub outside: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -82,21 +89,26 @@ fn opening(caption: &str) -> String {
     line.chars().take(69).collect::<String>().trim_end().to_string() + "…"
 }
 
-/// Jusqu'où chercher le créneau d'une vidéo en attente.
-const PLAN_DAYS: i64 = 180;
+fn studio_tz(studio: Studio) -> Result<chrono_tz::Tz> {
+    time::parse_tz(&studio.timezone)
+}
 
 /// Le créneau que prendra chaque vidéo de la file d'attente, par id de post (Planning : plan.rs).
 fn planned_slots(ws: &Workspace, game: &Game, posts: &[Post], st: &State) -> HashMap<String, DateTime<Utc>> {
     let now = Utc::now();
-    let built = config::load_studio(ws)
-        .and_then(|s| time::parse_tz(&s.timezone))
-        .and_then(|tz| plan::build_plan(tz, &[(game.clone(), posts.to_vec())], st, now, now + Duration::days(PLAN_DAYS)));
+    let mut game = game.clone();
+    let built = config::load_studio(ws).and_then(studio_tz).and_then(|tz| {
+        moment::hold(ws, tz, &mut game);
+        plan::build_plan(tz, &[(game, posts.to_vec())], st, now, now + Duration::days(PLAN_DAYS))
+    });
     built.map(|p| p.items.into_iter().filter(|i| i.status == plan::PlanStatus::Planned).map(|i| (i.post_id, i.slot)).collect()).unwrap_or_default()
 }
 
 fn status_of(game: &Game, st: &State, post: &Post) -> &'static str {
-    match st.posts.get(&state::key(&game.id, &post.id)).and_then(|e| e.status) {
+    let entry = st.posts.get(&state::key(&game.id, &post.id));
+    match entry.and_then(|e| e.status) {
         None if approval::awaits(game, st, post) => "pending",
+        None if entry.and_then(|e| e.when).is_some_and(|w| w.shelved(Utc::now())) => "stock",
         None => "planned",
         Some(Status::Scheduled) => "scheduled",
         Some(Status::Published) => "published",
@@ -157,11 +169,12 @@ pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
                 // Une version plus récente du même contenu a sa fiche : en cours, sur le départ, ou sortie après.
                 "published" => {
                     !drafts.iter().any(|d| d.shown && contents.atelier(&d.id) == *root)
-                        && !statuses.iter().any(|(o, s, r)| r == root && o.id != p.id && (matches!(*s, "pending" | "planned" | "scheduled" | "failed") || published_at(&st, project, &o.id) > out))
+                        && !statuses.iter().any(|(o, s, r)| r == root && o.id != p.id && (matches!(*s, "pending" | "planned" | "stock" | "scheduled" | "failed") || published_at(&st, project, &o.id) > out))
                 }
                 // La version en cours de ce même post le dit déjà sur sa fiche (`leaving`).
                 _ => !drafts.iter().any(|d| d.shown && d.post_id.as_deref() == Some(&p.id)),
             };
+            let entry = st.posts.get(&state::key(project, &p.id));
             CalendarPost {
                 id: p.id.clone(),
                 hook: p.hook.clone(),
@@ -169,7 +182,10 @@ pub fn list(ws: &Workspace, project: &str) -> Result<Listing> {
                 image: p.scenes.first().map(|s| s.image.clone()),
                 caption: opening(&p.caption),
                 status: (*status).into(),
-                slot: st.posts.get(&state::key(project, &p.id)).and_then(|e| e.slot),
+                slot: entry.and_then(|e| e.slot),
+                missed: entry.and_then(|e| e.when).filter(|_| *status == "stock").and_then(|w| w.missed(Utc::now())),
+                phone: entry.and_then(|e| e.phone.clone()),
+                outside: entry.is_some_and(unlinked::is_outside),
                 planned: slots.get(&p.id).copied().filter(|_| *status == "planned"),
                 validated_at: drafts.iter().find(|d| d.post_id.as_deref() == Some(&p.id)).and_then(|d| d.validated_at),
                 shown,
@@ -199,7 +215,7 @@ fn version_states(meta: &super::Meta, id: &str, posts: &[Post], contents: &Conte
     for p in posts.iter().filter(|p| contents.post(&p.id) == contents.atelier(id)) {
         let state = match status_of(game, st, p) {
             "published" => "published",
-            "planned" | "scheduled" => "validated",
+            "planned" | "stock" | "scheduled" => "validated",
             _ => continue,
         };
         if let Some(v) = meta.versions.iter().rev().find(|v| content::same_post(&v.post, p)) {
@@ -278,6 +294,16 @@ pub struct Detail {
     pub status: Option<String>,
     /// Quand ce post part (créneau pris ou à prendre), ou est parti.
     pub slot: Option<DateTime<Utc>>,
+    /// Le moment choisi (moment.rs) : « maintenant », « stock » ou une date ; absent : le prochain créneau libre.
+    pub when: Option<moment::When>,
+    /// Sa date est passée sans que rien parte : elle est revenue en stock.
+    pub missed: Option<DateTime<Utc>>,
+    /// Le prochain créneau libre, et celui de la fin de la file (là où l'app publie seule).
+    pub free: Option<DateTime<Utc>>,
+    pub last: Option<DateTime<Utc>>,
+    /// Où elle est sur le téléphone ; l'utilisateur l'a programmée lui-même dans l'app du réseau.
+    pub phone: Option<String>,
+    pub outside: bool,
     /// La dernière fois que ce contenu est sorti, et le post de cette sortie.
     pub published: Option<DateTime<Utc>>,
     pub published_post: Option<String>,
@@ -355,6 +381,11 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
     let contents = Contents::of(&posts, &content::all(ws, project));
     let out = posts.iter().filter(|p| contents.post(&p.id) == contents.atelier(id)).filter_map(|p| published_at(&st, project, &p.id).map(|t| (t, p.id.clone()))).max();
     let states = version_states(&meta, id, &posts, &contents, &st, &game);
+    let moment = match (&post, config::load_studio(ws).and_then(studio_tz)) {
+        (Some(work), Ok(tz)) if meta.model.is_none() => shown(ws, tz, &game, &posts, &st, &meta, work, Utc::now()),
+        _ => Default::default(),
+    };
+    let entry = saved.and_then(|s| st.posts.get(&state::key(project, &s.id)));
     let music = crate::engine::music::content_key(ws, project, id).ok().and_then(|k| crate::engine::music::load(ws).picks.remove(&k));
     Ok(Detail {
         id: id.to_string(),
@@ -365,7 +396,13 @@ pub fn detail(ws: &Workspace, project: &str, id: &str) -> Result<Detail> {
         },
         in_sync: matches!((&post, saved), (Some(w), Some(s)) if content::same_post(w, s)),
         status: saved.map(|s| status_of(&game, &st, s).to_string()),
-        slot: saved.and_then(|s| st.posts.get(&state::key(project, &s.id)).and_then(|e| e.slot).or_else(|| planned_slots(ws, &game, &posts, &st).remove(&s.id))),
+        slot: saved.and_then(|s| entry.and_then(|e| e.slot).or_else(|| planned_slots(ws, &game, &posts, &st).remove(&s.id))),
+        when: moment.when,
+        missed: moment.missed,
+        free: moment.free,
+        last: moment.last,
+        phone: entry.and_then(|e| e.phone.clone()),
+        outside: entry.is_some_and(unlinked::is_outside),
         published: out.as_ref().map(|(t, _)| *t),
         published_post: out.map(|(_, p)| p),
         awaiting: saved.is_some_and(|s| approval::awaits(&game, &st, s)),

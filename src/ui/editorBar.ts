@@ -28,7 +28,7 @@ export type Bar = {
   /** Sélecteur de versions, boutons annuler/rétablir : déjà en HTML. */
   versions?: string;
   undo?: string;
-  /** Le bouton « Faire une story » : ses attributs (`data-story-from=…`, `disabled`, `title`) ; absent pour une story. */
+  /** « Faire une story ▾ » (storyMenu) ; absent pour une story. */
   story?: string;
   /** Les entrées du menu ⋯ (boutons `.ed-item`). */
   more: string;
@@ -55,7 +55,7 @@ export function edBar(b: Bar) {
     ${stepChip(b.step, b.stepDetail)}
     <span class="bar-spacer"></span>
     ${b.versions ?? ''}${b.undo ?? ''}
-    ${b.story ? `<button class="ghost small ed-story" ${b.story}>${icon('phone', 14)} Faire une story</button>` : ''}
+    ${b.story ?? ''}
     ${menu('more', `<span class="ghost icon-btn" title="Autres actions">${icon('more', 16)}</span>`, b.more, '', b.openMenu === 'more')}
     ${b.validate}`;
 }
@@ -64,22 +64,35 @@ export function edBar(b: Bar) {
 export const menu = (id: string, summary: string, body: string, cls = '', open = false) =>
   `<details class="ed-menu ${cls}" data-ed-menu="${id}" ${open ? 'open' : ''}><summary>${summary}</summary><div class="ed-pop">${body}</div></details>`;
 
+/**
+ * « Faire une story ▾ » d'un contenu : Iris la raconte (accroche, narration avec le post en partage, action), ou l'app
+ * reprend le contenu tel quel, tout de suite (`asIs` dit ce que ça donne). `share` : il est sur Instagram, la story peut le
+ * montrer en partage. `off` : pourquoi ce n'est pas encore possible.
+ */
+export const storyMenu = (key: string, asIs: string, share: boolean, off = '') =>
+  off
+    ? `<button class="ghost small ed-story" disabled title="${esc(off)}">${icon('phone', 14)} Faire une story</button>`
+    : menu('story', `<span class="ghost small ed-story" title="Une story Instagram à partir de ce contenu, qui ne change pas">${icon('phone', 14)} Faire une story ${icon('chevronDown', 12)}</span>`,
+        `<span class="ed-pop-label">À partir de ce contenu</span>
+        ${whenOption(`data-story-from="${esc(key)}" data-story-tell="${share ? 'partage' : ''}"`, 'La raconter avec Iris', `une accroche, une petite histoire${share ? ' avec ton post en partage' : ''}, une action : elle l’écrit, tu retouches`)}
+        ${whenOption(`data-story-from="${esc(key)}"`, 'Le reprendre tel quel', `${asIs} : tout de suite, sans Iris`)}`, 'right');
+
 export const item = (attrs: string, ic: IconName, label: string, cls = '') => `<button class="ed-item ${cls}" ${attrs}>${icon(ic, 14)} ${esc(label)}</button>`;
 
-/** Le bouton principal « Valider · mar. 15 déc. 10:00 ▾ » (il dit quand ça part) et son menu : le moment, puis Valider. */
+/** Le bouton principal « Valider · 15 déc. 10:00 ▾ » (il dit quand ça part) ; son menu : les moments possibles (when.ts). */
 export const validateMenu = (body: string, disabled = false, when = '') =>
   disabled
     ? `<button class="primary small" disabled>${icon('check', 14)} Valider</button>`
     : menu('validate', `<span class="primary small ed-validate">${icon('check', 14)} Valider${when ? `<span class="ed-validate-when"> · ${esc(when)}</span>` : ''} ${icon('chevronDown', 13)}</span>`, `<span class="ed-pop-label">Valider et programmer</span>${body}`, 'right');
 
-/** Une option du menu Valider : un clic valide pour ce moment. */
-export const whenOption = (attrs: string, label: string, hint: string) =>
-  `<button class="ed-when" ${attrs}><strong>${esc(label)}</strong><span class="hint">${esc(hint)}</span></button>`;
+/** Une option du menu Valider : un clic valide pour ce moment. `on` : celui choisi dans Publication. */
+export const whenOption = (attrs: string, label: string, hint: string, on = false) =>
+  `<button class="ed-when ${on ? 'on' : ''}" ${attrs}><strong>${esc(label)}</strong><span class="hint">${esc(hint)}</span></button>`;
 
-/** « À une date précise » : un champ et Valider. */
-export const whenAt = (formAttr: string, value: string) =>
-  `<form class="ed-when ed-when-at" ${formAttr}><strong>À une date précise</strong>
-    <span class="ed-when-row"><input type="datetime-local" name="at" value="${esc(value)}" required /><button class="primary small" type="submit">${icon('check', 13)} Valider</button></span></form>`;
+/** « À une date précise » : un champ et son bouton. */
+export const whenAt = (formAttr: string, value: string, button = 'Valider', extra = '', off = false, label = 'À une date précise') =>
+  `<form class="ed-when ed-when-at" ${formAttr} novalidate><strong>${esc(label)}</strong>
+    <span class="ed-when-row"><input type="datetime-local" name="at" value="${esc(value)}" ${extra} aria-label="Date et heure" /><button class="small ${button === 'Valider' ? 'primary' : ''}" type="submit" ${off ? 'disabled' : ''}>${icon('check', 13)} ${esc(button)}</button></span></form>`;
 
 /** Ferme les menus ouverts au clic ailleurs, à Échap, et quand on choisit une entrée. */
 export function initEdMenus() {

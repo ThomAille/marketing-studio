@@ -31,7 +31,7 @@ import './styles/models.css';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { api } from './ui/api';
-import { atelierRouteChanged, initAtelier, renderAtelier, suspendAtelier } from './ui/atelier';
+import { atelierRouteChanged, initAtelier, reloadAtelier, renderAtelier, suspendAtelier } from './ui/atelier';
 import { carouselRouteChanged, carouselShown, renderCarousel } from './ui/carousel';
 import { initCarousel } from './ui/carouselEvents';
 import { identityRouteChanged, initIdentity, renderIdentity } from './ui/identity';
@@ -46,6 +46,8 @@ import { initTri } from './ui/tri';
 import { initSelectMenu } from './ui/selectMenu';
 import { makesVideos } from './ui/kinds';
 import { initPosts } from './ui/posts';
+import { initStock } from './ui/stock';
+import { initWhen } from './ui/when';
 import { createRouteChanged, createShown, initCreate, renderCreate } from './ui/create';
 import { boardView, initBoard } from './ui/board';
 import { initColumns } from './ui/columns';
@@ -352,6 +354,11 @@ initDrafts(
   (gameId) => (app.projects.find((x) => x.id === gameId)?.sites ?? []).filter((s) => s.kind === 'blog'),
   () => rerender(),
 );
+initWhen(refresh);
+initStock(async () => {
+  await refresh();
+  await reloadAtelier();
+}, renderAll);
 initToday();
 initTri();
 initSelectMenu();

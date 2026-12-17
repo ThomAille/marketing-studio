@@ -114,6 +114,13 @@ pub async fn schedule(
         .and_then(|e| e.direct.get("youtube").filter(|d| matches!(d.state, DirectState::Scheduled | DirectState::Draft) && d.account == account).cloned());
     let draft = |p: &str| super::manual::is_draft(studio, game, p);
     for p in config::auto_platforms(studio, game) {
+        // Projet publié à la main : rien ne part d'ici, même sur un réseau relié.
+        if game.publishes_by_hand() {
+            if unlinked::VIDEO_NETWORKS.contains(&p.as_str()) {
+                direct.insert(p, unlinked::entry(&account));
+            }
+            continue;
+        }
         match p.as_str() {
             "youtube" if previous.is_some() => {
                 direct.insert(p, previous.clone().expect("vérifié juste avant"));
@@ -182,6 +189,10 @@ pub async fn schedule(
         e.results.clear();
         e.last_error = error.clone();
     })?;
+    if game.publishes_by_hand() {
+        log.info(format!("Programmé : {k} le {} — à publier toi-même sur {}", local(tz, slot), labels(&platforms)));
+        return Ok(());
+    }
     let mut routes = Vec::new();
     match direct.get("youtube") {
         Some(d) if d.manual => routes.push("YouTube en brouillon privé, à publier depuis YouTube Studio".to_string()),
@@ -220,7 +231,7 @@ pub async fn send_tiktok_drafts(pubs: &mut Publishers<'_>, tz: Tz, daily: bool, 
         if entry.status != Some(Status::Scheduled) {
             continue;
         }
-        let Some(d) = entry.direct.get("tiktok").filter(|d| d.state == DirectState::Waiting) else {
+        let Some(d) = entry.direct.get("tiktok").filter(|d| d.state == DirectState::Waiting && !d.unlinked) else {
             continue;
         };
         let Some(slot) = entry.slot else { continue };

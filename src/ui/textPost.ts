@@ -11,12 +11,11 @@ import { draftList } from './drafts';
 import { beforeFormatChange } from './formatSwitch';
 import { addFiles, EXTENSIONS, onMediaDropped } from './media';
 import { closePicker, openPicker } from './mediaPicker';
-import { makesVideos } from './kinds';
 import { netName } from './posts';
 import { app, currentProject, toast } from './state';
-import { shortDay } from './format';
 import { textPublishTab } from './publishTab';
-import { addTwin, alsoValidated, sendToPhone } from './twins';
+import { addTwin, sendToPhone } from './twins';
+import { whenHooks } from './when';
 import { checks, checksHint, preview, textBar, textEmptyChat, textPubHead, textTab, textTabs, textWork } from './textPostView';
 
 /**
@@ -96,7 +95,7 @@ export function renderTextPost() {
   paint($('#tp-bar'), textBar(p, d, T.confirmRemove));
   paintPreview(d, text);
   const side = $('#tp-side');
-  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? `${textPubHead(d)}${textPublishTab(p, d, text, makesVideos(p.formats))}` : textTab(d, text)}`);
+  if (!typing(side)) paint(side, `${textTabs(T.tab)}${T.tab === 'pub' ? `${textPubHead(d)}${textPublishTab(p, d, text)}` : textTab(d, text)}`);
   else if (T.buffer === null) {
     // Claude a réécrit le post pendant que le champ avait la main : le nouveau texte s'y met.
     const area = side!.querySelector<HTMLTextAreaElement>('[data-tp-text]');
@@ -138,7 +137,7 @@ async function persist(d: Draft) {
   }
 }
 
-async function setting(d: Draft, field: 'title' | 'channel' | 'slot', value: string) {
+async function setting(d: Draft, field: 'title' | 'channel', value: string) {
   try {
     if (T.buffer !== null) await persist(d);
     await carouselApi.settings(d.gameId, d.id, { [field]: value });
@@ -195,7 +194,6 @@ async function onClick(t: HTMLElement) {
     T.tab = tab;
     return renderTextPost();
   }
-  if (t.closest('[data-tp-slot-free]')) return void setting(d, 'slot', '');
   const twin = t.closest<HTMLElement>('[data-twin-add]')?.dataset.twinAdd;
   const phone = t.closest<HTMLButtonElement>('[data-phone-send]');
   if ((twin || phone || t.closest('[data-open-post]')) && T.buffer !== null) await persist(d);
@@ -242,19 +240,6 @@ async function onClick(t: HTMLElement) {
   }
 }
 
-/** « Valider » à une date précise, depuis le menu de la barre. */
-async function validateAt(d: Draft, at: string) {
-  try {
-    if (T.buffer !== null) await persist(d);
-    await api.draftStatus(d.gameId, d.id, 'ready', at, null);
-    const [day, time] = at.split('T');
-    toast((d.auto ? `Validé : Iris le publie sur ${netName(d.channel)} le ${shortDay(day)} à ${time}` : `Validé : à publier le ${shortDay(day)} à ${time}`) + alsoValidated(d));
-    await hooks.refresh();
-  } catch (e) {
-    fail(e);
-  }
-}
-
 export async function initTextPost(refresh: () => Promise<void>, rerender: () => void) {
   hooks.refresh = refresh;
   hooks.rerender = rerender;
@@ -270,14 +255,16 @@ export async function initTextPost(refresh: () => Promise<void>, rerender: () =>
     const d = openDraft();
     if (d && t.matches('.tp-work [data-tp-text]')) typed(d, t.value);
   });
-  // Changer de format : le texte en cours de frappe s'enregistre d'abord.
-  beforeFormatChange(async () => {
+  // Changer de format, ou valider : le texte en cours de frappe s'enregistre d'abord.
+  const settle = async () => {
     const d = openDraft();
     if (d && T.buffer !== null) {
       window.clearTimeout(saveTimer);
       await persist(d);
     }
-  });
+  };
+  beforeFormatChange(settle);
+  whenHooks.before.push(settle);
   // Une image glissée sur l'app pendant que le post est ouvert devient son image.
   onMediaDropped((project, files) => {
     const d = openDraft();
@@ -286,17 +273,9 @@ export async function initTextPost(refresh: () => Promise<void>, rerender: () =>
   });
   root.addEventListener('change', (ev) => {
     const t = ev.target as HTMLInputElement;
-    const field = t.dataset.tpSet as 'title' | 'channel' | 'slot' | undefined;
+    const field = t.dataset.tpSet as 'title' | 'channel' | undefined;
     const d = openDraft();
     if (d && field && t.closest('.tp-work')) void setting(d, field, t.value);
-  });
-  root.addEventListener('submit', (ev) => {
-    const form = ev.target as HTMLFormElement;
-    const d = openDraft();
-    if (!d || !form.matches('.tp-work [data-tp-validate-at]')) return;
-    ev.preventDefault();
-    const at = (form.elements.namedItem('at') as HTMLInputElement).value;
-    if (at) void validateAt(d, at);
   });
   root.addEventListener('focusout', (ev) => {
     const d = openDraft();

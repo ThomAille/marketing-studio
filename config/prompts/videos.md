@@ -50,6 +50,7 @@ Modifier une vidéo, c'est en faire une nouvelle version, même déjà publiée 
 ```
 
 - `hook` : l'accroche, 70 caractères au plus, affichée sur la scène 1. `*mot*` le met en valeur (valable dans tous les textes à l'écran).
+- Les textes des scènes racontent une chose, dans l'ordre d'un modèle du skill copywriting, choisi d'après ce que sait la personne qui regarde : AIDA si elle ne connaît pas encore le projet (l'accroche, une situation où elle se reconnaît, ce que ça change pour elle, une action), PAS si elle vit déjà le problème (le problème, ce qu'il coûte, la solution), BAB pour un avant/après. Une histoire vécue ou une coulisse garde son fil. La vidéo tient la promesse de l'accroche et ne demande qu'une action.
 - `scenes` : 2 à 6. La première n'a pas de `text`. L'app ajoute l'écran de fin (2,7 s), dont le titre et les lignes viennent d'Identité.
 - `template` : le montage (§ 4). `style` : les écrans (§ 5). `layout` : les retouches de cette vidéo seule (§ 6). `cover` : la couverture du Reel (§ 7).
 - `voice` : `true` ou `false` pour forcer ou retirer la voix off, si le projet en a une.

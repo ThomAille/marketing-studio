@@ -9,7 +9,9 @@ import { icon } from './icons';
 import { carouselApi } from './carouselApi';
 import { openCarousel } from './carouselState';
 import { onRefsClick } from './slideRefs';
-import { alsoValidated } from './twins';
+import { applyWhen, postMoment } from './when';
+import { sendChat, setChatContext } from './chat';
+import { chat } from './chatState';
 
 /** Où publier à la main, réseau par réseau. */
 export const COMPOSE: Record<string, string> = {
@@ -49,10 +51,12 @@ export function postLine(d: Draft, today: string, nowMs = Date.now()) {
   if (d.status === 'done') return { tone: 'pub', text: 'Publié' };
   if (d.status === 'ready') {
     if (d.error) return { tone: 'hand', text: 'Envoi arrêté' };
+    if (d.when === 'stock') return { tone: 'prog', text: 'En stock' };
+    if (d.outside) return { tone: 'prog', text: `Programmé dans ${netName(d.channel)}` };
     if (d.auto) return past ? { tone: 'prog', text: d.sending ? 'Envoi en cours' : d.note ? 'Nouvel essai sous 15 min' : 'Part dans quelques minutes' } : { tone: 'prog', text: 'Iris le publie' };
     return past ? { tone: 'hand', text: `À publier sur ${netName(d.channel)}` } : { tone: 'prog', text: 'Validé' };
   }
-  return past ? { tone: 'hand', text: 'À valider, en retard' } : { tone: 'val', text: d.localDate ? 'À valider' : 'À valider · sans créneau' };
+  return past ? { tone: 'hand', text: 'À valider, en retard' } : { tone: 'val', text: d.localDate ? 'À valider' : d.when === 'stock' ? 'À valider · pour le stock' : d.when ? 'À valider · part aussitôt' : 'À valider · sans créneau' };
 }
 
 // ------------------------------------------------------------------ état
@@ -99,7 +103,7 @@ const phoneLine = (d: Draft) =>
  * tant que tu n'as pas dit « C'est publié » ou « Retirer » : l'app ne peut pas savoir qu'ils sont partis.
  */
 export const duePosts = (drafts: Draft[], today: string) =>
-  drafts.filter((d) => d.post && d.status === 'ready' && !goesAlone(d) && d.slot && (d.localDate ?? '') <= today);
+  drafts.filter((d) => d.post && d.status === 'ready' && !goesAlone(d) && !d.outside && d.slot && (d.localDate ?? '') <= today);
 
 /** Ce qui se dit d'un post à publier toi-même : sorte, stickers, téléphone, musique. */
 export function handDetails(d: Draft) {
@@ -120,6 +124,7 @@ export function handTools(d: Draft, withCopy = true) {
           ${d.format === 'story' ? `<button class="small" data-post="images|${k}">${icon('download', 13)} Images</button>` : ''}
           ${hasVisual(d) ? `<button class="small" data-post="phone|${k}" ${S.busy.has(postKey(d)) ? 'disabled' : ''} title="Ses images dans Photos, album « Marketing Studio »">${icon('phone', 13)} ${d.phone ? 'Renvoyer' : 'Sur le téléphone'}</button>` : ''}
           ${COMPOSE[d.channel] ? `<button class="small" data-post="open|${k}">Ouvrir ${esc(netName(d.channel))}</button>` : ''}
+          <button class="ghost small" data-post="stock|${k}" title="Il reste validé, sans date : tu le retrouves en haut de Contenus">Remettre en stock</button>
           <button class="ghost small" data-post="withdraw|${k}" title="Il revient en brouillon et ne t’attend plus ici">Retirer</button>`;
 }
 
@@ -137,25 +142,33 @@ type Deps = {
   openAtelier: (projectId: string) => void;
 };
 
+/** Le premier message à Iris quand on lui demande de raconter un contenu en story (ses consignes : carousel/storytelling.rs). */
+const tellText = (share: boolean) => `Raconte ce contenu en story : une accroche, une narration${share ? ' avec le post en partage' : ''}, puis une action. Écris directement une première version.`;
+
 export function initPosts(deps: Deps) {
   const find = (k: string) => deps.drafts().find((d) => postKey(d) === k);
   document.addEventListener('click', async (ev) => {
     const t = ev.target as HTMLElement;
     if (onRefsClick(t, deps.rerender)) return;
-    // « Faire une story » (menu ⋯ des éditeurs) : la story naît à part, et s'ouvre dans son éditeur.
+    // « Faire une story ▾ » (editorBar.ts, storyMenu) : la story naît à part, et s'ouvre dans son éditeur.
     const story = t.closest<HTMLElement>('[data-story-from]');
     if (story) {
       const v = story.dataset.storyFrom!;
       const [pid, source] = [v.slice(0, v.indexOf('|')), v.slice(v.indexOf('|') + 1)];
       story.closest('details')?.removeAttribute('open');
+      const tell = story.dataset.storyTell !== undefined;
       try {
-        const id = await api.storyFrom(pid, source);
+        const { id, context } = await api.storyFrom(pid, source);
+        // La conversation passe à la story avant que son éditeur s'ouvre (comme create.ts).
+        if (tell) await setChatContext(context);
         // Depuis le volet du Planning : il se ferme, l'éditeur de la story prend sa place.
         story.closest('#drawer')?.querySelector<HTMLElement>('[data-action="close"]')?.click();
         await deps.changed();
         showIn(pid, id);
         deps.openAtelier(pid);
-        deps.toast('Story créée à partir du contenu : retouche-la, puis valide-la');
+        if (!tell) deps.toast('Story créée à partir du contenu : retouche-la, puis valide-la');
+        else if (chat.context === context && !chat.busy) void sendChat(tellText(story.dataset.storyTell === 'partage'));
+        else deps.toast('Iris répond dans une autre conversation : quand elle a fini, demande-lui ici de raconter la story');
       } catch (e) {
         deps.toast(String(e), 'error');
       }
@@ -229,13 +242,10 @@ export function initPosts(deps: Deps) {
         deps.openAtelier(gameId);
         return;
       } else {
+        // Valider pour le moment qu'il a, ou le garder sans date : les mêmes gestes que dans son éditeur (when.ts).
+        if (action === 'validate' || action === 'stock') return void applyWhen(postMoment(d), action === 'stock' ? 'stock' : null, true);
         S.busy.add(k);
-        if (action === 'validate') {
-          await api.draftStatus(gameId, id, 'ready', d.slot, null);
-          const at = d.localDate ? `le ${shortDay(d.localDate)} à ${d.localTime}` : '';
-          deps.toast((d.auto ? `Validé : Iris le publie sur ${netName(d.channel)} ${at}` : `Validé : à publier ${at}`) + alsoValidated(d));
-        } else if (action === 'undo') await api.draftStatus(gameId, id, 'draft', null, null);
-        else if (action === 'withdraw') {
+        if (action === 'withdraw') {
           await api.draftStatus(gameId, id, 'draft', d.slot, null);
           deps.toast(`« ${cleanTitle(d.title, d.format)} » est revenu en brouillon : il ne partira pas`);
         }

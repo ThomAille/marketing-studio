@@ -116,6 +116,10 @@ export const dateShort = (iso: string | null) =>
 export const todayIso = (nowIso: string) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(nowIso));
 
+/** Une date telle qu'un champ « date et heure » la veut, à l'heure du studio : « 2026-12-18T18:00 ». */
+export const localInput = (iso: string) =>
+  `${todayIso(iso)}T${new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso))}`;
+
 /** Quand, en court : « à l’instant », « 14:05 » (aujourd’hui), « hier », « 11 déc. ». */
 export const dateAgo = (iso: string | null) => {
   if (!iso) return '';

@@ -22,7 +22,9 @@ pub mod model;
 pub mod raster;
 pub mod render;
 pub mod shapes;
+pub mod shared;
 pub mod story;
+pub mod storytelling;
 mod video;
 
 pub use detail::{detail, make_free, previews, swatches, Detail, Swatch};

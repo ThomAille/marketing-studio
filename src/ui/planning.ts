@@ -1,7 +1,7 @@
 import { listen } from '@tauri-apps/api/event';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { api, type Item, type RunSummary } from './api';
-import { addDays, esc, plainHook, setTimezone, todayIso } from './format';
+import { PLATFORM_LABEL, addDays, esc, plainHook, setTimezone, todayIso } from './format';
 import { icon } from './icons';
 import { app, currentMonth, loadCore, loadMonth, rerender, toast } from './state';
 import { alertsView, drawerView, logView, skippedView, videoTodoRows, type VideoTodo } from './views';
@@ -9,6 +9,7 @@ import { draftList } from './drafts';
 import { lanesView, rangeTitle, weekChips, weekSummary } from './lanes';
 import { inMonth, monthSpanLabel, monthTitle, monthView } from './month';
 import { shortName } from './shell';
+import { videoLeaves, whenMenu } from './when';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -20,7 +21,7 @@ const allItems = (): Item[] => [
 ];
 const findItem = (key: string) => allItems().find((i) => i.key === key) ?? null;
 
-/** Formulaires « C'est publié » ouverts : clé du post → adresse du Reel en cours de saisie (gardée au rafraîchissement). */
+/** Formulaires « C'est publié » ouverts : `<clé du post>|<réseau>` → adresse du post en cours de saisie (gardée au rafraîchissement). */
 const byHand = new Map<string, string>();
 
 const homeShort = (path: string) => path.replace(/^\/Users\/[^/]+/, '~');
@@ -102,6 +103,17 @@ const resending = new Set<string>();
 /** Champs « adresse du post X » ouverts (publié par toi) : clé du post → adresse en cours de saisie. */
 const xHand = new Map<string, string>();
 
+/** « Changer le moment » d'une vidéo pas encore partie (when.ts) ; ses traductions suivent la langue principale. */
+function itemWhen(item: Item): string {
+  const p = app.projects.find((x) => x.id === item.gameId);
+  if (!p || item.locale || !(item.status === 'planned' || item.status === 'scheduled' || item.status === 'failed')) return '';
+  const queue = p.validation === 'auto';
+  return whenMenu({
+    gameId: p.id, id: item.postId, format: 'video', state: 'validated', when: queue && item.status === 'planned' ? null : item.slot, queue, back: !queue, ...videoLeaves(p),
+    outside: Object.values(item.direct).some((d) => d.unlinked && d.state === 'scheduled'),
+  });
+}
+
 /** `force` : redessine même si la vidéo de la fiche joue (un geste de l'utilisateur). */
 export function renderDrawer(force = false) {
   const drawer = $('#drawer');
@@ -116,7 +128,7 @@ export function renderDrawer(force = false) {
   const video = drawer.querySelector('video');
   if (!force && video && !video.paused && drawer.dataset.key === item.key) return;
   drawer.dataset.key = item.key;
-  drawer.innerHTML = drawerView(item, app.rendering.has(item.key), projectPlatforms(item), resending.has(item.key), xHand.get(item.key));
+  drawer.innerHTML = drawerView(item, app.rendering.has(item.key), projectPlatforms(item), resending.has(item.key), xHand.get(item.key), itemWhen(item));
 }
 
 function showLog(lines: string[]) {
@@ -344,13 +356,14 @@ export function initPlanning(refresh: () => Promise<void>) {
     const key = form.dataset.byHandForm;
     if (!key) return;
     ev.preventDefault();
-    const item = findItem(key);
+    const [itemKey, net] = key.split('|');
+    const item = findItem(itemKey);
     if (!item) return;
     const url = (byHand.get(key) ?? '').trim();
     try {
-      await api.markInstagramPublished(item.unit, item.postId, url || null);
+      await api.markPublished(item.unit, item.postId, net, url || null);
       byHand.delete(key);
-      toast(`« ${plainHook(item.hook)} » est publié sur Instagram`);
+      toast(`« ${plainHook(item.hook)} » est publié sur ${PLATFORM_LABEL[net] ?? net}`);
     } catch (e) {
       toast(String(e), 'error');
       return;

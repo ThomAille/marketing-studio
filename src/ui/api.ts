@@ -312,6 +312,12 @@ export type Draft = {
   localDate: string | null;
   localTime: string | null;
   planned: boolean;
+  /** À la place d'une heure : « stock », ou « maintenant » dès qu'il est validé (when.ts). */
+  when: string | null;
+  /** Le prochain créneau libre qu'il prendrait (null : le projet n'en a pas pour lui). */
+  free: string | null;
+  /** Programmé par l'utilisateur dans l'app du réseau, à l'heure de `slot`. */
+  outside: boolean;
   caption: string;
   /** `image` : comme le brouillon la désigne ; `imagePrompt` : ce qu'elle montre (consigne de Codex) ; `imageSrc` : le fichier, s'il existe. */
   slides: { kicker: string; title: string; body: string; image: string | null; imagePrompt: string; imageSrc: string | null }[];
@@ -468,8 +474,9 @@ export const api = {
   markXPublished: (key: string, url: string | null) => invoke<void>('mark_x_published', { key, url }),
   /** Copie la vidéo rendue dans ~/Downloads ; renvoie son chemin. */
   downloadVideo: (gameId: string, postId: string, slot: string | null) => invoke<string>('download_video', { gameId, postId, slot }),
-  markInstagramPublished: (gameId: string, postId: string, url: string | null) =>
-    invoke<void>('mark_instagram_published', { gameId, postId, url }),
+  /** « C'est publié » d'une vidéo publiée à la main sur ce réseau. */
+  markPublished: (gameId: string, postId: string, network: string, url: string | null) =>
+    invoke<void>('mark_published', { gameId, postId, network, url }),
   runNow: () => invoke<void>('run_daily_now'),
   installSchedule: () => invoke<void>('install_schedule'),
   uninstallSchedule: () => invoke<void>('uninstall_schedule'),
@@ -502,7 +509,7 @@ export const api = {
   /** Change le format d'un post (text, image, carousel, story) : son texte, sa photo et sa conversation le suivent. */
   postFormat: (gameId: string, id: string, format: string) => invoke<void>('post_format', { gameId, id, format }),
   /** « Faire une story » à partir d'un contenu (`video:<unité>/<post>` ou l'identifiant d'un post) ; renvoie la story. */
-  storyFrom: (gameId: string, source: string) => invoke<string>('story_from', { gameId, source }),
+  storyFrom: (gameId: string, source: string) => invoke<{ id: string; context: string }>('story_from', { gameId, source }),
   postAddNetwork: (gameId: string, id: string, network: string) => invoke<string>('post_add_network', { gameId, id, network }),
   postToPhone: (gameId: string, id: string) => invoke<string>('post_to_phone', { gameId, id }),
   /** L'image d'un post texte ; null la retire. */

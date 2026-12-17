@@ -102,6 +102,7 @@ fn from_post(ws: &Workspace, project: &str, id: &str, tz: chrono_tz::Tz) -> Resu
 }
 
 /// Fait une story à partir d'un contenu (`video:<unité>/<post>` ou l'identifiant d'un post) ; renvoie son identifiant.
+/// Claude la raconte ensuite si l'utilisateur l'a demandé (carousel/storytelling.rs), en partant de cette copie.
 pub fn story_from(ws: &Workspace, project: &str, source: &str) -> Result<String> {
     let studio = config::load_studio(ws)?;
     if !studio.games.iter().any(|g| g == project) {
@@ -187,6 +188,43 @@ mod tests {
         assert!(texts(&story.slides[3]).contains(&"La suite sur le profil".to_string()), "{:?}", texts(&story.slides[3]));
         assert_eq!(drafts::field(&ws, &p, &id, "slot"), None, "sans heure, la story prend le prochain créneau libre");
         assert!(story_from(&ws, &p, &id).is_err(), "pas de story à partir d'une story");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// Racontée (méthode ANA), la story montre le post en partage : sa vraie couverture, et les consignes pour Claude.
+    #[test]
+    fn a_told_story_shows_the_post_it_shares() {
+        use crate::engine::carousel::{guide, shared};
+        let (ws, p, tmp) = project("partage");
+        let made = super::super::create(&ws, &p, "carousel", Some("instagram"), Some("Cinq erreurs"), None).unwrap();
+        let design = Design { ratio: "4:5".into(), slides: vec![slide("Cinq erreurs"), slide("La première")], model: None };
+        carousel::save(&ws, &p, &made.id, &design, Some("Légende"), None).unwrap();
+        let id = story_from(&ws, &p, &made.id).unwrap();
+
+        let game = config::load_game(&ws, &p).unwrap();
+        let cover = shared::cover(&ws, &game, &shared::picture(&made.id)).expect("la couverture se dessine");
+        assert_eq!(image::image_dimensions(&cover).unwrap(), (1080, 1350));
+        assert_eq!(shared::cover(&ws, &game, &shared::picture(&made.id)).as_ref(), Some(&cover), "gardée tant que le post ne change pas");
+        carousel::save(&ws, &p, &made.id, &Design { slides: vec![slide("Six erreurs")], ..design }, None, None).unwrap();
+        assert_ne!(shared::cover(&ws, &game, &shared::picture(&made.id)), Some(cover.clone()));
+        assert!(!cover.exists(), "l'ancienne est partie");
+        assert!(shared::cover(&ws, &game, "@post/absent").is_none() && shared::cover(&ws, &game, "@post/../x").is_none());
+
+        let (mut told, _) = carousel::load(&ws, &p, &id).unwrap();
+        told.slides[1].sticker = Some(story::Sticker { kind: "partage".into(), post: made.id.clone(), text: "Six erreurs".into(), ..Default::default() });
+        carousel::save(&ws, &p, &id, &told, None, None).unwrap();
+        let d = carousel::detail(&ws, &p, &id, "asset://localhost/").unwrap();
+        assert!(d.slides[1].contains("b-sticker k-publication") && d.slides[1].contains("partages"), "{}", d.slides[1]);
+        assert_eq!(d.from.as_deref(), Some(made.id.as_str()));
+        assert_eq!(drafts::one(&ws, &p, &id).unwrap().stickers, ["Écran 2 : post partagé « Six erreurs » : ouvre-le dans Instagram, avion › Ajouter à ta story, puis cet écran en photo, derrière lui"]);
+
+        let rules = guide::rules(&ws, &p, &id);
+        assert!(rules.contains("ACCROCHE") && rules.contains(&format!("drafts/{}.slides.json", made.id)) && rules.contains(&format!("@post/{}", made.id)));
+        let text = super::super::create(&ws, &p, "text", Some("linkedin"), None, None).unwrap();
+        let copy = crate::engine::copywriting::RULE;
+        assert!(!rules.contains(copy), "une story a sa méthode");
+        assert!(guide::rules(&ws, &p, &made.id).contains(copy) && super::super::guide::text(&ws, &p, &text.id).contains(copy));
+        assert!(shared::on_instagram(&ws, &p, &text.id).is_none(), "un post LinkedIn ne se partage pas sur Instagram");
         let _ = fs::remove_dir_all(&tmp);
     }
 
