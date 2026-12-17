@@ -25,6 +25,11 @@ pub struct Detail {
     pub local_date: Option<String>,
     pub local_time: Option<String>,
     pub planned: bool,
+    /// Son moment (moment.rs) : « stock » ou « maintenant », le prochain créneau libre, et s'il est programmé
+    /// par l'utilisateur dans l'app du réseau.
+    pub when: Option<String>,
+    pub free: Option<String>,
+    pub outside: bool,
     pub auto: bool,
     pub caption: String,
     pub design: Design,
@@ -161,6 +166,9 @@ pub fn detail(ws: &Workspace, project: &str, id: &str, asset_base: &str) -> Resu
         local_date: draft.local_date,
         local_time: draft.local_time,
         planned: draft.planned,
+        when: draft.when,
+        free: draft.free,
+        outside: draft.outside,
         auto: draft.auto,
         caption: draft.caption,
         problems: problems(&design, &draft.format),

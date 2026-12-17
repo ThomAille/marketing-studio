@@ -8,6 +8,7 @@ mod identity_commands;
 mod media_commands;
 mod model_commands;
 pub mod engine;
+mod moment_commands;
 mod post_commands;
 mod update_commands;
 mod voice_commands;
@@ -106,10 +107,15 @@ pub fn run() {
             atelier_commands::atelier_note_add,
             atelier_commands::atelier_note_remove,
             atelier_commands::atelier_notes_sent,
-            atelier_commands::atelier_to_calendar,
+            moment_commands::content_when,
+            moment_commands::content_unvalidate,
+            moment_commands::content_to_phone,
+            moment_commands::content_caption,
+            moment_commands::content_outside,
+            moment_commands::content_published,
             atelier_commands::atelier_remove,
             post_commands::download_video,
-            post_commands::mark_instagram_published,
+            post_commands::mark_published,
             post_commands::mark_x_published,
             post_commands::read_x_stats,
             post_commands::music_pick_save,

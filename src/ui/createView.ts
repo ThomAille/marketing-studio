@@ -105,6 +105,16 @@ function pisteCard(f: Fiche, s: Strategy | null, making: boolean) {
     </article>`;
 }
 
+/** La demande « Écrire les 3 » : toutes les pistes d'un coup, à garder en stock une fois validées. */
+const allOf = (list: Fiche[]) =>
+  `Écris ces ${list.length} contenus l’un après l’autre, sans attendre ma réponse entre deux, puis donne-moi la liste à relire. Je veux les garder en stock une fois validés : note-le sur chacun.\n\n${list
+    .map((f, i) => {
+      const k = kindOf(KIND_OF[(f.format ?? '').toLowerCase()] ?? '');
+      const more = [f.accroche && f.accroche !== f.titre ? `accroche : ${f.accroche}` : '', f.brief ?? '', f.pilier ? `pilier ${f.pilier}` : '', f.idee ? `idée ${f.idee} de la réserve` : ''].filter(Boolean).join(' ; ');
+      return `${i + 1}. ${k?.label ?? f.format ?? 'Contenu'}${f.reseau ? ` pour ${netName(f.reseau)}` : ''} : « ${f.titre || f.accroche || ''} »${more ? ` (${more})` : ''}`;
+    })
+    .join('\n')}`;
+
 export type Out = { asking: boolean; pistes: Fiche[]; making: string | null; talking: boolean };
 
 /** Sous la saisie : les pistes en cours d'écriture, les pistes, ou la réserve d'idées. */
@@ -118,7 +128,7 @@ export function createOut(p: Project, s: Strategy | null, videos: boolean, o: Ou
   if (o.pistes.length) {
     return `<section class="cr-sec rise"><div class="sec-head"><div><h2>${o.pistes.length === 3 ? 'Trois pistes' : 'Les pistes d’Iris'}</h2>
         <p>Choisis-en une : elle s’ouvre dans son éditeur, et Iris l’écrit avec toi.</p></div>
-        <span class="sec-actions"><button class="ghost small" data-cr-again ${o.talking ? 'disabled' : ''}>${icon('refresh', 14)} Trois autres</button>
+        <span class="sec-actions">${o.pistes.length > 1 ? `<button class="small" data-ask-iris="${esc(allOf(o.pistes))}" ${o.talking ? 'disabled' : ''} title="Ouvre une conversation avec la demande déjà écrite : Iris les prépare d’un coup, pour ton stock">${icon('layers', 14)} Écrire les ${o.pistes.length}</button>` : ''}<button class="ghost small" data-cr-again ${o.talking ? 'disabled' : ''}>${icon('refresh', 14)} Trois autres</button>
         <button class="ghost small" data-cr-reset ${o.talking ? 'disabled' : ''} title="Efface cette conversation de création">${icon('x', 14)} Effacer et repartir</button></span></div>
       ${opening}
       <div class="pistes">${o.pistes.map((f) => pisteCard(f, s, !!o.making)).join('')}</div></section>`;

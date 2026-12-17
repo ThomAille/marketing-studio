@@ -66,20 +66,20 @@ export const menu = (id: string, summary: string, body: string, cls = '', open =
 
 export const item = (attrs: string, ic: IconName, label: string, cls = '') => `<button class="ed-item ${cls}" ${attrs}>${icon(ic, 14)} ${esc(label)}</button>`;
 
-/** Le bouton principal « Valider · mar. 15 déc. 10:00 ▾ » (il dit quand ça part) et son menu : le moment, puis Valider. */
+/** Le bouton principal « Valider · 15 déc. 10:00 ▾ » (il dit quand ça part) ; son menu : les moments possibles (when.ts). */
 export const validateMenu = (body: string, disabled = false, when = '') =>
   disabled
     ? `<button class="primary small" disabled>${icon('check', 14)} Valider</button>`
     : menu('validate', `<span class="primary small ed-validate">${icon('check', 14)} Valider${when ? `<span class="ed-validate-when"> · ${esc(when)}</span>` : ''} ${icon('chevronDown', 13)}</span>`, `<span class="ed-pop-label">Valider et programmer</span>${body}`, 'right');
 
-/** Une option du menu Valider : un clic valide pour ce moment. */
-export const whenOption = (attrs: string, label: string, hint: string) =>
-  `<button class="ed-when" ${attrs}><strong>${esc(label)}</strong><span class="hint">${esc(hint)}</span></button>`;
+/** Une option du menu Valider : un clic valide pour ce moment. `on` : celui choisi dans Publication. */
+export const whenOption = (attrs: string, label: string, hint: string, on = false) =>
+  `<button class="ed-when ${on ? 'on' : ''}" ${attrs}><strong>${esc(label)}</strong><span class="hint">${esc(hint)}</span></button>`;
 
-/** « À une date précise » : un champ et Valider. */
-export const whenAt = (formAttr: string, value: string) =>
-  `<form class="ed-when ed-when-at" ${formAttr}><strong>À une date précise</strong>
-    <span class="ed-when-row"><input type="datetime-local" name="at" value="${esc(value)}" required /><button class="primary small" type="submit">${icon('check', 13)} Valider</button></span></form>`;
+/** « À une date précise » : un champ et son bouton. */
+export const whenAt = (formAttr: string, value: string, button = 'Valider', extra = '', off = false, label = 'À une date précise') =>
+  `<form class="ed-when ed-when-at" ${formAttr} novalidate><strong>${esc(label)}</strong>
+    <span class="ed-when-row"><input type="datetime-local" name="at" value="${esc(value)}" ${extra} aria-label="Date et heure" /><button class="small ${button === 'Valider' ? 'primary' : ''}" type="submit" ${off ? 'disabled' : ''}>${icon('check', 13)} ${esc(button)}</button></span></form>`;
 
 /** Ferme les menus ouverts au clic ailleurs, à Échap, et quand on choisit une entrée. */
 export function initEdMenus() {

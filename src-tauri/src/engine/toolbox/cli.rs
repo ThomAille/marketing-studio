@@ -47,6 +47,8 @@ fn help() -> String {
   studio attendre [<fichier>…]                     attend la fin d'un travail (tous ceux en cours sans fichier)
   studio monter <projet>/<post> […]                monte des vidéos de posts.json
   studio contenus <projet>                         les contenus comme l'utilisateur les voit : colonne, date, légende
+  studio quand <projet> <contenu> maintenant|libre|stock|2026-12-18T18:00
+                                                   note quand il partira une fois validé par l'utilisateur
   studio retirer <projet> <contenu>                retire un contenu, à sa demande (corbeille de l'app)
 
 Les fichiers arrivent dans config/games/<projet>/generated/essais/ ; --sortie est relatif à generated/.
@@ -80,6 +82,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("clip") => clip(&ws, rest),
         Some("attendre") => wait_for(&ws, rest),
         Some("contenus") => super::content::list(&ws, rest),
+        Some("quand") => super::content::when(&ws, rest),
         Some("retirer") => super::content::withdraw(&ws, rest),
         Some("monter") => Ok(crate::run_render_cli(rest)),
         Some(other) => Err(anyhow!("Commande inconnue : {other}\n\n{}", help())),

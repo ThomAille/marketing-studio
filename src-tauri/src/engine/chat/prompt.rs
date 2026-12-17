@@ -82,7 +82,7 @@ la remet à valider. Ne dis jamais qu'un contenu est prêt ou programmé tant qu
         drafts = if game.formats.iter().any(|f| f != "video") {
             format!(
                 "\nSes posts texte et carrousels sont des brouillons : config/games/{id}/drafts/<identifiant>.md, avec l'en-tête channel (le réseau : linkedin, instagram…), format (text, carousel, image ou story), title, status: draft. \
-N'écris pas d'heure : l'app place chaque post sur le prochain créneau libre du projet, et l'utilisateur le valide dans Aujourd'hui ou dans son éditeur (Contenus). \
+N'écris pas d'heure dans l'en-tête : l'app propose le prochain créneau libre du projet (un autre moment se note avec `studio quand`), et l'utilisateur le valide dans Aujourd'hui ou dans son éditeur (Contenus). \
 {carousel} \
 Pour retoucher un brouillon, garde son en-tête tel quel.",
                 id = game.id,
@@ -354,7 +354,7 @@ ATELIER — tu travailles sur une seule vidéo, `{id}`, avec l'utilisateur qui l
 config/games/{project}/posts.json (id, pillar, hook, scenes, caption, question, hashtags, youtubeTitle ; mêmes limites). {state}
 - Pour créer ou changer la vidéo, écris ce fichier (Write pour le créer, Edit ensuite). L'app recharge l'aperçu dès que tu \
 l'as écrit, garde chaque version et montre à l'utilisateur ce qui bloque encore l'ajout au calendrier.
-- N'écris jamais dans posts.json : c'est l'utilisateur qui ajoute la vidéo au calendrier depuis son éditeur (bouton Valider). Ne crée pas \
+- N'écris jamais dans posts.json : c'est l'utilisateur qui la valide depuis son éditeur (bouton Valider), pour maintenant, un créneau, une date ou le stock. Ne crée pas \
 d'autre fichier de vidéo. Déjà programmée ou publiée, elle se modifie de la même façon : ce que tu écris est une nouvelle version, \
 qui part une fois validée.
 - `id` : {id_rule}

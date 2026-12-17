@@ -5,8 +5,9 @@ import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
 import { dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
 import { icon } from './icons';
-import { edBar, item, validateMenu, whenOption } from './editorBar';
+import { edBar, item } from './editorBar';
 import { netName } from './posts';
+import { netsText, videoLeaves, videoRoutes, whenGroup, whenMenu, type Moment } from './when';
 import { checksGroup, howBox, type Check } from './publishTab';
 import { musicGroup, type MusicTarget } from './musicPick';
 import { VIDEO_NETS } from './kinds';
@@ -63,15 +64,30 @@ export const workView = (p: Project) => `
 /** Étape d'une vidéo : sa version en cours attend ta validation ; sinon, là où en est son post du calendrier. */
 export const videoStep = (d: Detail) =>
   d.postId && d.inSync && !d.awaiting
-    ? d.status === 'published' ? 'publie' as const : d.status === 'failed' ? 'echec' as const : 'programme' as const
+    ? d.status === 'published' ? 'publie' as const : d.status === 'failed' ? 'echec' as const : d.status === 'stock' ? 'stock' as const : 'programme' as const
   : d.postId || (d.post?.hook && d.post.scenes.length) ? 'valider' as const
   : 'brouillon' as const;
 
 /** Déjà sortie, et changée depuis : validée, cette version part à son tour. */
 const again = (d: Detail) => d.status === 'published' && !d.inSync;
 
-/** La barre de la vidéo : « Valider ▾ » la met au prochain créneau libre ou à la fin de la file d'attente. */
-export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: number) => {
+/** Le moment de la vidéo (when.ts). Là où l'app publie seule, elle a sa place dans la file d'attente. */
+export function videoMoment(p: Project, d: Detail): Moment {
+  const live = !!d.postId && d.inSync && !d.awaiting;
+  const state = !live ? 'open' : d.status === 'published' ? 'done' : 'validated';
+  const queue = p.validation === 'auto';
+  return {
+    gameId: p.id, id: d.id, format: 'video', state,
+    when: state === 'open' ? d.when : d.status === 'stock' ? 'stock' : queue && d.status === 'planned' && !d.when ? null : (d.slot ?? d.when),
+    free: d.free, last: queue ? d.last : null, queue,
+    place: state === 'open' && queue && d.postId && !d.awaiting && !again(d) && !d.when ? d.slot : undefined,
+    missed: d.missed, outside: d.outside,
+    ...videoLeaves(p), back: !queue,
+  };
+}
+
+/** La barre de la vidéo : versions, actions, et « Valider ▾ », le même que pour les autres formats (when.ts). */
+export const barView = (p: Project, d: Detail, confirmRemove: boolean) => {
   if (d.model) return modelBar(d);
   const post = d.post;
   const versions = d.versions
@@ -83,15 +99,7 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
   const blocked = d.problems.length || d.previewError
     ? `<span class="ed-blocked">${d.problems.length || 1} point${d.problems.length > 1 ? 's' : ''} à régler d’abord : <button class="link-btn" data-side-tab="texts">voir Publication</button></span>`
     : '';
-  const off = ready ? '' : 'disabled';
-  const validate = d.postId && d.inSync && !d.awaiting
-    ? ''
-    : d.awaiting
-      ? `<button class="primary small" data-atelier-calendar="approve" ${off} title="Rien ne part sans ton accord : une fois validée, elle entre dans la file d’attente">${icon('check', 14)} Valider</button>${blocked}`
-    : d.postId && !again(d)
-      ? `<button class="primary small" data-atelier-calendar="update" ${off} title="Cette version prend la place de celle d’avant${d.slot ? `, prévue le ${dateShort(d.slot)}` : ''}">${icon('check', 14)} Valider cette version</button>`
-      : validateMenu(`${whenOption(`data-atelier-calendar="next" ${off}`, 'Au prochain créneau libre', 'elle passe avant les vidéos de la file d’attente')}
-          ${whenOption(`data-atelier-calendar="end" ${off}`, 'À la fin de la file', queued ? `elle attend son tour, après ${queued} vidéo${queued > 1 ? 's' : ''}` : 'la file est vide : elle prend le prochain créneau')}${blocked}`, !post);
+  const validate = whenMenu(videoMoment(p, d), { empty: !post, off: !ready, note: blocked });
   const step = videoStep(d);
   return edBar({
     back: 'data-atelier-back',
@@ -100,12 +108,14 @@ export const barView = (p: Project, d: Detail, confirmRemove: boolean, queued: n
     format: 'video',
     nets: p.platforms.filter((n) => VIDEO_NETS.has(n)),
     step,
-    stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync ? 'nouvelle version' : d.slot && (step === 'programme' || step === 'publie') ? dateShort(d.slot) : '',
+    stepDetail: d.awaiting ? 'proposée' : d.postId && !d.inSync ? 'nouvelle version' : d.slot && (step === 'programme' || step === 'publie') ? `${d.outside ? `dans ${netsText(videoMoment(p, d).nets)} · ` : ''}${dateShort(d.slot)}` : '',
     versions: d.versions.length ? `<select class="version-select" data-atelier-version title="Choisis une version pour y aller. Rien ne s’ajoute à la liste tant que tu ne changes rien.">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
     story: d.postId || d.publishedPost
       ? `data-story-from="${esc(`${p.id}|video:${p.id}/${d.postId ?? d.publishedPost}`)}" title="Une story Instagram avec la vidéo du calendrier, telle qu’elle est montée (60 s au plus) : elle s’ouvre à côté, à retoucher puis valider"`
       : 'disabled title="Mets d’abord la vidéo au calendrier (Valider) : la story reprend sa vidéo montée"',
-    more: `${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}
+    more: `${d.postId && d.inSync ? item(`data-video-download="${esc(d.postId)}"`, 'download', 'Télécharger la vidéo') : ''}
+      ${d.postId && d.inSync && !d.awaiting ? item(`data-stock-phone="${esc(`${p.id}|${d.postId}`)}"`, 'phone', d.phone ? 'Renvoyer sur le téléphone' : 'Envoyer sur le téléphone') : ''}
+      ${d.postId ? item('data-go="planning"', 'calendar', 'Voir dans le Planning') : ''}
       ${step === 'publie' ? '' : item('data-atelier-remove', 'trash', again(d)
         ? confirmRemove ? 'Vraiment l’abandonner ? (la vidéo publiée reste)' : 'Abandonner cette nouvelle version'
         : confirmRemove ? `Vraiment retirer ?${d.postId ? ' Elle ne partira pas' : ''} (corbeille)` : 'Retirer des contenus', 'danger')}`,
@@ -223,15 +233,15 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
     ...d.problems.map((x) => ({ ok: false, label: x, text: '' })),
   ];
   const at = d.slot ? dateShort(d.slot) : '';
-  const when = d.status === 'published' && d.inSync ? `Publiée${at ? ` le ${at}` : ''}. La modifier en fait une nouvelle version, à valider, qui part à son tour.`
+  const note = d.status === 'published' && d.inSync ? 'La modifier en fait une nouvelle version, à valider, qui part à son tour.'
     : again(d) ? `Nouvelle version d’une vidéo publiée${d.published ? ` le ${dateShort(d.published)}` : ''} : une fois validée, elle part à son tour. Ce qui est en ligne ne change pas.`
-    : d.awaiting ? 'Proposée, pas encore validée : rien ne part sans ton accord. Une fois validée, elle entre dans la file d’attente et prend le prochain créneau libre.'
-    : d.postId && !d.inSync ? `Nouvelle version, pas encore validée : c’est celle d’avant qui part${at ? ` le ${at}` : ' à son créneau'}. Validée, celle-ci prend sa place.`
-    : d.postId ? `Validée : elle part${at ? ` le ${at}` : ' au prochain créneau libre'} (voir le Planning).`
-    : 'Tu choisis en validant : au prochain créneau libre, ou à la fin de la file d’attente.';
+    : d.awaiting ? 'Proposée, pas encore validée : rien ne part sans ton accord.'
+    : d.postId && !d.inSync && d.status !== 'stock' ? `Nouvelle version, pas encore validée : c’est celle d’avant qui part${at ? ` le ${at}` : ' à son créneau'}. Validée, celle-ci prend sa place.`
+    : '';
+  const routes = videoRoutes(p);
   return `
     <div class="pub-group"><span class="new-label">Où</span><div class="pub-nets">${nets.map((n) => `<span class="chip">${esc(netName(n))}</span>`).join('') || '<span class="muted small-text">Aucun réseau vidéo choisi dans les réglages du projet.</span>'}</div></div>
-    <div class="pub-group"><span class="new-label">Quand</span><p class="muted small-text">${when}</p></div>
+    ${whenGroup(videoMoment(p, d), note)}
     <div class="pub-group"><span class="new-label">Texte</span>
       <label>Légende ${counter(post.caption, 700)}<textarea rows="6" data-post-field="caption">${esc(post.caption)}</textarea></label>
       <label>Titre YouTube ${counter(post.youtubeTitle, 90)}<input data-post-field="youtubeTitle" value="${esc(post.youtubeTitle)}" /></label>
@@ -241,7 +251,7 @@ const pubTab = (p: Project, d: Detail, pillars: string[]) => {
     ${nets.includes('instagram') ? coverGroup(p, d) : ''}
     ${musicGroup(videoMusic(p, d), { alone: false, done: d.status === 'published' && d.inSync })}
     <label>Pilier<select data-post-field="pillar">${list.map((x) => `<option value="${esc(x)}" ${x === post.pillar ? 'selected' : ''}>${esc(PILLAR_LABEL[x] ?? x)}</option>`).join('')}</select></label>
-    ${howBox(true, 'Part toute seule à son créneau sur les réseaux reliés du projet, une fois validée : le passage du matin la programme.')}
+    ${routes.length ? howBox(routes.every((r) => r.iris), routes.map((r) => `<b>${esc(netName(r.net))}</b> : ${esc(r.text)}.`).join('<br>')) : ''}
     ${checksGroup(checks)}`;
 };
 

@@ -2,7 +2,8 @@ import type { Draft, Project } from './api';
 import { chatHandle, sideHandle } from './columns';
 import { askBar, talkClass, talkClose } from './editorAsk';
 import { starfield } from './iris';
-import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
+import { edBar, item } from './editorBar';
+import { postMoment, whenMenu } from './when';
 import { edSec, editModes, pubHead, scopeHead } from './editorScope';
 import { esc, fileUrl, shortDay } from './format';
 import { formatMenu } from './formatSwitch';
@@ -93,11 +94,7 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
     ${d.imageSrc ? item(`data-post="photo|${k}"`, 'image', 'Montrer l’image dans le Finder') : ''}
     ${d.status === 'ready' && (!d.auto || d.error) ? item('data-tp-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
     ${item('data-tp-remove', 'trash', confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
-  const options = d.slot ? whenOption(`data-post="validate|${k}"`, d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
-  const validate =
-    d.status === 'done' ? ''
-    : d.status === 'ready' ? `<button class="small" data-post="undo|${k}">Repasser en brouillon</button>`
-    : validateMenu(`${options}${whenAt('data-tp-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}`, empty, d.slot ? whenOf(d) : '');
+  const validate = whenMenu(postMoment(d), { empty });
   return edBar({
     back: 'data-tp-back',
     titleAttr: 'data-tp-set="title"',
@@ -106,7 +103,7 @@ export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {
     formatMenu: formatMenu(d),
     nets: [d.channel],
     step,
-    stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
+    stepDetail: step === 'programme' || step === 'publie' ? `${d.outside ? `dans ${netName(d.channel)} · ` : ''}${whenOf(d)}` : '',
     story: empty ? 'disabled title="Écris d’abord le post"' : `data-story-from="${k}" title="Une story Instagram à partir de ce contenu : elle s’ouvre à côté, à retoucher puis valider (le contenu ne change pas)"`,
     more,
     openMenu: confirmRemove ? 'more' : undefined,

@@ -8,14 +8,16 @@ import { icon } from './icons';
 import { cleanTitle, howChip, postStep, stepChip, whenOf, type Step } from './lexicon';
 import { netName } from './posts';
 import { currentProject } from './state';
+import { keptOf, noteKept, stockView } from './stock';
 import { netAbbr } from './turn';
 
 /**
  * Contenus : le tableau d'un projet, de l'idée à la publication, tous formats confondus.
- * Idées → Brouillons → À valider → Programmés (avec la file d'attente des vidéos) → Publiés.
+ * Idées → Brouillons → À valider → Programmés (avec la file d'attente des vidéos) → Publiés. Au-dessus, ce qui
+ * est validé sans date : « En stock » (stock.ts).
  */
 
-type Col = Exclude<Step, 'echec'>;
+type Col = Exclude<Step, 'echec' | 'stock'>;
 const COLS: { id: Col; label: string; help: string; own: 'iris' | 'you' | 'mix' | 'done' }[] = [
   { id: 'idee', label: 'Idées', help: 'En réserve. Choisis-en une, Iris l’écrit.', own: 'iris' },
   { id: 'brouillon', label: 'Iris écrit', help: 'Texte, visuels et son en préparation.', own: 'iris' },
@@ -42,6 +44,8 @@ type Card = { col: Col; format: string; title: string; sort: string; html: strin
 /** Pastille de réseau (maquette) : point violet quand Iris publie, ambre quand c'est toi. */
 const net = (key: string, auto: boolean) => `<span class="net ${auto ? '' : 'you'}" title="${esc(netName(key))}"><i></i>${esc(netAbbr(key))}</span>`;
 const IRIS_WRITES = '<span class="how auto"><span class="blob"></span> Iris écrit</span>';
+/** Programmé par l'utilisateur lui-même, dans l'app du réseau. */
+const OUTSIDE = `<span class="how">${icon('check', 11)} programmé dans l’app</span>`;
 /** Une fiche : vignette, format, titre et date ; en bas, les réseaux et où elle en est. */
 const cardHtml = (open: string, thumb: string, format: string, title: string, when: string, foot: string, extra = '', caption = '') =>
   `<button class="kc" ${open}${extra}>
@@ -55,16 +59,16 @@ const fmt = (format: string) => {
 
 function postCard(p: Project, d: Draft): Card {
   const step = postStep(d);
-  const col: Col = step === 'echec' ? 'programme' : step;
+  const col: Col = step === 'echec' || step === 'stock' ? 'programme' : step;
   const first = d.slides[0];
   const thumb = d.format === 'text'
     ? d.imageSrc ? `<span class="kc-thumb"><img src="${fileUrl(d.imageSrc)}" alt="" loading="lazy" /></span>` : `<span class="kc-thumb text">${icon('file', 14)}</span>`
     : `<span class="kc-thumb" style="--project:${esc(p.color)}">${first?.imageSrc ? `<img src="${fileUrl(first.imageSrc)}" alt="" loading="lazy" />` : icon(FORMAT_CHIP[d.format]?.[0] ?? 'image', 14)}</span>`;
   const when =
     step === 'publie' || step === 'programme' || step === 'echec' ? esc(whenOf(d))
-    : step === 'valider' ? (d.localDate ? `${d.planned ? 'prochain créneau' : 'prévu'} ${esc(whenOf(d))}` : 'pas encore de date')
+    : step === 'valider' ? (d.when ? (d.when === 'stock' ? 'pour le stock' : 'part dès que tu valides') : d.localDate ? `${d.planned ? 'prochain créneau' : 'prévu'} ${esc(whenOf(d))}` : 'pas encore de date')
     : 'pas encore écrit';
-  const status = step === 'echec' ? stepChip('echec') : step === 'programme' ? howChip(d.auto) : step === 'brouillon' ? IRIS_WRITES : '';
+  const status = step === 'echec' ? stepChip('echec') : step === 'programme' ? (d.outside ? OUTSIDE : howChip(d.auto)) : step === 'brouillon' ? IRIS_WRITES : '';
   const title = cleanTitle(d.title, d.format);
   return {
     col, format: d.format, title, sort: d.slot ?? d.modified ?? '',
@@ -115,7 +119,8 @@ function videoCard(p: Project, c: CalendarPost, caption: Caption): Card {
     return card('programme', lines(c.planned ? `prévue le ${esc(dateShort(c.planned))}` : 'en attente d’un créneau libre', already(c.published)),
       `<span class="how">${icon('check', 11)} validée</span>`, 'Validée : elle prend ce créneau libre. Ouvre-la pour la relire ou la retoucher');
   if (c.status === 'published') return card('publie', at, '', 'Ouvrir : la modifier en fait une nouvelle version');
-  return card('programme', lines(at, already(c.published)), c.status === 'failed' ? stepChip('echec') : howChip(true), 'Ouvrir dans l’éditeur');
+  const hand = p.validation === 'hand';
+  return card('programme', lines(at, already(c.published)), c.status === 'failed' ? stepChip('echec') : c.outside ? OUTSIDE : howChip(!hand), 'Ouvrir dans l’éditeur');
 }
 
 /** Les vidéos validées qui ont leur fiche dans « Prêts » : les prochaines à partir, les nouvelles versions et
@@ -154,9 +159,10 @@ function ideaCards(s: Strategy | null, videos: boolean) {
 
 /** La page Contenus d'un projet. `listing` : ses vidéos (null pour un projet sans vidéo). */
 export function boardView(p: Project, drafts: Draft[], listing: Listing | null, s: Strategy | null, videos: boolean) {
-  const posts = drafts.filter((d) => d.gameId === p.id && d.post && ['text', 'carousel', 'image', 'story'].includes(d.format));
+  const posts = drafts.filter((d) => d.gameId === p.id && d.post && ['text', 'carousel', 'image', 'story'].includes(d.format) && postStep(d) !== 'stock');
   const q = B.q.trim().toLowerCase();
-  const calendar = (listing?.calendar ?? []).filter((c) => c.shown);
+  const calendar = (listing?.calendar ?? []).filter((c) => c.shown && c.status !== 'stock');
+  const stock = keptOf(p, drafts, listing);
   const waiting = calendar.filter((c) => c.status === 'planned').sort((a, b) => (a.planned ?? '9').localeCompare(b.planned ?? '9'));
   const front = upFront(waiting);
   // Une recherche regarde toute la file.
@@ -170,9 +176,12 @@ export function boardView(p: Project, drafts: Draft[], listing: Listing | null, 
     ...calendar.filter((c) => !later.has(c.id)).map((c) => videoCard(p, c, caption)),
   ];
   const filter = filterOf(p.id);
-  const shown = all.filter((c) => (filter === 'tous' || c.format === filter) && (!q || c.title.toLowerCase().includes(q)));
-  const formats = FORMATS.filter((f) => (videos || f !== 'video') && (f === 'video' || all.some((c) => c.format === f) || p.formats.includes(f === 'image' ? 'photo' : f)));
-  const count = (f: string) => all.filter((c) => f === 'tous' || c.format === f).length + (f === 'tous' || f === 'video' ? queue.length : 0);
+  const match = (c: { format: string; title: string }) => (filter === 'tous' || c.format === filter) && (!q || c.title.toLowerCase().includes(q));
+  const shown = all.filter(match);
+  const kept = stock.filter(match);
+  noteKept(p, kept);
+  const formats = FORMATS.filter((f) => (videos || f !== 'video') && (f === 'video' || [...all, ...stock].some((c) => c.format === f) || p.formats.includes(f === 'image' ? 'photo' : f)));
+  const count = (f: string) => [...all, ...stock].filter((c) => f === 'tous' || c.format === f).length + (f === 'tous' || f === 'video' ? queue.length : 0);
   const chips = [['tous', 'Tous'], ...formats.map((f) => [f, PLURAL[f]])]
     .map(([id, label]) => `<button class="chip-btn ${filter === id ? 'on' : ''}" data-board-filter="${id}">${id === 'tous' ? '' : icon(FORMAT_CHIP[id][0], 12)} ${esc(label)} <span class="mono">${count(id)}</span></button>`)
     .join('');
@@ -203,6 +212,7 @@ export function boardView(p: Project, drafts: Draft[], listing: Listing | null, 
     <div class="board-filters">${chips}<span class="bar-spacer"></span>
       <label class="board-search">${icon('search', 14)}<input type="search" data-board-search placeholder="Chercher un titre" value="${esc(B.q)}" /></label></div>
     ${listing === null && videos ? '<p class="muted">Chargement des vidéos…</p>' : ''}
+    ${stockView(p, kept)}
     <div class="board">${cols}</div>
   </div>`;
 }

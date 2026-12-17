@@ -12,6 +12,7 @@ use anyhow::Result;
 use chrono::{Duration, TimeZone, Utc};
 use chrono_tz::Tz;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use super::captions;
 use super::config::{Game, Post, Studio};
@@ -47,9 +48,28 @@ pub fn is_draft(studio: &Studio, game: &Game, network: &str) -> bool {
     mode_for(studio, game, network) == "draft"
 }
 
-/// Le jour du post (passage quotidien, sinon dès trois heures avant), la vidéo Instagram en
-/// brouillon part dans Photos. Renvoie vrai si un post a changé d'état.
-pub async fn prepare_instagram(ws: &Workspace, tz: Tz, daily: bool, log: &mut Logger) -> Result<bool> {
+/// Les fichiers d'une vidéo pour Photos : elle, et la couverture de son Reel à côté (« Modifier la couverture ›
+/// Ajouter depuis la pellicule »).
+pub(super) fn files(ws: &Workspace, k: &str, render: &state::RenderInfo) -> Vec<(PathBuf, String)> {
+    let base = k.replace(['/', '@'], "-");
+    let cover = render.cover.as_ref().map(|c| ws.data().join(c)).filter(|c| c.is_file());
+    std::iter::once((ws.data().join(&render.video), format!("{base}.mp4"))).chain(cover.map(|c| (c, format!("{base}-couverture.jpg")))).collect()
+}
+
+/// La légende à coller, pour le premier de ces réseaux.
+pub(super) fn caption_for(game: &Game, post: &Post, nets: &[String]) -> String {
+    let caps = captions::build(game, post);
+    match nets.first().map(String::as_str) {
+        Some("tiktok") => caps.tiktok,
+        Some("youtube") => format!("{}\n\n{}", caps.youtube_title, caps.youtube_description),
+        _ => caps.instagram,
+    }
+}
+
+/// Le jour du post (passage quotidien, sinon dès trois heures avant), la vidéo à publier soi-même (Instagram
+/// en brouillon, ou tous les réseaux d'un projet publié à la main) part une fois dans Photos, avec sa légende.
+/// Renvoie vrai si un post a changé d'état.
+pub async fn prepare(ws: &Workspace, tz: Tz, games: &[(Game, Vec<Post>)], daily: bool, log: &mut Logger) -> Result<bool> {
     let snapshot = state::load(ws)?;
     let now = Utc::now();
     let today = local_date(tz, now);
@@ -58,35 +78,35 @@ pub async fn prepare_instagram(ws: &Workspace, tz: Tz, daily: bool, log: &mut Lo
         if entry.status != Some(Status::Scheduled) {
             continue;
         }
-        let Some(d) = entry.direct.get("instagram").filter(|d| d.manual && d.state == DirectState::Waiting) else {
-            continue;
-        };
+        let todo = entry.direct.iter().filter(|(net, d)| d.state == DirectState::Waiting && (d.unlinked || d.manual && net.as_str() == "instagram"));
+        let nets: Vec<String> = todo.clone().map(|(net, _)| net.clone()).collect();
+        let Some((_, d)) = todo.clone().next() else { continue };
+        let failed = todo.clone().any(|(_, d)| d.message.is_some());
         let Some(slot) = entry.slot else { continue };
-        if local_date(tz, slot) > today || (!daily && (d.message.is_some() || now < slot - Duration::hours(3))) {
+        if local_date(tz, slot) > today || (!daily && (failed || now < slot - Duration::hours(3))) {
             continue;
         }
         let late = slot < now - Duration::days(2);
         let done = if late {
             Err("brouillon pas préparé à temps (aucun passage le jour prévu)".to_string())
         } else if let Some(render) = &entry.render {
-            let base = k.replace(['/', '@'], "-");
-            let video = ws.data().join(&render.video);
-            // La couverture du Reel (video_style.rs) va à côté : « Modifier la couverture › Ajouter depuis la pellicule ».
-            match render.cover.as_ref().map(|c| ws.data().join(c)).filter(|c| c.is_file() && video.is_file()) {
-                Some(cover) => notify::files_to_photos(ws, &[(video, format!("{base}.mp4")), (cover, format!("{base}-couverture.jpg"))]).await.map_err(|e| format!("{e:#}")),
-                None => notify::to_photos(ws, &video, &format!("{base}.mp4")).await.map_err(|e| format!("{e:#}")),
-            }
+            let caption = k.split_once('/').and_then(|(unit, pid)| {
+                let (game, posts) = games.iter().find(|(g, _)| g.unit() == unit)?;
+                Some(caption_for(game, posts.iter().find(|p| p.id == pid)?, &nets))
+            });
+            notify::files_to_photos(ws, &files(ws, k, render), caption.as_deref().unwrap_or_default()).await.map_err(|e| format!("{e:#}"))
         } else {
             Err("pas de vidéo".to_string())
         };
-        let whereto = if d.unlinked { "sur instagram.com (Aujourd'hui › Ton tour)" } else { "depuis l'app Instagram" };
+        let name = nets.iter().map(|n| label(n)).collect::<Vec<_>>().join(", ");
+        let whereto = if d.unlinked { "depuis Aujourd'hui › Ton tour" } else { "depuis l'app Instagram" };
         match &done {
-            Ok(place) => log.info(format!("Instagram : brouillon de {k} prêt ({place}) — publie-le {whereto} (prévu le {})", local(tz, slot))),
-            Err(e) => log.error(format!("Instagram (brouillon), {k} : {e}")),
+            Ok(place) => log.info(format!("{name} : {k} est prête ({place}) — publie-la {whereto} (prévue le {})", local(tz, slot))),
+            Err(e) => log.error(format!("{name} (à publier à la main), {k} : {e}")),
         }
         changed = true;
         state::update_post(ws, k, |e| {
-            if let Some(i) = e.direct.get_mut("instagram") {
+            for (_, i) in e.direct.iter_mut().filter(|(net, _)| nets.contains(net)) {
                 match &done {
                     Ok(place) => {
                         i.state = DirectState::Draft;
@@ -162,7 +182,7 @@ fn hand_posts(ws: &Workspace, tz: Tz) -> Vec<(Todo, String)> {
         return Vec::new();
     };
     list.into_iter()
-        .filter(|d| d.post && d.status == "ready" && (!d.auto || d.error.is_some()) && d.local_date.as_deref() == Some(day.as_str()))
+        .filter(|d| d.post && d.status == "ready" && !d.outside && (!d.auto || d.error.is_some()) && d.local_date.as_deref() == Some(day.as_str()))
         .map(|d| {
             let text = match d.format.as_str() {
                 "text" => d.body.clone(),

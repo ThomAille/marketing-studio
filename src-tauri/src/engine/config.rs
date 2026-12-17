@@ -313,6 +313,9 @@ pub struct Game {
     pub folders: Vec<LibraryFolder>,
     #[serde(skip)]
     pub cards: BTreeMap<String, Card>,
+    /// Créneaux déjà pris par ses carrousels, images, stories et posts validés (moment.rs) : ses vidéos n'y vont pas.
+    #[serde(skip)]
+    pub held: Vec<chrono::DateTime<chrono::Utc>>,
 }
 
 impl Game {

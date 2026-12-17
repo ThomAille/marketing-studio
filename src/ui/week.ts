@@ -45,7 +45,8 @@ export const lineOf = (item: Item, tone: Tone) => {
     const v = views(item);
     return v ? `Publié · ${compact.format(v)} vue${v > 1 ? 's' : ''}` : 'Publié';
   }
-  return TONE_LABEL[tone];
+  const own = Object.entries(item.direct).find(([, d]) => d.unlinked && d.state === 'scheduled');
+  return own ? `Programmé dans ${PLATFORM_LABEL[own[0]] ?? own[0]}` : TONE_LABEL[tone];
 };
 
 /** Pastille d'un réseau sous la vignette, colorée par son état. */

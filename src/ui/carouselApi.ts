@@ -117,6 +117,10 @@ export type CarouselDetail = {
   localDate: string | null;
   localTime: string | null;
   planned: boolean;
+  /** Son moment (when.ts) : « stock » ou « maintenant », le prochain créneau libre, programmé dans l'app du réseau. */
+  when: string | null;
+  free: string | null;
+  outside: boolean;
   auto: boolean;
   caption: string;
   /** Morceau à ajouter sur le réseau en publiant (story : celui du premier écran). */

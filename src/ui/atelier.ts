@@ -5,7 +5,8 @@ import { trimming, paintTrims } from './clipTrim';
 import { pickMedia } from './atelierPick';
 import { cropScene, onCropClick, onCropKey, wireCrop } from './atelierCrop';
 import { autoVoice, onVoiceClick, stopVoice } from './atelierVoice';
-import { addNote, save, sendNotes, setPostField, setSceneField, setSpeed, toCalendar } from './atelierEdit';
+import { whenHooks } from './when';
+import { addNote, save, sendNotes, saving, setPostField, setSceneField, setSpeed } from './atelierEdit';
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
 import { coverComponent, montageOf, mountPlayer, playerProps } from './atelierPlayer';
 import { loadStyles } from './atelierStyle';
@@ -61,6 +62,12 @@ async function loadDetail() {
   void ensureChat();
   autoVoice();
 }
+
+/** Relit la vidéo ouverte, ou les vidéos du projet (page Contenus). */
+export const reloadAtelier = async () => {
+  if (A.open) await loadDetail();
+  else if (A.project) await loadListing();
+};
 
 let reloadTimer = 0;
 
@@ -280,7 +287,7 @@ export function renderAtelier() {
     paint($('#atelier-bar'), '<span class="muted">Chargement…</span>');
     return;
   }
-  paint($('#atelier-bar'), barView(p, d, A.confirmRemove, A.listing?.calendar.filter((c) => c.status === 'planned').length ?? 0));
+  paint($('#atelier-bar'), barView(p, d, A.confirmRemove));
   // Les styles vidéo du projet : pour la mise en page et la couverture.
   if (!A.styles && d.post) void loadStyles();
   renderStage(d);
@@ -316,8 +323,6 @@ function onClick(t: HTMLElement) {
   const post = data('data-atelier-post');
   if (post) return void atelierApi.openPost(p, post).then(open).catch(fail);
   if (t.closest('[data-atelier-back]')) return close();
-  const cal = data('data-atelier-calendar');
-  if (cal) return void toCalendar(cal);
   if (t.closest('[data-atelier-remove]')) {
     if (!A.confirmRemove) {
       A.confirmRemove = true;
@@ -415,6 +420,8 @@ export async function initAtelier(refresh: () => Promise<void>) {
     if (A.detail) renderStage(A.detail);
   };
   hooks.loadDetail = loadDetail;
+  whenHooks.before.push(() => saving);
+  whenHooks.after.push(reloadAtelier);
   chatHooks.emptyView = (context) => (A.detail && context === A.detail.context ? emptyChat(A.detail.post, A.detail.talks) : null);
   initSceneTrim();
   const root = $('#view-atelier')!;

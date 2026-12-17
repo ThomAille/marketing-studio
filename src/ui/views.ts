@@ -29,7 +29,8 @@ export const netStatus = (item: Item, p: string): { cls: '' | 'ok' | 'warn' | 'f
     return { cls: 'fail', mark: '✕', text: `${label} : échec${why ? ` (${why})` : ''}` };
   }
   if (!d || !past) return { cls: '', mark: '', text: route(item, p) };
-  if (d.unlinked) return wait(`${label} : à publier toi-même sur le site, puis « C'est publié » dans le Planning`);
+  if (d.unlinked && d.state === 'scheduled') return wait(`${label} : programmé par toi, dans l’app du réseau`);
+  if (d.unlinked) return wait(`${label} : à publier toi-même, puis « C'est publié » dans le Planning`);
   if (d.state === 'scheduled') return wait('YouTube : programmé, pas encore vu public (vérifié toutes les 15 min)');
   if (d.state === 'draft')
     return wait(
@@ -136,21 +137,32 @@ const handHead = (item: Item, net: string, today: string, where: string) => {
     </span>`;
 };
 
-/** Reel Instagram sans compte connecté : vidéo à télécharger, légende à copier, « C'est publié ». */
-const byHandRow = (item: Item, d: Direct, today: string, n: number, url: string | undefined) => {
-  const key = esc(item.key);
-  const id = `todo-instagram-${n}`;
-  const photos = d.state === 'draft' && d.message ? ` · vidéo aussi dans ${esc(d.message)}` : '';
+/** Où poster une vidéo depuis l'ordinateur, réseau par réseau, et à quoi ressemble l'adresse du post. */
+const HAND_SITE: Record<string, [string, string, string]> = {
+  instagram: ['https://www.instagram.com/', 'instagram.com', 'Adresse du Reel (facultatif) : https://www.instagram.com/reel/…'],
+  tiktok: ['https://www.tiktok.com/upload', 'tiktok.com', 'Adresse de la vidéo (facultatif) : https://www.tiktok.com/@…'],
+  youtube: ['https://studio.youtube.com/', 'YouTube Studio', 'Adresse du Short (facultatif) : https://youtube.com/shorts/…'],
+};
+const handCaption = (item: Item, net: string) =>
+  net === 'tiktok' ? item.captions.tiktok : net === 'youtube' ? `${item.captions.youtubeTitle}\n\n${item.captions.youtubeDescription}` : item.captions.instagram;
+
+/** Vidéo que tu publies toi-même : à télécharger (ou déjà dans Photos), légende à copier, « C'est publié ». */
+const byHandRow = (item: Item, net: string, d: Direct, today: string, n: number, url: string | undefined) => {
+  const key = esc(`${item.key}|${net}`);
+  const id = `todo-${net}-${n}`;
+  const [site, where, hint] = HAND_SITE[net] ?? HAND_SITE.instagram;
+  const photos = d.state === 'draft' && d.message ? ` · vidéo dans ${esc(d.message)}` : '';
   return `<div class="hand-row by-hand" style="--project:${esc(item.gameColor)};--project-light:color-mix(in oklch, ${esc(item.gameColor)} 55%, white)">
-    ${handHead(item, 'instagram', today, `à publier sur <a href="https://www.instagram.com/" data-link>instagram.com</a>${photos}`)}
+    ${handHead(item, net, today, `à publier sur <a href="${site}" data-link>${where}</a>${photos}`)}
     <span class="todo-actions">
-      ${item.video ? `<button class="small" data-download="${key}">Télécharger la vidéo</button>` : '<button class="small" disabled>Vidéo pas encore rendue</button>'}
+      ${item.video ? `<button class="small" data-download="${esc(item.key)}">Télécharger la vidéo</button>` : '<button class="small" disabled>Vidéo pas encore rendue</button>'}
       <button class="small" data-copy="${id}">Copier la légende</button>
+      ${item.locale ? '' : `<button class="ghost small" data-stock-back="${esc(`${item.gameId}|${item.postId}`)}" title="Elle reste validée, sans date : tu la retrouves en haut de Contenus">Remettre en stock</button>`}
       ${url === undefined ? `<button class="primary small" data-by-hand="${key}">C’est publié</button>` : ''}
     </span>
-    <pre class="todo-caption" data-caption="${id}">${esc(item.captions.instagram)}</pre>
+    <pre class="todo-caption" data-caption="${id}">${esc(handCaption(item, net))}</pre>
     ${url === undefined ? '' : `<form class="todo-done" data-by-hand-form="${key}" novalidate>
-      <input type="url" value="${esc(url)}" data-by-hand-url="${key}" placeholder="Adresse du Reel (facultatif) : https://www.instagram.com/reel/…" />
+      <input type="url" value="${esc(url)}" data-by-hand-url="${key}" placeholder="${hint}" />
       <button class="primary small" type="submit">Marquer publié</button>
       <button class="ghost small" type="button" data-by-hand-cancel="${key}">Annuler</button>
     </form>`}
@@ -169,7 +181,7 @@ export const videoTodoRows = (ov: Overview, today: string, forms: Map<string, st
       .filter(([net, d]) => isTodo(item, net, d, today, now))
       .map(([net, d]) => {
         if (d.unlinked && !linked(net, d.account))
-          return { item, net, direct: d, byHand: true, where: 'à publier sur instagram.com', html: byHandRow(item, d, today, byHand++, forms.get(item.key)) };
+          return { item, net, direct: d, byHand: true, where: `à publier sur ${(HAND_SITE[net] ?? HAND_SITE.instagram)[1]}`, html: byHandRow(item, net, d, today, byHand++, forms.get(`${item.key}|${net}`)) };
         const late = lateLabel(item, today);
         const where =
           (net === 'youtube' && d.id
@@ -309,7 +321,8 @@ const route = (item: Item, p: string) => {
   if (d.state === 'sending') return `${label} : publication en cours`;
   if (d.state === 'failed') return `${label} : échec${d.message ? ` (${d.message})` : ''}`;
   if (d.state === 'published') return `${label} : publié`;
-  if (p === 'instagram' && d.unlinked) return 'Instagram : à publier toi-même sur instagram.com (compte pas connecté)';
+  if (d.unlinked && d.state === 'scheduled') return `${label} : programmé par toi, dans l’app du réseau`;
+  if (d.unlinked) return `${label} : à publier toi-même, la vidéo arrive dans Photos le jour venu`;
   if (p === 'youtube' && d.manual) return 'YouTube : brouillon privé sur ta chaîne, à rendre public depuis YouTube Studio';
   if (p === 'youtube') return 'YouTube programmé sur ta chaîne';
   if (p === 'instagram' && d.manual)
@@ -347,7 +360,7 @@ const captionBlock = (label: string, text: string, id: string) => `
     <pre data-caption="${id}">${esc(text)}</pre>
   </details>`;
 
-export const drawerView = (item: Item, rendering: boolean, platforms: string[], resending = false, xForm?: string) => {
+export const drawerView = (item: Item, rendering: boolean, platforms: string[], resending = false, xForm?: string, moment = '') => {
   const on = (p: string) => platforms.length === 0 || platforms.includes(p);
   const video = fileUrl(item.video);
   const poster = fileUrl(item.poster ?? item.thumb);
@@ -370,6 +383,7 @@ export const drawerView = (item: Item, rendering: boolean, platforms: string[], 
     <div class="media">${media}${item.video ? `<button class="ghost small media-download" data-download="${esc(item.key)}">${icon('download', 14)} Télécharger la vidéo</button>` : ''}</div>
     <div class="details">
       <p class="status-line">${statusLine(item)}</p>
+      ${moment ? `<div class="drawer-when">${moment}</div>` : ''}
       ${item.error ? `<p class="error-box">${esc(item.error)}</p>` : ''}
       ${netsList(item, resending, xForm)}
       ${musicBlock(item)}

@@ -2,8 +2,8 @@ import { listen } from '@tauri-apps/api/event';
 import { api } from './api';
 import { $ } from './atelierState';
 import {
-  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, goVersion, hooks, load, moveSlide, playSlide, reloadSoon,
-  renderCarousel, save, settings, snapshot, status, undoRedo,
+  addSlide, carouselShown, change, changeSlide, close, draw, ensureChat, exportAs, fail, flush, goVersion, hooks, load, markDone, moveSlide, playSlide, reloadSoon,
+  renderCarousel, save, settings, reread, snapshot, undoRedo,
 } from './carousel';
 import type { CarouselDetail } from './carouselApi';
 import { bindCanvas, blockSize, nudge, pinMessage, place, sizesNow } from './carouselCanvas';
@@ -21,6 +21,7 @@ import { MAX_SCREENS, isStory } from './storyView';
 import { onMusicClick, onMusicSubmit } from './musicPick';
 import { musicOf } from './publishTab';
 import { addTwin, sendToPhone } from './twins';
+import { whenHooks } from './when';
 import { prefillChat } from './chat';
 import { chat, hooks as chatHooks, type ChatEvent } from './chatState';
 import { currentProject, toast } from './state';
@@ -72,10 +73,7 @@ function onClick(t: HTMLElement, shift = false) {
   if (t.closest('[data-cs-redo]')) return undoRedo(false);
   const exp = data('data-cs-export');
   if (exp) return void exportAs(exp as 'pdf' | 'png' | 'mp4');
-  if (t.closest('[data-cs-validate]')) return void status('ready');
-  if (t.closest('[data-cs-unvalidate]')) return void status('draft');
-  if (t.closest('[data-cs-done]')) return void status('done');
-  if (t.closest('[data-cs-slot-free]')) return void settings('slot', '');
+  if (t.closest('[data-cs-done]')) return void markDone();
   const go = data('data-cs-go');
   if (go !== null) {
     const n = Number(go);
@@ -210,6 +208,8 @@ function liveVeil(v: number) {
 export async function initCarousel(refresh: () => Promise<void>, rerender: () => void) {
   // Changer de format : une retouche en attente s'enregistre d'abord.
   beforeFormatChange(flush);
+  whenHooks.before.push(async () => (carouselShown() ? flush() : undefined));
+  whenHooks.after.push(async () => (carouselShown() ? reread() : undefined));
   hooks.refresh = refresh;
   hooks.rerender = rerender;
   bindCanvas(changeSlide, (stale) => renderCarousel(stale));
@@ -267,7 +267,7 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
     if (t.matches('[data-cs-version]')) {
       return void goVersion(Number(t.value));
     }
-    const set = t.dataset.csSet as 'title' | 'channel' | 'slot' | undefined;
+    const set = t.dataset.csSet as 'title' | 'channel' | undefined;
     if (set) return void settings(set, t.value);
     if (t.matches('[data-cs-ratio]')) return change((design) => void (design.ratio = t.value), { label: 'format' });
     if (t.matches('[data-cs-sticker-answer]'))
@@ -295,12 +295,6 @@ export async function initCarousel(refresh: () => Promise<void>, rerender: () =>
     if (C.detail && onModelSubmit(form, C.detail)) return ev.preventDefault();
     if (onFreeSubmit(form)) return ev.preventDefault();
     if (onMusicSubmit(form, C.detail ? musicOf(C.detail) : null, () => void load())) return ev.preventDefault();
-    if (form.matches('[data-cs-validate-at]')) {
-      ev.preventDefault();
-      const at = (form.elements.namedItem('at') as HTMLInputElement).value;
-      if (at) void status('ready', at);
-      return;
-    }
     if (form.matches('[data-cs-draw]')) {
       ev.preventDefault();
       return void draw(form);

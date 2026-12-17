@@ -12,8 +12,10 @@ import { editModes, pubHead, scopeClose, scopeHead } from './editorScope';
 import { dateShort, esc, fileUrl, secs } from './format';
 import { formatMenu } from './formatSwitch';
 import { icon } from './icons';
-import { edBar, item, validateMenu, whenAt, whenOption } from './editorBar';
+import { edBar, item } from './editorBar';
+import { postMoment, whenMenu } from './when';
 import { cleanTitle, postStep, whenOf } from './lexicon';
+import { netName } from './posts';
 import { postPublishTab } from './publishTab';
 import { refsField } from './slideRefs';
 import { app } from './state';
@@ -73,12 +75,8 @@ export function barView(_p: Project, d: CarouselDetail) {
     : `${story ? '' : item(`data-cs-export="pdf" ${off}`, 'download', C.exporting === 'pdf' ? 'PDF…' : 'Télécharger le PDF (LinkedIn)')}${item(`data-cs-export="png" ${off}`, 'download', C.exporting === 'png' ? (moving ? 'Images et vidéos…' : 'Images…') : `Télécharger les images${moving ? ' et les vidéos' : ''}${story ? ' (sans les stickers)' : ''}`)}${item(`data-cs-export="mp4" ${off}`, 'play', C.exporting === 'mp4' ? 'Vidéo…' : 'Télécharger en une vidéo (Reel, TikTok)')}`;
   const more = `${exports}${d.status === 'ready' && !d.auto ? item('data-cs-done', 'check', 'C’est publié') : ''}<div class="ed-sep"></div>
     ${item('data-cs-remove', 'trash', C.confirmRemove ? 'Vraiment à la corbeille ?' : 'Supprimer', 'danger')}`;
-  const options = d.slot ? whenOption('data-cs-validate', d.planned ? 'Au prochain créneau libre' : 'À l’heure choisie', whenOf(d)) : '';
   const later = d.problems.length ? `<span class="ed-blocked">${d.problems.length} point${d.problems.length > 1 ? 's' : ''} à revoir : <button class="link-btn" data-cs-tab="post">voir Publication</button></span>` : '';
-  const validate =
-    d.status === 'done' ? ''
-    : d.status === 'ready' ? '<button class="small" data-cs-unvalidate>Repasser en brouillon</button>'
-    : validateMenu(`${options}${whenAt('data-cs-validate-at', d.slot && !d.planned ? `${d.localDate}T${d.localTime ?? '12:00'}` : '')}${later}`, !n, d.slot ? whenOf(d) : '');
+  const validate = whenMenu(postMoment(d), { empty: !n, note: later });
   return edBar({
     back: 'data-cs-back',
     titleAttr: 'data-cs-set="title"',
@@ -87,7 +85,7 @@ export function barView(_p: Project, d: CarouselDetail) {
     formatMenu: formatMenu(d),
     nets: [d.channel],
     step,
-    stepDetail: step === 'programme' || step === 'publie' ? whenOf(d) : '',
+    stepDetail: step === 'programme' || step === 'publie' ? `${d.outside ? `dans ${netName(d.channel)} · ` : ''}${whenOf(d)}` : '',
     versions: d.versions.length > 1 ? `<select class="version-select" data-cs-version title="Choisis une version pour y aller. Rien ne s’ajoute à la liste tant que tu ne changes rien.">${d.current === null ? '<option selected>Version en cours</option>' : ''}${versions}</select>` : '',
     undo: `<button class="ghost icon-btn" data-cs-undo title="Annuler (⌘Z)" ${C.undo.length ? '' : 'disabled'}>${icon('back', 15)}</button>
       <button class="ghost icon-btn" data-cs-redo title="Rétablir (⇧⌘Z)" ${C.redo.length ? '' : 'disabled'}>${icon('redo', 15)}</button>`,
@@ -324,7 +322,7 @@ function slideTab(p: Project, d: CarouselDetail, sizeNow: number | null, sizes: 
   </div>${unitFoot(d)}`;
 }
 
-export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, videoProject: boolean, sizes: Record<string, number> = {}) {
+export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow: number | null, sizes: Record<string, number> = {}) {
   const pub = C.tab === 'post' && !d.editing;
   // Un modèle ne se publie pas : son éditeur n'a pas de Publication.
   const modes = d.editing ? '' : editModes(pub, 'data-cs-tab', 'slide', 'post');
@@ -335,7 +333,7 @@ export function sideView(p: Project, d: CarouselDetail, caption: string, sizeNow
   if (C.tab === 'bp-save' && d.editing) return saveSheet(d);
   if (pub) {
     const what = isStory(d) ? 'toute la story' : d.format === 'image' ? 'le post image' : 'tout le carrousel';
-    return `${modes}<div class="ed-top">${pubHead(wholeCrumb(d), what)}</div>${error}${postPublishTab(p, d, caption, videoProject)}`;
+    return `${modes}<div class="ed-top">${pubHead(wholeCrumb(d), what)}</div>${error}${postPublishTab(p, d, caption)}`;
   }
   const whole = C.whole && !C.el && !C.block && !(d.format === 'image' && d.design.slides.length <= 1);
   return `${modes}${error}${whole ? wholeView(d) : slideTab(p, d, sizeNow, sizes)}`;

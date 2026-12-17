@@ -88,6 +88,7 @@ export function dueOf(t: Turn) {
   };
   if (t.kind === 'video') return when(t.v.item.localDate, t.v.item.localTime);
   if (t.kind === 'message') return t.d.modified ? `proposé ${esc(dateShort(t.d.modified))}` : '';
+  if (!t.d.localDate && t.d.when) return t.d.when === 'stock' ? 'pour le stock' : 'part aussitôt';
   return when(t.d.localDate, t.d.localTime);
 }
 

@@ -4,6 +4,8 @@
 //! channel: linkedin
 //! format: text | carousel
 //! slot: 2026-12-08T08:00        (heure locale du studio ; absent = le prochain créneau libre du projet)
+//! when: stock | maintenant      (à la place d'une heure : voir moment.rs)
+//! outside: oui                  (programmé par l'utilisateur dans l'app du réseau, à l'heure de `slot`)
 //! status: draft | ready | done  (ready = validé, attend son heure)
 //! published: 2026-12-08T08:04+01:00
 //! ---
@@ -21,6 +23,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::config::{self, AUTO_PLATFORMS};
 use super::drafts::Draft;
+use super::moment::{self, Choice, When};
 use super::plan::LEAD_MINUTES;
 use super::time::slot_instants;
 use super::workspace::Workspace;
@@ -126,9 +129,10 @@ fn show(d: &mut Draft, tz: Tz, t: DateTime<Utc>, planned: bool) {
     d.planned = planned;
 }
 
-/// Donne une heure à chaque post : la sienne, sinon le prochain créneau libre de son projet
-/// (les plus anciens brouillons d'abord, et pas pour un projet qui fait des vidéos) ; un post
-/// publié garde son heure de publication.
+/// Donne une heure à chaque post : la sienne, sinon le prochain créneau libre de son projet (les plus
+/// anciens brouillons d'abord) ; un post publié garde son heure de publication, un post en stock n'en a pas.
+/// `free` : le créneau qu'il prendrait en choisissant le prochain libre. Les créneaux d'un projet qui fait des
+/// vidéos et publie seul sont ceux de ses vidéos ; là où l'utilisateur valide, ils se partagent.
 pub fn place(ws: &Workspace, drafts: &mut [Draft], raw: &HashMap<(String, String), Raw>, now: DateTime<Utc>) -> Result<()> {
     let studio = config::load_studio(ws)?;
     let tz = super::time::parse_tz(&studio.timezone)?;
@@ -145,6 +149,10 @@ pub fn place(ws: &Workspace, drafts: &mut [Draft], raw: &HashMap<(String, String
             let r = raw.get(&(game_id.clone(), drafts[i].id.clone()));
             let fixed = r.and_then(|r| r.slot.as_deref()).and_then(|s| parse_slot(tz, s));
             let published = r.and_then(|r| r.published.as_deref()).and_then(|s| parse_slot(tz, s));
+            // Programmé dans l'app du réseau : son heure passée, il est en ligne.
+            if drafts[i].outside && drafts[i].status == "ready" && fixed.is_some_and(|t| t <= now) {
+                drafts[i].status = "done".into();
+            }
             match (drafts[i].status.as_str(), fixed, published) {
                 ("done", f, p) => {
                     if let Some(t) = p.or(f) {
@@ -155,22 +163,26 @@ pub fn place(ws: &Workspace, drafts: &mut [Draft], raw: &HashMap<(String, String
                     taken.insert(t);
                     show(&mut drafts[i], tz, t, false);
                 }
+                // En stock, ou « maintenant » dès qu'il sera validé : aucun créneau à lui garder.
+                _ if drafts[i].when.is_some() => {}
                 _ => floating.push((r.and_then(|r| r.created), drafts[i].id.clone(), i)),
             }
         }
-        if floating.is_empty() {
+        if idx.iter().all(|&i| drafts[i].status == "done") {
             continue;
         }
         let Ok(game) = config::load_game(ws, &game_id) else {
             continue;
         };
-        // Les créneaux d'un projet qui fait des vidéos sont ceux de ses vidéos : un carrousel ou un
-        // post y prend l'heure qu'on lui choisit.
+        let until = now + Duration::days(HORIZON_DAYS);
         if game.makes_videos() {
-            continue;
+            if !moment::shares_slots(&game) {
+                continue;
+            }
+            taken.extend(moment::video_slots(ws, tz, &game, now, until));
         }
         floating.sort();
-        let mut free = slot_instants(tz, &game.slots, now + Duration::minutes(LEAD_MINUTES), now + Duration::days(HORIZON_DAYS))?.into_iter().filter(|t| !taken.contains(t));
+        let mut free = slot_instants(tz, &game.slots, now + Duration::minutes(LEAD_MINUTES), until)?.into_iter().filter(|t| !taken.contains(t));
         // Les réseaux d'un même post (twins.rs) partent ensemble : un seul créneau pour tous.
         let mut given: HashMap<String, DateTime<Utc>> = HashMap::new();
         for (_, _, i) in floating {
@@ -178,13 +190,58 @@ pub fn place(ws: &Workspace, drafts: &mut [Draft], raw: &HashMap<(String, String
             match twin.or_else(|| free.next()) {
                 Some(t) => {
                     given.insert(drafts[i].id.clone(), t);
-                    show(&mut drafts[i], tz, t, true)
+                    show(&mut drafts[i], tz, t, true);
+                    drafts[i].free = drafts[i].slot.clone();
                 }
                 None => break,
             }
         }
+        let next = free.next().map(|t| t.with_timezone(&tz).to_rfc3339());
+        for i in idx {
+            if drafts[i].status != "done" && !drafts[i].planned {
+                drafts[i].free = next.clone();
+            }
+        }
     }
     Ok(())
+}
+
+fn header_slot(tz: Tz, t: DateTime<Utc>) -> Option<String> {
+    Some(t.with_timezone(&tz).format("%Y-%m-%dT%H:%M").to_string())
+}
+
+/// Le moment souhaité d'un post pas encore validé.
+pub fn wish(ws: &Workspace, tz: Tz, game_id: &str, id: &str, c: Choice) -> Result<()> {
+    let (slot, when) = match c {
+        Choice::Free | Choice::Last => (None, None),
+        Choice::Is(When::At(t)) => (header_slot(tz, t), None),
+        Choice::Is(w) => (None, Some(w.text())),
+    };
+    let fields = [("slot", slot), ("when", when)];
+    super::drafts::update_header(ws, game_id, id, &fields)?;
+    super::twins::spread(ws, game_id, id, &fields)
+}
+
+/// Un nouvel état repart de zéro pour l'envoi automatique ; un envoi manqué sur le téléphone se retente
+/// (les images déjà envoyées restent bonnes : seule une retouche les refait, phone.rs).
+fn fresh(status: &str) -> Vec<(&'static str, Option<String>)> {
+    vec![("status", Some(status.to_string())), ("sending", None), ("error", None), ("note", None), ("phone_error", None), ("outside", None)]
+}
+
+/// Valide un post : il part à cette heure, qui ne bouge plus, ou reste en stock (`None`). Vaut pour tous ses réseaux.
+pub fn ready(ws: &Workspace, tz: Tz, game_id: &str, id: &str, at: Option<DateTime<Utc>>) -> Result<()> {
+    let mut fields = fresh("ready");
+    fields.push(("slot", at.and_then(|t| header_slot(tz, t))));
+    fields.push(("when", at.is_none().then(|| When::Stock.text())));
+    super::drafts::update_header(ws, game_id, id, &fields)?;
+    super::twins::spread(ws, game_id, id, &fields)
+}
+
+/// L'utilisateur l'a programmé lui-même dans l'app de son réseau : il s'y publiera à cette heure, sans l'app.
+pub fn outside(ws: &Workspace, tz: Tz, game_id: &str, id: &str, at: DateTime<Utc>) -> Result<()> {
+    let mut fields = fresh("ready");
+    fields.extend([("slot", header_slot(tz, at)), ("when", None), ("outside", Some("oui".to_string()))]);
+    super::drafts::update_header(ws, game_id, id, &fields)
 }
 
 /// Valide un post (il attend son heure), le remet à relire, ou le marque publié.
@@ -196,16 +253,14 @@ pub fn set_status(ws: &Workspace, game_id: &str, id: &str, status: &str, slot: O
     let studio = config::load_studio(ws)?;
     let tz = super::time::parse_tz(&studio.timezone)?;
     let before = super::drafts::one(ws, game_id, id)?.status;
-    // Un nouvel état repart de zéro pour l'envoi automatique ; un envoi manqué sur le téléphone se retente
-    // (les images déjà envoyées restent bonnes : seule une retouche les refait, phone.rs).
-    let mut fields: Vec<(&str, Option<String>)> =
-        vec![("status", Some(status.to_string())), ("sending", None), ("error", None), ("note", None), ("phone_error", None)];
+    let mut fields = fresh(status);
     match status {
         "ready" => {
             let t = slot.and_then(|s| parse_slot(tz, s)).ok_or_else(|| anyhow!("Ce post n'a pas d'heure : ajoute un créneau au projet ou choisis une heure"))?;
-            fields.push(("slot", Some(t.with_timezone(&tz).format("%Y-%m-%dT%H:%M").to_string())));
+            return ready(ws, tz, game_id, id, Some(t));
         }
         "done" => {
+            fields.push(("when", None));
             fields.push(("published", Some(Utc::now().with_timezone(&tz).to_rfc3339())));
             if let Some(u) = url.map(str::trim).filter(|u| !u.is_empty()) {
                 if !(u.starts_with("https://") || u.starts_with("http://")) {
@@ -234,7 +289,8 @@ pub fn save(ws: &Workspace, game_id: &str, id: &str, title: &str, body: &str, sl
     }
     if let Some(s) = slot {
         let t = if s.trim().is_empty() { None } else { Some(parse_slot(tz, s).ok_or_else(|| anyhow!("Heure invalide : {s}"))?) };
-        fields.push(("slot", t.map(|t| t.with_timezone(&tz).format("%Y-%m-%dT%H:%M").to_string())));
+        fields.push(("slot", t.and_then(|t| header_slot(tz, t))));
+        fields.push(("when", None));
     }
     super::drafts::update(ws, game_id, id, &fields, Some(body))?;
     // Le titre et l'heure valent pour tous les réseaux du post ; le texte reste à chacun.

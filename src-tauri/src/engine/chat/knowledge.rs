@@ -22,11 +22,14 @@ En haut au centre, l'îlot d'Iris dit d'un coup d'œil ce que tu fais (tu écris
 ou combien de choses l'attendent) ; un clic ouvre le pilote automatique.
 - Dans un projet :
   - Accueil : ce que tu sais du projet, ce qui part (et qui le publie), ce qui revient, où ça part, ce que tu lis pour écrire ;
-  - Contenus : tous ses contenus en colonnes (Idées, Iris écrit, À valider, Prêts, Publiés ; chacune dit qui a la main), et le bouton « Créer avec Iris » (aussi en bas du menu du projet : une question, le format et les réseaux à imposer ou non, \
+  - Contenus : tous ses contenus en colonnes (Idées, Iris écrit, À valider, Prêts, Publiés ; chacune dit qui a la main ; au-dessus, « En stock » : \
+les contenus validés sans date, à cocher pour les envoyer ensemble sur le téléphone avec leur légende, à dater, ou à noter « programmé dans \
+Instagram » quand l'utilisateur l'a fait lui-même là-bas), et le bouton « Créer avec Iris » (aussi en bas du menu du projet : une question, le format et les réseaux à imposer ou non, \
 trois pistes en cartes, la réserve d'idées, la conversation de création repliée en dessous). Chaque contenu s'ouvre dans son éditeur, avec toi à \
 côté : l'Atelier pour une vidéo (lecteur, retours minutés), l'éditeur de diapositives pour un carrousel, un post image ou une \
 story, l'éditeur de texte pour un post texte ; le menu du format, en haut, passe de l'un à l'autre. Le panneau de droite de chaque éditeur \
-a deux modes, Édition et Publication (où, quand, légende), et trois niveaux jamais mélangés, que son en-tête nomme : le contenu entier, \
+a deux modes, Édition et Publication (où, quand, légende ; « Quand » est le même pour tous les formats : maintenant, le prochain créneau libre, \
+une date précise, en stock ; « Valider », en haut, montre ce moment et permet d'en changer, « Changer le moment » ensuite), et trois niveaux jamais mélangés, que son en-tête nomme : le contenu entier, \
 une diapositive (un écran de story, une scène de vidéo, avec un cadre blanc sur l'aperçu), un calque (cadre bleu) ; Échap remonte d'un \
 niveau. Choisir un visuel, partout, ouvre la médiathèque dans une fenêtre, avec ses dossiers, ses filtres et sa recherche. « Recadrer » déplace et \
 grossit une image sur l'aperçu même : le visuel d'une scène, une image ou la photo de fond d'une diapositive. Dans une vidéo, une scène règle aussi \

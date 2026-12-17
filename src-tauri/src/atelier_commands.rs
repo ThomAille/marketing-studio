@@ -64,12 +64,6 @@ pub fn atelier_notes_sent(state: State<'_, AppState>, game_id: String, id: Strin
     atelier::mark_sent(&state.ws, &game_id, &id, &ids).map_err(err)
 }
 
-/// Valide la version en cours : elle remplace celle d'avant, ou la suit si elle est déjà sortie ; renvoie l'id du post.
-#[tauri::command]
-pub async fn atelier_to_calendar(state: State<'_, AppState>, game_id: String, id: String, next: bool) -> CmdResult<String> {
-    atelier::to_calendar(&state.ws, &game_id, &id, next).await.map_err(err)
-}
-
 /// Retire le contenu (corbeille) ; renvoie ce qui a été fait.
 #[tauri::command]
 pub async fn atelier_remove(state: State<'_, AppState>, game_id: String, id: String) -> CmdResult<String> {

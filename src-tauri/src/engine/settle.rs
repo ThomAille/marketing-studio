@@ -11,14 +11,14 @@ use super::config::{Game, Post};
 use super::journal::Logger;
 use super::publish::{label, local, Publishers};
 use super::state::{self, Direct, DirectState, PlatformResult, Status};
-use super::{tiktok, youtube};
+use super::{tiktok, unlinked, youtube};
 
 /// Ce que l'interface montre pour un réseau publié en direct, une fois son sort connu.
 fn result_of(net: &str, d: &Direct) -> Option<PlatformResult> {
     let r = |success: bool, message: Option<String>| Some(PlatformResult { success, url: d.url.clone(), message });
     // Compte pas connecté : rien à attendre de l'API, l'utilisateur publie lui-même.
     if d.unlinked && matches!(d.state, DirectState::Waiting | DirectState::Draft) {
-        return r(true, Some("à publier toi-même sur instagram.com (compte pas connecté)".into()));
+        return r(true, Some(format!("à publier toi-même sur {}", if net == "instagram" { "instagram.com (compte pas connecté)" } else { label(net) })));
     }
     match d.state {
         DirectState::Published => r(true, None),
@@ -199,9 +199,13 @@ pub async fn settle(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: 
             Some(captions::build(game, posts.iter().find(|p| p.id == post_id)?).instagram)
         });
         let mut direct = entry.direct.clone();
+        // Une vidéo que l'utilisateur publie partout lui-même attend qu'il dise « C'est publié ».
+        let by_hand = unlinked::only_by_hand(entry);
         let mut pending = false;
         for (net, d) in direct.iter_mut() {
             match (net.as_str(), d.state) {
+                // Programmée par l'utilisateur dans l'app du réseau : son heure est passée, elle y est.
+                (_, DirectState::Scheduled) if d.unlinked => d.state = DirectState::Published,
                 ("youtube", DirectState::Scheduled) => pending |= settle_youtube(pubs, d, slot, now, log).await,
                 ("tiktok", DirectState::Draft) => settle_tiktok(pubs, d, handle, log).await,
                 ("youtube", DirectState::Draft) => settle_youtube_draft(pubs, d, log).await,
@@ -214,9 +218,10 @@ pub async fn settle(pubs: &mut Publishers<'_>, games: &[(Game, Vec<Post>)], tz: 
                 (_, DirectState::Waiting | DirectState::Sending) if !d.unlinked => pending = true,
                 _ => {}
             }
+            pending |= by_hand && matches!(d.state, DirectState::Waiting | DirectState::Draft);
         }
         let mut results = entry.results.clone();
-        for (net, d) in &direct {
+        for (net, d) in direct.iter().filter(|(_, d)| !by_hand || d.state == DirectState::Published) {
             if let Some(r) = result_of(net, d) {
                 results.insert(net.clone(), r);
             }
