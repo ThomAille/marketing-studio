@@ -1,6 +1,6 @@
 import type { Draft, Project } from './api';
 import { chatHandle, sideHandle } from './columns';
-import { askBar, talkClass, talkClose } from './editorAsk';
+import { talkClass, talkHead } from './editorAsk';
 import { starfield } from './iris';
 import { edBar, item, storyMenu } from './editorBar';
 import { postMoment, whenMenu } from './when';
@@ -76,13 +76,12 @@ export const textWork = (p: Project) => `
   <div class="atelier-work tp-work ${talkClass()}" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="tp-bar"></div>
     <div class="atelier-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du post">${talkClose}<div id="atelier-chat-note"></div></section>
+      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du post">${talkHead('text', p.color)}<div id="atelier-chat-note"></div></section>
       ${chatHandle}
       <section class="atelier-stage tp-stage" aria-label="Aperçu du post">${starfield(40, 3)}<div class="tp-preview-box" id="tp-preview"></div></section>
       ${sideHandle}
       <aside class="atelier-side" id="tp-side" aria-label="Texte et publication"></aside>
     </div>
-    ${askBar('text', p.color)}
   </div>`;
 
 export function textBar(_p: Project, d: Draft, confirmRemove: boolean) {

@@ -3,7 +3,7 @@ import type { CarouselDetail, Layout, SlideDesign } from './carouselApi';
 import { backdropBox } from './carouselBackdrop';
 import { C } from './carouselState';
 import { chatHandle, sideHandle } from './columns';
-import { askBar, talkClass, talkClose } from './editorAsk';
+import { talkClass, talkHead } from './editorAsk';
 import { starfield } from './iris';
 import { fixedBanner, freeSlideTab, layoutsTab } from './carouselFreeView';
 import { modelBar, modelsSheet, saveModelSheet, saveSheet } from './carouselModel';
@@ -43,7 +43,7 @@ export const workView = (p: Project) => `
   <div class="atelier-work cs-work ${talkClass()}" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="cs-bar"></div>
     <div class="atelier-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel">${talkClose}<div id="atelier-chat-note"></div></section>
+      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation du carrousel">${talkHead('slides', p.color)}<div id="atelier-chat-note"></div></section>
       ${chatHandle}
       <section class="atelier-stage cs-stage" aria-label="Diapositive">${starfield(40, 3)}
         <div class="cs-tools" id="cs-tools"></div>
@@ -54,7 +54,6 @@ export const workView = (p: Project) => `
       ${sideHandle}
       <aside class="atelier-side" id="cs-side" aria-label="Mise en page, textes et images"></aside>
     </div>
-    ${askBar('slides', p.color)}
   </div>`;
 
 export function barView(_p: Project, d: CarouselDetail) {

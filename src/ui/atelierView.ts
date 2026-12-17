@@ -1,7 +1,7 @@
 import type { Project } from './api';
 import type { Detail, Note, Post, Talk } from './atelierApi';
 import { chatHandle, sideHandle } from './columns';
-import { askBar, talkClass, talkClose } from './editorAsk';
+import { talkClass, talkHead } from './editorAsk';
 import { starfield } from './iris';
 import { dateShort, esc, fileUrl, hookHtml, PILLAR_LABEL, plainHook } from './format';
 import { icon } from './icons';
@@ -39,7 +39,7 @@ export const workView = (p: Project) => `
   <div class="atelier-work ${talkClass()}" style="--project:${esc(p.color)}">
     <div class="atelier-bar" id="atelier-bar"></div>
     <div class="atelier-cols">
-      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation de la vidéo">${talkClose}<div id="atelier-chat-note"></div></section>
+      <section class="atelier-chat" id="atelier-chat" aria-label="Conversation de la vidéo">${talkHead('video', p.color)}<div id="atelier-chat-note"></div></section>
       ${chatHandle}
       <section class="atelier-stage" aria-label="Aperçu">${starfield(40, 3)}
         <div class="stage-box" id="atelier-stage-box"><span class="cs-scope-tag" id="ve-scope-tag" hidden></span>
@@ -58,7 +58,6 @@ export const workView = (p: Project) => `
       ${sideHandle}
       <aside class="atelier-side" id="atelier-side" aria-label="Scènes, textes et visuels"></aside>
     </div>
-    ${askBar('video', p.color)}
   </div>`;
 
 /** Étape d'une vidéo : sa version en cours attend ta validation ; sinon, là où en est son post du calendrier. */

@@ -475,7 +475,7 @@ export async function initChat(edited: () => void, projects: () => Project[], ch
     ui.menu = null;
     autoGrow(el);
     renderComposer();
-    void send(text, skill, files);
+    void send(skill ? text : hooks.framed(text), skill, files);
   });
   form.addEventListener('click', (ev) => onComposerClick(ev.target as HTMLElement));
   $('#chat-stop').addEventListener('click', () => void invoke('chat_stop'));
@@ -497,6 +497,7 @@ export const sendChat = (text: string) => send(text);
 
 /** Prépare un message dans la zone de saisie (l'utilisateur relit puis envoie). */
 export const prefillChat = (text: string) => {
+  hooks.wanted();
   const el = input();
   el.value = text;
   autoGrow(el);
