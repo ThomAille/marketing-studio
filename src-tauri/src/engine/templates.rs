@@ -22,7 +22,16 @@ pub struct Template {
     /// Chaque scène après la première porte un texte.
     #[serde(skip)]
     pub texts: bool,
+    /// Comment les scènes arrivent l'une après l'autre, sauf celles qui en choisissent une autre (TRANSITIONS).
+    pub transition: &'static str,
 }
+
+/// Comment une scène arrive après la précédente (src/video/ShortVideo.tsx) : (id, nom, ce qu'elle fait).
+pub const TRANSITIONS: &[(&str, &str, &str)] = &[
+    ("fondu", "Fondu", "La scène apparaît en fondu, avec un léger zoom."),
+    ("volet", "Volet", "La scène glisse sur la précédente derrière une barre, comme dans l’Avant / après."),
+    ("coupe", "Coupe", "La scène remplace la précédente d’un coup, sans effet."),
+];
 
 /// Le modèle d'un post sans champ `template`.
 pub const DEFAULT: &str = "classique";
@@ -36,6 +45,7 @@ pub const ALL: &[Template] = &[
         write: "le modèle de base, quand aucun format particulier ne s'impose.",
         min_scenes: 2,
         texts: false,
+        transition: "fondu",
     },
     Template {
         id: "liste",
@@ -46,6 +56,7 @@ pub const ALL: &[Template] = &[
 première ; chaque scène suivante est un élément, avec son texte, sans numéro : l'app numérote.",
         min_scenes: 3,
         texts: true,
+        transition: "fondu",
     },
     Template {
         id: "tuto",
@@ -57,6 +68,7 @@ première ; chaque scène suivante est un élément, avec son texte, sans numér
 la progression.",
         min_scenes: 3,
         texts: true,
+        transition: "fondu",
     },
     Template {
         id: "defi",
@@ -67,6 +79,7 @@ la progression.",
 (« Tu as *8 secondes* » pour 8,4 s) ; la dernière scène demande la réponse en commentaire. L'app affiche le compte à rebours.",
         min_scenes: 2,
         texts: false,
+        transition: "fondu",
     },
     Template {
         id: "recit",
@@ -77,16 +90,18 @@ la progression.",
 suivante, au présent, comme on la dirait à voix haute.",
         min_scenes: 2,
         texts: false,
+        transition: "fondu",
     },
     Template {
         id: "avant-apres",
         name: "Avant / après",
-        summary: "Chaque scène glisse sur la précédente derrière un volet, pour comparer.",
+        summary: "Chaque scène glisse sur la précédente derrière un volet, pour comparer. Une scène peut arriver autrement : la scène › Transition.",
         source: "video-ad-analysis (accroche « Before/After » : montrer la transformation)",
         write: "la scène 1 montre l'avant (avec l'accroche), la suivante l'après, si possible avec le même cadrage ; \
 les textes disent ce qui a changé.",
         min_scenes: 2,
         texts: false,
+        transition: "volet",
     },
 ];
 
@@ -99,16 +114,31 @@ pub fn of(post: &Post) -> &'static Template {
     post.template.as_deref().and_then(find).unwrap_or(&ALL[0])
 }
 
-/// Les erreurs propres au modèle d'un post.
+/// La transition qu'une scène choisit, si elle est connue et diffère de celle de son modèle : None pour la première
+/// scène, qui ouvre la vidéo. Ce qui ne change rien n'est pas écrit dans les props : l'empreinte du rendu reste la même.
+pub fn transition_of(post: &Post, i: usize) -> Option<&'static str> {
+    let chosen = post.scenes.get(i)?.transition.as_deref()?;
+    let (id, _, _) = TRANSITIONS.iter().find(|(id, _, _)| *id == chosen)?;
+    (i > 0 && *id != of(post).transition).then_some(*id)
+}
+
+/// Les erreurs propres au modèle d'un post, et aux transitions de ses scènes.
 pub fn check(post: &Post) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (i, s) in post.scenes.iter().enumerate() {
+        if let Some(x) = s.transition.as_deref().filter(|x| !TRANSITIONS.iter().any(|(id, _, _)| id == x)) {
+            let known = TRANSITIONS.iter().map(|(id, _, _)| *id).collect::<Vec<_>>().join(", ");
+            errors.push(format!("scène {} : transition « {x} » inconnue (attendu : {known})", i + 1));
+        }
+    }
     let Some(id) = post.template.as_deref() else {
-        return Vec::new();
+        return errors;
     };
     let Some(t) = find(id) else {
         let known = ALL.iter().map(|t| t.id).collect::<Vec<_>>().join(", ");
-        return vec![format!("modèle « {id} » inconnu (attendu : {known})")];
+        errors.push(format!("modèle « {id} » inconnu (attendu : {known})"));
+        return errors;
     };
-    let mut errors = Vec::new();
     if post.scenes.len() < t.min_scenes {
         errors.push(format!("le modèle {} demande au moins {} scènes", t.name, t.min_scenes));
     }
@@ -125,9 +155,12 @@ pub fn check(post: &Post) -> Vec<String> {
 /// Le catalogue pour les consignes de Claude.
 pub fn guide() -> String {
     let list = ALL.iter().map(|t| format!("  - `{}` ({}) : {} Écriture : {}", t.id, t.name, t.summary, t.write)).collect::<Vec<_>>().join("\n");
+    let moves = TRANSITIONS.iter().map(|(id, _, does)| format!("`{id}` ({})", does.trim_end_matches('.').to_lowercase())).collect::<Vec<_>>().join(", ");
     format!(
         "`template` : le modèle de montage. Sans ce champ, `{DEFAULT}`. Si le pilier du post a des `formats` dans la \
-stratégie de contenu, prends l'un d'eux ; sinon celui qui sert le mieux l'idée, et varie d'un post à l'autre. Modèles :\n{list}"
+stratégie de contenu, prends l'un d'eux ; sinon celui qui sert le mieux l'idée, et varie d'un post à l'autre. Modèles :\n{list}\n\
+  - `transition` sur une scène (sauf la première) : comment elle arrive après la précédente, à la place de celle du modèle \
+(le volet pour `avant-apres`, le fondu sinon) : {moves}. Garde celle que l'utilisateur a choisie."
     )
 }
 
@@ -158,5 +191,24 @@ mod tests {
         assert!(check(&post(Some("karaoke"), &[None, None]))[0].contains("inconnu"));
         assert_eq!(of(&post(Some("recit"), &[None, None])).id, "recit");
         assert_eq!(of(&post(None, &[None, None])).id, DEFAULT);
+    }
+
+    #[test]
+    fn a_scene_can_choose_how_it_arrives() {
+        let mut p = post(Some("avant-apres"), &[None, Some("après"), Some("ensuite")]);
+        // Le volet seulement entre les scènes 1 et 2 : la troisième arrive en fondu.
+        p.scenes[2].transition = Some("fondu".into());
+        assert!(check(&p).is_empty());
+        assert_eq!((0..3).map(|i| transition_of(&p, i)).collect::<Vec<_>>(), [None, None, Some("fondu")]);
+        // Celle du modèle, ou celle de la première scène, ne change rien : elle n'est pas écrite.
+        p.scenes[1].transition = Some("volet".into());
+        p.scenes[0].transition = Some("coupe".into());
+        assert_eq!((0..3).map(|i| transition_of(&p, i)).collect::<Vec<_>>(), [None, None, Some("fondu")]);
+        // Hors de l'Avant / après, le volet se choisit aussi, scène par scène.
+        p.template = None;
+        assert_eq!((0..3).map(|i| transition_of(&p, i)).collect::<Vec<_>>(), [None, Some("volet"), None]);
+        p.scenes[2].transition = Some("rideau".into());
+        assert!(check(&p)[0].contains("scène 3 : transition « rideau » inconnue"));
+        assert_eq!(transition_of(&p, 2), None);
     }
 }

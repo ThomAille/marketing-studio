@@ -93,6 +93,7 @@ pub fn run() {
             comment_commands::language_active,
             comment_commands::project_publish_mode,
             atelier_commands::video_templates,
+            atelier_commands::video_transitions,
             atelier_commands::atelier_list,
             atelier_commands::atelier_create,
             atelier_commands::atelier_open_post,

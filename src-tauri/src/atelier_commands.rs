@@ -14,6 +14,12 @@ pub fn video_templates() -> Vec<crate::engine::templates::Template> {
     crate::engine::templates::ALL.to_vec()
 }
 
+/// Comment une scène peut arriver après la précédente : (id, nom, ce qu'elle fait).
+#[tauri::command]
+pub fn video_transitions() -> Vec<(&'static str, &'static str, &'static str)> {
+    crate::engine::templates::TRANSITIONS.to_vec()
+}
+
 #[tauri::command]
 pub fn atelier_list(state: State<'_, AppState>, game_id: String) -> CmdResult<Listing> {
     atelier::list(&state.ws, &game_id).map_err(err)

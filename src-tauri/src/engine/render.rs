@@ -183,6 +183,10 @@ pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) 
                 item["video"]["speed"] = json!(speed);
             }
         }
+        // La transition choisie pour cette scène, seulement si elle n'est pas celle du modèle.
+        if let Some(t) = super::templates::transition_of(post, i) {
+            item["transition"] = json!(t);
+        }
         // De même, les blocs de texte de la scène : seulement s'il y en a.
         if !scene.blocks.is_empty() {
             let mut blocks = scene.blocks.clone();

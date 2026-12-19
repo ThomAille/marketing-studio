@@ -422,6 +422,10 @@ pub struct Scene {
     /// des éléments libres comme ceux d'une diapositive (carousel/element.rs), posés en % de l'écran.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocks: Vec<super::carousel::element::Element>,
+    /// Comment cette scène arrive après la précédente (templates::TRANSITIONS) ; absente : comme le veut le modèle.
+    /// Sans effet sur la première scène.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]

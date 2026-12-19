@@ -109,6 +109,19 @@ export function setSpeed(i: number, speed: number) {
   }, `Vitesse de la scène ${i + 1}`);
 }
 
+/** Comment une scène arrive après la précédente : celle du modèle n'est pas écrite, la vidéo la suit s'il change. */
+export function setTransition(i: number, id: string, base: string) {
+  return save((post) => {
+    const s = post.scenes[i];
+    if (!s || i === 0) return;
+    if (id === base) delete s.transition;
+    else s.transition = id;
+  }, `Transition de la scène ${i + 1}`);
+}
+
+/** La première scène ouvre la vidéo : après un déplacement ou un retrait, elle n'a plus de transition. */
+export const opening = (post: Post) => void delete post.scenes[0]?.transition;
+
 /** Met un visuel (et un cadrage, ou le passage d'un clip) dans une scène, ou dans une nouvelle scène. */
 export function pick(image: string, target: number | 'new', how: { zone?: string; moment?: string; start?: number; end?: number } = {}) {
   const { zone, moment } = how;

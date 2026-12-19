@@ -127,4 +127,6 @@
 /* La vitesse d'un clip : ses valeurs tiennent sur toute la largeur du panneau. */
 .clip-speed { display: grid; gap: 5px; margin: 8px 0; font-size: 12px; color: var(--fg-subtle); }
 .clip-speed .vs-seg button { padding: 5px 2px; font-variant-numeric: tabular-nums; }
+.scene-transition { display: grid; gap: 6px; }
+.scene-transition p { margin: 0; }
 .stage-crop-btn[hidden] { display: none; }

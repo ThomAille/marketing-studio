@@ -14,7 +14,7 @@ import { setAbout } from './editorAsk';
 import { edSec, scopeClose, scopeHead, type Crumb } from './editorScope';
 import { esc } from './format';
 import { icon, type IconName } from './icons';
-import { templates } from './templates';
+import { templateName, templates, transitions } from './templates';
 
 /**
  * L'éditeur d'une vidéo à trois niveaux, comme le carrousel (docs/maquette/editeur) : toute la vidéo (son modèle,
@@ -163,6 +163,23 @@ function clipSection(p: Project, d: Detail, i: number, m: MediaItem) {
     ${clip.audio ? `<label class="check"><input type="checkbox" data-scene-field="${i}|sound" ${s.sound ? 'checked' : ''} /><span>Son du clip${s.sound && speed !== 1 ? ' <span class="muted">· à la vitesse du clip</span>' : ''}</span></label>` : ''}`);
 }
 
+/** Comment la scène arrive après la précédente : comme le veut le modèle (le volet de l'Avant / après), ou autrement. */
+function transitionSection(post: Post, i: number) {
+  if (!transitions.length) return '';
+  const template = post.template ?? 'classique';
+  const base = templates.find((t) => t.id === template)?.transition ?? 'fondu';
+  const own = post.scenes[i].transition;
+  const on = own && transitions.some((t) => t.id === own) ? own : base;
+  const name = (id: string) => transitions.find((t) => t.id === id)?.name.toLowerCase() ?? id;
+  const says = on === base
+    ? `Celle du modèle ${templateName(template)}, pour chaque scène qui n’en choisit pas d’autre.`
+    : `Cette scène seulement : le modèle ${templateName(template)} met un ${name(base)}.`;
+  return edSec('Transition', `<div class="scene-transition"><div class="vs-seg wide" role="group" aria-label="Transition depuis la scène ${i}">${transitions
+    .map((t) => `<button class="${t.id === on ? 'on' : ''}" data-scene-transition="${i}|${t.id}" title="${esc(t.does)}${t.id === base ? ' C’est celle du modèle.' : ''}">${esc(t.name)}</button>`)
+    .join('')}</div>
+    <p class="muted small-text">${esc(transitions.find((t) => t.id === on)?.does ?? '')} ${esc(says)}</p></div>`, `<span class="muted small-text">depuis la scène ${i}</span>`);
+}
+
 /** Ce que l'écran garde du visuel : un cadrage de la médiathèque, ou le sien, fait sur l'aperçu. */
 function cropSection(s: Post['scenes'][number], i: number, m: MediaItem | undefined) {
   const zones = m?.zoneDefs ?? [];
@@ -258,6 +275,7 @@ export function sceneLevel(p: Project, d: Detail) {
     ${u === 'end' ? '' : model
       ? edSec('Exemple', `${sceneFields(p, d, u)}<p class="muted small-text">Le visuel et le texte d’exemple : ils servent à voir l’écran, ils ne vont pas dans le modèle.</p>`)
       : edSec('La scène', sceneFields(p, d, u))}
+    ${u === 'end' || u === 0 || model ? '' : transitionSection(post, u)}
     ${u === 'end' ? '' : `${clipOf(p, post, u) ? clipSection(p, d, u, clipOf(p, post, u)!) : ''}${cropSection(post.scenes[u], u, mediaOf(p, post, u))}${model ? '' : blocksSection(d)}`}
     ${layoutSections(d, u)}
   </div>${foot}`;
