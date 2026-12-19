@@ -10,6 +10,7 @@ mod model_commands;
 pub mod engine;
 mod moment_commands;
 mod post_commands;
+mod online_commands;
 mod update_commands;
 mod voice_commands;
 
@@ -146,6 +147,13 @@ pub fn run() {
             voice_commands::voice_keep,
             voice_commands::voice_remove,
             voice_commands::atelier_voice,
+            online_commands::online_status,
+            online_commands::online_link,
+            online_commands::online_link_cancel,
+            online_commands::online_unlink,
+            online_commands::online_overview,
+            online_commands::online_copy,
+            online_commands::online_copy_close,
             update_commands::update_status,
             update_commands::update_dismiss,
             update_commands::update_restart,

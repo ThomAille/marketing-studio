@@ -4,6 +4,7 @@ import { appReady, DIRECT, networkCard, savedMessage, type DirectNetwork } from 
 import { dateShort, esc } from './format';
 import { icon } from './icons';
 import { modelsView } from './models';
+import { initOnline, loadOnline, onlineView } from './online';
 import { loadInstall, setupView } from './setup';
 import { updateView } from './update';
 import type { SettingsSection } from './state';
@@ -16,6 +17,7 @@ export const SETTINGS_SECTIONS: { id: SettingsSection; label: string; lead: stri
   { id: 'auto', label: 'Pilote automatique', lead: '' },
   { id: 'networks', label: 'Apps des réseaux', lead: 'L’app de chaque réseau, branchée une fois sur ce Mac. Les comptes se relient dans les Réglages de chaque projet.' },
   { id: 'models', label: 'Installation', lead: 'Ce dont l’app a besoin sur ce Mac : les outils, le moteur vidéo, et les modèles d’IA qui tournent ici sans abonnement, chacun installé à la demande.' },
+  { id: 'online', label: 'Passer en ligne', lead: 'Copie tes projets dans Iris by Nakiros, la version en ligne. Rien ne s’efface sur ce Mac.' },
   { id: 'about', label: 'À propos', lead: '' },
 ];
 
@@ -98,7 +100,7 @@ function autoView(health: Health, f: StudioForm) {
 /** À propos : la version, la mise à jour, et où sont les données. */
 function aboutView() {
   return `<div class="card pad who-iris about"><nakiros-iris still style="width:56px"></nakiros-iris>
-      <div class="grow"><b>Marketing Studio</b><p class="muted">Tes projets et tes posts restent sur ce Mac. Iris pense avec Claude ; les voix, la musique et les clips se font ici, sans abonnement.</p></div></div>
+      <div class="grow"><b>Marketing Studio</b><p class="muted">Tes projets et tes posts restent sur ce Mac. Iris pense avec Claude ; les voix, la musique et les clips se font ici, sans abonnement. Pour travailler en ligne, à plusieurs : <button type="button" class="link-btn" data-settings-section="online">Réglages › Passer en ligne</button>.</p></div></div>
     <section class="rsec"><div class="sec-head"><h2>Version</h2></div>${updateView()}</section>`;
 }
 
@@ -112,6 +114,7 @@ function view() {
     meta.id === 'claude' ? claudeView()
     : meta.id === 'auto' ? autoView(health, f)
     : meta.id === 'models' ? `<h2 class="su-title">Les outils</h2>${setupView()}<h2 class="su-title">Les modèles d’IA</h2>${modelsView()}`
+    : meta.id === 'online' ? onlineView()
     : meta.id === 'about' ? aboutView()
     : networksView(health);
   return `
@@ -179,7 +182,7 @@ export function renderSettings() {
 
 export async function loadSettings() {
   try {
-    [s.form, s.skills] = await Promise.all([api.studioForm(), api.skills(), loadClaudeSettings(), loadInstall()]);
+    [s.form, s.skills] = await Promise.all([api.studioForm(), api.skills(), loadClaudeSettings(), loadInstall(), getCtx().section === 'online' ? loadOnline() : null]);
   } catch (e) {
     notify(String(e), 'error');
   }
@@ -196,6 +199,7 @@ export function initSettings(ctx: () => Ctx, toast: typeof notify, refresh: () =
   notify = toast;
   refreshApp = refresh;
   const root = $('#view-settings');
+  initOnline(root, toast, renderSettings, () => getCtx().section === 'online' && document.body.dataset.view === 'settings');
   /** Enregistre une partie des réglages : le reste du formulaire garde ses valeurs. */
   const save = async (form: HTMLElement | null, patch: Partial<StudioForm>, message = 'Réglages enregistrés') => {
     if (!s.form) return;

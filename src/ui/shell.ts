@@ -152,6 +152,7 @@ const SETTINGS_MENU: { id: SettingsSection; icon: IconName; label: string }[] = 
   { id: 'auto', icon: 'zap', label: 'Pilote automatique' },
   { id: 'networks', icon: 'link', label: 'Apps des réseaux' },
   { id: 'models', icon: 'download', label: 'Installation' },
+  { id: 'online', icon: 'globe', label: 'Passer en ligne' },
   { id: 'about', icon: 'alert', label: 'À propos' },
 ];
 
