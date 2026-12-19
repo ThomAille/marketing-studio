@@ -22,6 +22,8 @@ const libApi = {
   move: (gameId: string, keys: string[], folder: string | null) => invoke<void>('media_move', { gameId, keys, folder }),
   card: (gameId: string, key: string, description: string | null, tags: string[]) => invoke<void>('media_card', { gameId, key, description, tags }),
   remove: (gameId: string, keys: string[]) => invoke<number>('media_remove', { gameId, keys }),
+  /** Retente la copie des visuels qui ont échoué ; renvoie combien échouent encore. */
+  retrySync: (gameId: string) => invoke<number>('media_retry_sync', { gameId }),
 };
 
 /** Le dossier ouvert : tous les visuels, ceux sans dossier, ou l'id d'un dossier. */
@@ -222,6 +224,14 @@ function createPost(p: Project, list: Entry[]) {
 /** Ce qu'on peut supprimer : pas un fichier qu'Iris regarde, ni l'écran de fin des vidéos. */
 export const removable = (list: Entry[]) => list.filter((e) => !e.scanning && !e.m?.endCard);
 
+/** « Réessayer » : refait la copie des visuels qui ont échoué, et dit ce qu'il en reste. */
+async function retrySync(p: Project) {
+  const done = await run(() => libApi.retrySync(p.id));
+  if (!done) return;
+  const left = done.value;
+  toast(left ? `${plural(left, 'visuel')} toujours pas prêt${left > 1 ? 's' : ''} : ouvre-le pour voir pourquoi` : 'Tous les visuels sont prêts pour les vidéos', left ? 'error' : undefined);
+}
+
 /** Supprime des visuels ; ceux ajoutés ou générés dans l'app vont à sa corbeille. */
 function remove(p: Project, list: Entry[]) {
   const keys = removable(list).map((e) => e.key);
@@ -355,6 +365,7 @@ function onClick(ev: MouseEvent) {
     'post-folder': () => folder && createPost(p, inFolder(entries(p), folder.id)),
     'post-sel': () => createPost(p, chosen),
     'post-one': () => open && createPost(p, [open]),
+    'retry-sync': () => retrySync(p),
     'ask-remove-one': () => (L.removeOne = true),
     'remove-one': () => open && remove(p, [open]),
     'remove-sel': () => remove(p, chosen),

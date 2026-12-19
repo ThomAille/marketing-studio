@@ -43,6 +43,8 @@ pub struct MediaView {
     pub folder: Option<String>,
     pub tags: Vec<String>,
     pub edited: bool,
+    /// Pourquoi sa copie pour l'aperçu et le montage a échoué (data/assets/<projet>/echecs.json).
+    pub sync_error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -182,6 +184,7 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
     for (game, posts) in ctx.games.iter().filter(|(g, _)| g.locale.is_none()) {
         let all_posts = config::load_posts(ws, &game.id).unwrap_or_default();
         let manifest = assets::read_manifest(ws, &game.id);
+        let failures = assets::read_failures(ws, &game.id);
         let planned: Vec<_> = plan.items.iter().filter(|i| i.unit == game.id && i.status == PlanStatus::Planned).collect();
         let mut media: Vec<MediaView> = game
             .images
@@ -203,6 +206,7 @@ pub fn projects(ws: &Workspace) -> Result<Vec<ProjectView>> {
                 folder: game.cards.get(id).and_then(|c| c.folder.clone()),
                 tags: game.cards.get(id).map(|c| c.tags.clone()).unwrap_or_default(),
                 edited: game.cards.get(id).is_some_and(|c| c.description.is_some()),
+                sync_error: failures.get(id).map(|f| f.reason.clone()),
                 video: def.video.as_ref().map(|v| ClipView {
                     src: manifest.get(id).map(|e| ws.assets().join(&e.path).to_string_lossy().into_owned()),
                     duration: v.duration,

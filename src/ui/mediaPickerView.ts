@@ -4,7 +4,7 @@ import { limits, trimView } from './clipTrim';
 import { clipTime, esc, fileUrl } from './format';
 import { icon } from './icons';
 import { ALL, NONE, coverOf, folderName, inFolder, plural, type Entry, type LibraryFolder } from './library';
-import { SORTS, waitbar } from './libraryView';
+import { SORTS, noImage, waitbar } from './libraryView';
 import { downloadButton } from './media';
 import { P, found, pickable, type PickOptions } from './mediaPicker';
 
@@ -86,7 +86,7 @@ function tile(p: Project, e: Entry) {
   const many = !!P.opts?.many;
   const classes = [e.w && 'waiting', e.scanning && 'scanning', !can && 'off'].filter(Boolean).join(' ');
   return `<div class="lib-tile mp-tile ${classes}" role="option" style="--r:${e.ratio.toFixed(3)}" data-mp-key="${esc(e.key)}" title="${esc(e.m?.description ?? 'Pas encore décrit par Iris')}">
-    ${e.img ? `<img src="${e.img}" alt="" loading="lazy" draggable="false" />` : '<span class="lib-noimg">pas encore converti</span>'}
+    ${e.img ? `<img src="${e.img}" alt="" loading="lazy" draggable="false" />` : noImage(e)}
     ${many && can ? `<span class="lib-tick">${icon('check', 12)}</span>` : ''}
     ${e.clip != null && !e.scanning ? `<span class="lib-clip">${icon('play', 10)} ${clipTime(e.clip)}</span>` : ''}${state}
     ${can && !many ? `<button class="primary small mp-take" data-mp-take="${esc(e.key)}" title="${esc(P.opts!.use)}">Prendre</button>` : ''}</div>`;
@@ -115,7 +115,7 @@ export function pictureView(e: Entry) {
   const clip = e.m?.video;
   const media = clip?.src
     ? `<video src="${fileUrl(clip.src)}" ${e.img ? `poster="${e.img}"` : ''} controls playsinline preload="auto"></video>`
-    : e.img ? `<img src="${e.img}" alt="" />` : `<span class="muted">${clip ? 'clip en préparation' : 'pas encore converti'}</span>`;
+    : e.img ? `<img src="${e.img}" alt="" />` : `<span class="muted">${e.m?.syncError ? `copie impossible : ${esc(e.m.syncError)}. Médiathèque › Réessayer` : clip ? 'clip en préparation' : 'pas encore converti'}</span>`;
   return `<div class="mp-pic" style="aspect-ratio:${e.ratio.toFixed(3)};width:min(100%, ${Math.round(340 * e.ratio)}px)">${media}<div id="mp-zones" class="${clip ? 'clip' : ''}"></div></div>`;
 }
 

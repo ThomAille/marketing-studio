@@ -124,7 +124,17 @@ pub fn clip_window(v: &VideoDef, duration: f64, scene: &Scene) -> (f64, f64) {
 pub fn build_job(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest) -> Result<RenderJob> {
     // Les vidéos peuvent avoir leur propre identité (couleurs, polices, tailles).
     let game = &game.for_video();
-    let entry = |id: &str| manifest.get(id).ok_or_else(|| anyhow!("{} : image « {id} » absente des assets synchronisés", post.id));
+    let failures = assets::read_failures(ws, &game.unit());
+    let entry = |id: &str| {
+        manifest.get(id).ok_or_else(|| match failures.get(id) {
+            Some(f) => anyhow!(
+                "le visuel « {id} » ({}) n'a pas pu être préparé pour la vidéo : {}. Médiathèque › Réessayer, ou choisis un autre visuel",
+                f.file,
+                f.reason
+            ),
+            None => anyhow!("{} : image « {id} » absente des assets synchronisés", post.id),
+        })
+    };
     let mut scenes = Vec::new();
     // Voix off : seulement les phrases déjà générées (voice::prepare) ; les autres scènes restent muettes.
     let voice = game.voice.as_ref().filter(|_| voice::wanted(game, post));

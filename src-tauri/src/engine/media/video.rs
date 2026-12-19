@@ -48,8 +48,11 @@ fn run(ws: &Workspace, args: Vec<OsString>, what: &str) -> Result<()> {
     let out =
         Command::new(&ffmpeg).envs(bins::ffmpeg_env(&ffmpeg)).args(["-y", "-v", "error", "-nostdin"]).args(args).output().with_context(|| what.to_string())?;
     if !out.status.success() {
+        // La cause est souvent l'avant-dernière ligne (« no decoder found for… », puis « Error opening output files »).
         let msg = String::from_utf8_lossy(&out.stderr);
-        bail!("{what} : {}", msg.lines().last().unwrap_or("échec de ffmpeg").trim());
+        let lines: Vec<&str> = msg.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let tail = lines[lines.len().saturating_sub(2)..].join(" — ");
+        bail!("{what} : {}", if tail.is_empty() { "échec de ffmpeg" } else { &tail });
     }
     Ok(())
 }
@@ -120,46 +123,87 @@ pub fn still(ws: &Workspace, src: &Path, at: f64, long: u32, dest: &Path) -> Res
     Ok(())
 }
 
-/// La copie que lisent l'aperçu et le rendu : H.264 à 30 images/s, son AAC s'il y en a.
+/// Le codec de chaque piste audio du fichier, dans l'ordre de `0:a:N` (« none » si ffmpeg ne le connaît pas).
+fn audio_codecs(ws: &Workspace, src: &Path) -> Vec<String> {
+    let Ok(ffprobe) = tool(ws, "ffprobe") else {
+        return Vec::new();
+    };
+    let out = Command::new(&ffprobe)
+        .envs(bins::ffmpeg_env(&ffprobe))
+        .args(["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_name", "-of", "json"])
+        .arg(src)
+        .output();
+    let Some(v) = out.ok().filter(|o| o.status.success()).and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok()) else {
+        return Vec::new();
+    };
+    v["streams"].as_array().into_iter().flatten().map(|s| s["codec_name"].as_str().unwrap_or("none").to_string()).collect()
+}
+
+/// Les codecs audio que ce ffmpeg sait décoder, lus dans `ffmpeg -codecs` (lettre D, type A).
+fn audio_decoders(ffmpeg: &Path) -> Vec<String> {
+    let out = Command::new(ffmpeg).envs(bins::ffmpeg_env(ffmpeg)).args(["-hide_banner", "-codecs"]).output();
+    out.ok().filter(|o| o.status.success()).map(|o| parse_audio_decoders(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
+}
+
+fn parse_audio_decoders(listing: &str) -> Vec<String> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let (flags, name) = (words.next()?.as_bytes(), words.next()?);
+            (flags.len() == 6 && flags[0] == b'D' && flags[2] == b'A').then(|| name.to_string())
+        })
+        .collect()
+}
+
+/// Les pistes audio à essayer, dans l'ordre : celles que ffmpeg sait lire. Un iPhone met d'abord son
+/// audio spatial (APAC), que le ffmpeg de Remotion ne lit pas, puis une piste AAC ; le ffmpeg de
+/// Remotion ne lit pas non plus l'ALAC. Liste des décodeurs introuvable : toutes les pistes.
+fn audio_tracks(codecs: &[String], decoders: &[String]) -> Vec<usize> {
+    (0..codecs.len()).filter(|&i| decoders.is_empty() || decoders.contains(&codecs[i])).collect()
+}
+
+/// La copie que lisent l'aperçu et le rendu : H.264 à 30 images/s, son AAC s'il y en a un lisible.
+/// Une piste audio après l'autre, puis sans le son : un clip muet vaut mieux qu'un clip absent.
 pub fn proxy(ws: &Workspace, src: &Path, dest: &Path) -> Result<()> {
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir)?;
     }
     let tmp = dest.with_extension("tmp.mp4");
-    let args: Vec<OsString> = vec![
-        "-i".into(),
-        src.as_os_str().to_owned(),
-        "-map".into(),
-        "0:v:0".into(),
-        "-map".into(),
-        "0:a:0?".into(),
-        "-vf".into(),
-        format!("{},format=yuv420p", scale_short(1080)).into(),
-        // 30 images/s par `-r` : le ffmpeg de Remotion n'a pas le filtre fps.
-        "-r".into(),
-        "30".into(),
-        "-c:v".into(),
-        "libx264".into(),
-        "-preset".into(),
-        "veryfast".into(),
-        "-crf".into(),
-        "20".into(),
-        "-c:a".into(),
-        "aac".into(),
-        "-b:a".into(),
-        "160k".into(),
-        "-ac".into(),
-        "2".into(),
-        "-movflags".into(),
-        "+faststart".into(),
-        tmp.as_os_str().to_owned(),
-    ];
-    if let Err(e) = run(ws, args, "préparation du clip") {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
+    let tracks = audio_tracks(&audio_codecs(ws, src), &audio_decoders(&tool(ws, "ffmpeg")?));
+    let mut failed = None;
+    for track in tracks.into_iter().take(3).map(Some).chain([None]) {
+        match run(ws, proxy_args(src, &tmp, track), "préparation du clip") {
+            Ok(()) => {
+                fs::rename(&tmp, dest)?;
+                return Ok(());
+            }
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                failed = Some(e);
+            }
+        }
     }
-    fs::rename(&tmp, dest)?;
-    Ok(())
+    Err(failed.unwrap_or_else(|| anyhow!("préparation du clip : échec de ffmpeg")))
+}
+
+/// `track` : la piste audio gardée (`0:a:N`), aucune pour un clip sans son.
+fn proxy_args(src: &Path, tmp: &Path, track: Option<usize>) -> Vec<OsString> {
+    let words = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
+    let mut args = vec!["-i".into(), src.as_os_str().to_owned()];
+    args.extend(words(&["-map", "0:v:0"]));
+    match track {
+        Some(n) => {
+            args.extend(words(&["-map", &format!("0:a:{n}")]));
+            args.extend(words(&["-c:a", "aac", "-b:a", "160k", "-ac", "2"]));
+        }
+        None => args.push("-an".into()),
+    }
+    args.extend(words(&["-vf", &format!("{},format=yuv420p", scale_short(1080))]));
+    // 30 images/s par `-r` : le ffmpeg de Remotion n'a pas le filtre fps.
+    args.extend(words(&["-r", "30", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-movflags", "+faststart"]));
+    args.push(tmp.as_os_str().to_owned());
+    args
 }
 
 /// Empreinte rapide d'un gros fichier : taille, date, début et fin.
@@ -229,6 +273,82 @@ pub fn sample(ws: &Workspace, src: &Path, duration: f64, dir: &Path) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_only_audio_tracks_ffmpeg_can_read() {
+        // Extrait de `ffmpeg -codecs` du ffmpeg de Remotion : pas de décodeur pour l'ALAC ni l'APAC.
+        let listing = "Codecs:\n D..... = Decoding supported\n ..A... = Audio codec\n -------\n DEAIL. aac                   (encoders: aac libfdk_aac)\n ..AI.S alac                 \n ..AI.S apac                 \n DEV.L. h264                 \n DEAIL. mp3                   (encoders: libmp3lame)\n";
+        let decoders = parse_audio_decoders(listing);
+        assert_eq!(decoders, ["aac", "mp3"]);
+        // Vidéo d'iPhone : audio spatial puis AAC.
+        assert_eq!(audio_tracks(&["apac".into(), "aac".into()], &decoders), [1]);
+        assert_eq!(audio_tracks(&["none".into(), "alac".into()], &decoders), Vec::<usize>::new());
+        // Liste des décodeurs illisible : on essaie toutes les pistes, comme avant.
+        assert_eq!(audio_tracks(&["apac".into(), "aac".into()], &[]), [0, 1]);
+        let args = proxy_args(Path::new("in.mov"), Path::new("out.mp4"), Some(1));
+        assert!(args.windows(2).any(|w| w[0] == "-map" && w[1] == "0:a:1"));
+        assert!(proxy_args(Path::new("in.mov"), Path::new("out.mp4"), None).iter().any(|a| a == "-an"));
+    }
+
+    /// Le ffmpeg de Remotion (celui de l'app installée seule) sur un clip dont la première piste audio lui
+    /// est illisible (ALAC ici, l'audio spatial d'un iPhone ailleurs) : la copie garde la piste AAC.
+    #[test]
+    fn remotion_ffmpeg_skips_an_unreadable_first_audio_track() {
+        let Ok(ws) = Workspace::locate() else { return };
+        let remotion = ws.root.join("node_modules/@remotion/compositor-darwin-arm64/ffmpeg");
+        if !remotion.is_file() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("clip-pistes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let src = root.join("deux-pistes.mov");
+        let make: Vec<OsString> = [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=2:size=320x240:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=2",
+            "-map",
+            "0:v",
+            "-map",
+            "1:a",
+            "-map",
+            "1:a",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a:0",
+            "alac",
+            "-c:a:1",
+            "aac",
+        ]
+        .iter()
+        .map(OsString::from)
+        .chain([src.clone().into()])
+        .collect();
+        // Le ffmpeg trouvé ne sait pas écrire d'ALAC (celui de Remotion, en CI) : rien à vérifier ici.
+        if run(&ws, make, "clip à deux pistes").is_err() {
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        assert_eq!(audio_codecs(&ws, &src), ["alac", "aac"]);
+        let tracks = audio_tracks(&audio_codecs(&ws, &src), &audio_decoders(&remotion));
+        assert_eq!(tracks, [1]);
+        let out = Command::new(&remotion)
+            .envs(bins::ffmpeg_env(&remotion))
+            .args(["-y", "-v", "error", "-nostdin"])
+            .args(proxy_args(&src, &root.join("copie.mp4"), Some(1)))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(probe(&ws, &root.join("copie.mp4")).unwrap().audio);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn samples_cover_the_clip() {

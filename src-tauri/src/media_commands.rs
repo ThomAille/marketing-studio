@@ -9,6 +9,7 @@ use crate::commands::{err, logger, AppState, CmdResult};
 use crate::engine::config::{self, LibraryFolder, Studio};
 use crate::engine::media::{self, library, Imported};
 use crate::engine::workspace::Workspace;
+use crate::engine::{assets, locale, pipeline};
 
 /// Lance l'analyse en tâche de fond ; "media-finished" donne le projet, les fichiers demandés et le résultat.
 pub fn spawn_scan(app: AppHandle, ws: Workspace, studio: Studio, game_id: String, files: Option<Vec<String>>) {
@@ -81,6 +82,22 @@ pub async fn media_candidates(app: AppHandle, state: State<'_, AppState>, game_i
             Waiting { file: c.file, path: c.abs.to_string_lossy().into_owned(), width: c.width, height: c.height, poster, duration, folder }
         })
         .collect())
+}
+
+/// « Réessayer » : retente la copie pour l'aperçu et le montage des visuels qui ont échoué (le projet et
+/// ses langues) ; renvoie combien échouent encore.
+#[tauri::command]
+pub async fn media_retry_sync(state: State<'_, AppState>, game_id: String) -> CmdResult<usize> {
+    let ws = state.ws.clone();
+    let ctx = pipeline::load_ctx(&ws).map_err(err)?;
+    let units: Vec<config::Game> = ctx.games.into_iter().map(|(g, _)| g).filter(|g| locale::belongs(&g.unit(), &game_id)).collect();
+    if units.is_empty() {
+        return Err(format!("Projet inconnu : {game_id}"));
+    }
+    let left = tauri::async_runtime::spawn_blocking(move || units.iter().map(|g| assets::retry(&ws, g).map(|f| f.len())).sum::<anyhow::Result<usize>>())
+        .await
+        .map_err(|e| e.to_string())?;
+    left.map_err(err)
 }
 
 /// Une copie d'un fichier de la médiathèque dans ~/Downloads (son id, ou son fichier s'il attend l'analyse) ; renvoie son chemin.
