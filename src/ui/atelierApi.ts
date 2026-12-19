@@ -23,6 +23,8 @@ export type Scene = {
   blocks?: StyleElement[];
   /** Voix off : la phrase dite sur la scène, quand ce n'est pas son texte (l'accroche sur la première). */
   say?: string;
+  /** Comment elle arrive après la précédente (fondu, volet, coupe) ; absente : comme le veut le modèle. */
+  transition?: string;
 };
 
 /** Un post au format de posts.json ; le reste (traductions, jours…) est gardé tel quel. */

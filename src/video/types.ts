@@ -23,7 +23,12 @@ export type SceneInput = {
   voice?: { src: string; frames: number };
   /** Les blocs de texte posés en plus sur cette scène, par-dessus n'importe quel montage (blocks.tsx). */
   blocks?: StyleElement[];
+  /** Comment elle arrive après la précédente, quand ce n'est pas comme le veut le modèle (transitionOf). */
+  transition?: Transition;
 };
+
+/** fondu : la scène apparaît en fondu avec un léger zoom ; volet : elle glisse sur la précédente ; coupe : sans effet. */
+export type Transition = 'fondu' | 'volet' | 'coupe';
 
 /** Silence avant la phrase de la voix off, dans sa scène (src-tauri/src/engine/voice : LEAD_FRAMES). */
 export const VOICE_LEAD = 4;
@@ -125,6 +130,11 @@ export type VideoProps = {
   cover?: CoverInput;
   look?: StyleLook;
 };
+
+/** Comment la scène `i` arrive (src-tauri/src/engine/templates.rs) : la sienne, sinon le volet de l'Avant / après, sinon
+ *  le fondu ; null pour la première, qui ouvre la vidéo. */
+export const transitionOf = (props: VideoProps, i: number): Transition | null =>
+  i === 0 ? null : props.scenes[i]?.transition ?? (props.template === 'avant-apres' ? 'volet' : 'fondu');
 
 export const totalFrames = (props: VideoProps): number =>
   props.scenes.reduce((sum, s) => sum + s.frames, 0) + props.endCard.frames;

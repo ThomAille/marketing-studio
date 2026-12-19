@@ -5,7 +5,7 @@ import { ScreenBack, ScreenEls, type Texts } from './free';
 import { asset, clamp } from './shared';
 import { Screenshot } from './Shot';
 import { Fuse, ListCard, NativeHook, StepCard, Steps, Subtitle, WIPE, Wipe } from './templates';
-import { EndCardInput, SceneInput, StyleLook, StyleScreen, Template, VOICE_LEAD, VideoProps, totalFrames } from './types';
+import { EndCardInput, SceneInput, StyleLook, StyleScreen, Template, VOICE_LEAD, VideoProps, totalFrames, transitionOf } from './types';
 
 /** Volume de la musique : elle baisse sous la voix off. */
 const MUSIC = 0.55;
@@ -16,14 +16,15 @@ const SceneText: React.FC<{ template: Template; scene: SceneInput; text: string;
   if (template === 'liste') return <ListCard text={text} position={scene.position} brand={brand} n={n} />;
   if (template === 'tuto') return <StepCard text={text} position={scene.position} brand={brand} n={n} />;
   if (template === 'recit') return <Subtitle text={text} position={scene.position} brand={brand} frames={scene.frames} voiceFrames={scene.voice?.frames} />;
-  if (template === 'avant-apres') {
-    return (
-      <Sequence from={WIPE - 4} layout="none">
-        <TextCard text={text} position={scene.position} brand={brand} />
-      </Sequence>
-    );
-  }
   return <TextCard text={text} position={scene.position} brand={brand} />;
+};
+
+/** Le visuel d'une scène, et comment il arrive après le précédent. */
+const SceneVisual: React.FC<{ props: VideoProps; i: number }> = ({ props, i }) => {
+  const scene = props.scenes[i];
+  const how = transitionOf(props, i);
+  if (how === 'volet') return <Wipe prev={props.scenes[i - 1]} scene={scene} brand={props.brand} />;
+  return <Screenshot scene={scene} animateIn={how === 'fondu'} brand={props.brand} />;
 };
 
 /** L'écran de fin d'un style : sa couleur, sinon l'image de fond de l'écran de fin (ou le fond sombre). */
@@ -57,11 +58,7 @@ export const ShortVideo: React.FC<VideoProps> = (props) => {
     if (scene.voice) spoken.push([start + VOICE_LEAD, Math.min(from, start + VOICE_LEAD + scene.voice.frames)]);
     return (
       <Sequence key={i} from={start} durationInFrames={scene.frames}>
-        {template === 'avant-apres' && i > 0 ? (
-          <Wipe prev={props.scenes[i - 1]} scene={scene} brand={props.brand} />
-        ) : (
-          <Screenshot scene={scene} animateIn={i > 0} brand={props.brand} />
-        )}
+        <SceneVisual props={props} i={i} />
         {style ? (
           (() => {
             const screen = i === 0 ? style.hook : style.only[String(i)] ?? style.scene;
@@ -79,7 +76,14 @@ export const ShortVideo: React.FC<VideoProps> = (props) => {
             <Hook text={props.hook} brand={props.brand} frames={scene.frames} />
           )
         ) : scene.text ? (
-          <SceneText template={template} scene={scene} text={scene.text} n={i} brand={props.brand} />
+          // Derrière un volet, le texte attend que la scène soit presque entière.
+          transitionOf(props, i) === 'volet' ? (
+            <Sequence from={WIPE - 4} layout="none">
+              <SceneText template={template} scene={scene} text={scene.text} n={i} brand={props.brand} />
+            </Sequence>
+          ) : (
+            <SceneText template={template} scene={scene} text={scene.text} n={i} brand={props.brand} />
+          )
         ) : null}
         {scene.voice ? (
           <Sequence from={VOICE_LEAD} layout="none">

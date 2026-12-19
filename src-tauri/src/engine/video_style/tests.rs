@@ -179,6 +179,8 @@ fn the_manual_matches_the_engine() {
     let post: Post = serde_json::from_value(raw.clone()).unwrap();
     assert_eq!(serde_json::to_value(&post).unwrap()["scenes"][2]["crop"], raw["scenes"][2]["crop"]);
     assert_eq!(post.scenes[1].speed, Some(1.5));
+    assert_eq!(post.scenes[3].transition.as_deref(), Some("volet"));
+    assert_eq!(templates::transition_of(&post, 3), Some("volet"));
     let mut blocks = post.scenes[2].blocks.clone();
     el::normalize(&mut blocks);
     assert_eq!(blocks.len(), 1);
@@ -214,7 +216,8 @@ fn the_manual_matches_the_engine() {
         .chain(el::FRAMES.iter().map(|(id, _)| *id)).chain(el::COLORS.iter().copied())
         .chain(el::SHAPES.iter().map(|s| s.id))
         .chain(anim::EFFECTS.iter().map(|(id, _)| *id)).chain(anim::BY.iter().map(|(id, _)| *id))
-        .chain(["image", "text", "seconds", "zone", "crop", "position", "blocks", "say", "reveal", "moment", "start", "speed", "sound"])
+        .chain(templates::TRANSITIONS.iter().map(|(id, _, _)| *id))
+        .chain(["image", "text", "seconds", "zone", "crop", "position", "blocks", "say", "reveal", "moment", "start", "speed", "sound", "transition"])
         .collect();
     let missing: Vec<&str> = ids.into_iter().filter(|id| !named(id)).collect();
     assert!(missing.is_empty(), "absents de config/prompts/videos.md : {missing:?}");

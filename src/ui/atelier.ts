@@ -6,7 +6,8 @@ import { pickMedia } from './atelierPick';
 import { cropScene, onCropClick, onCropKey, wireCrop } from './atelierCrop';
 import { autoVoice, onVoiceClick, stopVoice } from './atelierVoice';
 import { whenHooks } from './when';
-import { addNote, save, sendNotes, saving, setPostField, setSceneField, setSpeed } from './atelierEdit';
+import { addNote, opening, save, sendNotes, saving, setPostField, setSceneField, setSpeed, setTransition } from './atelierEdit';
+import { templates } from './templates';
 import { $, A, fail, hooks, paint, painted, projectId } from './atelierState';
 import { coverComponent, montageOf, mountPlayer, playerProps } from './atelierPlayer';
 import { loadStyles } from './atelierStyle';
@@ -374,17 +375,23 @@ function onClick(t: HTMLElement) {
     const [i, v] = speed.split('|').map(Number);
     return void setSpeed(i, v);
   }
+  const how = data('data-scene-transition');
+  if (how) {
+    const [i, id] = how.split('|');
+    const template = A.detail?.post?.template ?? 'classique';
+    return void setTransition(Number(i), id, templates.find((t) => t.id === template)?.transition ?? 'fondu');
+  }
   const move = data('data-scene-move');
   if (move) {
     const [i, dir] = move.split('|').map(Number);
     A.selected = i + dir;
     if (A.tab === 'style') A.screen = A.selected === 0 ? 'hook' : 'scene';
-    return void save((post) => post.scenes.splice(i + dir, 0, ...post.scenes.splice(i, 1)), 'Scènes réordonnées');
+    return void save((post) => (post.scenes.splice(i + dir, 0, ...post.scenes.splice(i, 1)), opening(post)), 'Scènes réordonnées');
   }
   const drop = data('data-scene-remove');
   if (drop !== null) {
     Object.assign(A, { selected: null, tab: A.tab === 'style' ? 'scenes' : A.tab });
-    return void save((post) => void post.scenes.splice(Number(drop), 1), `Scène ${Number(drop) + 1} retirée`);
+    return void save((post) => (post.scenes.splice(Number(drop), 1), opening(post)), `Scène ${Number(drop) + 1} retirée`);
   }
   if (t.closest('[data-atelier-ask-visual]')) return prefillChat('Il me manque un visuel pour cette vidéo : ');
   return null;

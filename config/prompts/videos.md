@@ -40,7 +40,7 @@ Modifier une vidéo, c'est en faire une nouvelle version, même déjà publiée 
         { "type": "text", "text": "14 mars ?", "font": "titre", "size": 72, "color": "encre", "align": "center", "bg": { "style": "pastille", "color": "vive" }, "rot": -4, "x": 52, "y": 58, "w": 38 }
       ]
     },
-    { "image": "salon", "zone": "fenetre", "text": "Et la fenêtre est *ouverte*", "seconds": 2.6 }
+    { "image": "salon", "zone": "fenetre", "text": "Et la fenêtre est *ouverte*", "seconds": 2.6, "transition": "volet" }
   ],
   "caption": "Tu les avais vus, toi ? Le troisième change tout.",
   "question": "Quel indice t'avait échappé ?",
@@ -69,6 +69,7 @@ Modifier une vidéo, c'est en faire une nouvelle version, même déjà publiée 
 | `blocks` | Des textes en plus sur cette scène seulement, 6 au plus, 90 caractères chacun (§ 6). |
 | `say` | La phrase de la voix off quand ce n'est pas le texte, 160 caractères au plus. |
 | `reveal` | `true` : montre ce que l'app floute d'habitude (une solution). |
+| `transition` | Comment la scène arrive après la précédente, à la place de ce que fait le montage (§ 4) : `fondu` (en fondu, avec un léger zoom), `volet` (elle glisse sur la précédente derrière une barre), `coupe` (d'un coup, sans effet). Sans effet sur la scène 1. |
 
 Pour un clip vidéo seulement (un visuel qui a un champ `video` dans `media.json`) :
 
@@ -96,6 +97,8 @@ Le montage donne le mouvement et le rythme. Sans `template` : `classique`.
 | `recit` | Des sous-titres qui apparaissent mot à mot | Une histoire au présent |
 | `avant-apres` | Chaque scène glisse sur la précédente derrière un volet | Le même cadrage des deux côtés |
 
+Les scènes arrivent en `fondu`, ou derrière un `volet` avec `avant-apres`. Une scène peut arriver autrement avec son champ `transition` (§ 3), sans changer de montage ni toucher au style : le volet seulement entre la scène 1 et la scène 2, c'est `avant-apres` et `"transition": "fondu"` sur les scènes suivantes. N'écris pas la transition que le montage met déjà. Elle se règle aussi dans l'éditeur (la scène › Transition) : garde celle que l'utilisateur a choisie.
+
 ## 5. Les écrans (`style` et `video-styles.json`)
 
 Un style remplace les textes du montage par des éléments que l'on pose où l'on veut. Il a trois écrans :
@@ -104,7 +107,7 @@ Un style remplace les textes du montage par des éléments que l'on pose où l'o
 - `scene` : le même écran pour chaque scène suivante ;
 - `end` : l'écran de fin.
 
-Le montage garde son mouvement (la barre du `tuto`, le compte à rebours du `defi`, le volet d'`avant-apres`). Attention : si le projet a un montage à lui (`game.json` › `montage`), une vidéo qui prend un `style` ou un `layout` **n'utilise plus ce montage** : l'app la dessine elle-même. Préviens l'utilisateur avant. Les `blocks`, eux, se posent par-dessus n'importe quel montage.
+Le montage garde son mouvement (la barre du `tuto`, le compte à rebours du `defi`, le volet d'`avant-apres`). Attention : si le projet a un montage à lui (`game.json` › `montage`), une vidéo qui prend un `style` ou un `layout` **n'utilise plus ce montage** : l'app la dessine elle-même. Préviens l'utilisateur avant. Les `blocks`, eux, se posent par-dessus n'importe quel montage. Une transition sur une seule scène (le volet de l'Avant / après sur une seule, par exemple) ne demande pas de montage propre : c'est `transition` (§ 3), et la vidéo garde son style.
 
 Trois styles de départ sont dans l'app et n'ont pas à être dans le fichier : `classique`, `recit`, `liste`. `"style": "modele"` : la vidéo garde les textes de son montage, même si le projet a un style par défaut.
 
@@ -234,7 +237,7 @@ Le profil Instagram la recadre en 3:4 : garde l'essentiel entre 12,5 % et 87,5 %
 
 Pour changer un de ses modèles, modifie le style qu'il désigne : toutes les vidéos qui le prennent changent, sauf celles déjà parties. Pour en essayer une variante, copie-le sous un autre `id`.
 
-Ce qu'un modèle ne sait pas faire : changer les transitions, animer la sortie d'un texte, superposer deux clips, placer un texte à une seconde précise. Pour ça, il faut un montage propre au projet (un composant dans `config/games/<projet>/montages/`) : c'est plus long et plus cher, propose-le seulement si la demande ne peut pas s'en passer.
+Ce qu'un modèle ne sait pas faire : une transition autre que `fondu`, `volet` et `coupe` (elles se choisissent scène par scène, § 3), animer la sortie d'un texte, superposer deux clips, placer un texte à une seconde précise. Pour ça, il faut un montage propre au projet (un composant dans `config/games/<projet>/montages/`) : c'est plus long et plus cher, propose-le seulement si la demande ne peut pas s'en passer.
 
 ## 9. Ce que l'utilisateur fait lui-même, et où
 
@@ -247,6 +250,7 @@ Quand un réglage à l'œil va plus vite à la souris, envoie-le au bon endroit 
 | Accélérer ou ralentir un clip | La scène › Passage du clip › Vitesse |
 | Recadrer | « Recadrer » sur l'aperçu : glisser l'image, molette ou curseur pour grossir |
 | Plusieurs textes sur une scène | La scène › Blocs de texte › Ajouter un bloc de texte |
+| Changer la transition d'une scène (le volet sur une seule) | La scène › Transition : Fondu, Volet ou Coupe |
 | Une image sur la couverture du Reel | Publication › Couverture du Reel › Une couverture dessinée › Ajouter une image : la poser, ou la mettre en fond |
 | Déplacer l'accroche ou le texte des scènes | Clic dessus sur l'aperçu ; sans modèle à écrans, d'abord « Retoucher à la main » |
 | Changer de modèle | Toute la vidéo › Modèle |
