@@ -35,6 +35,7 @@ pub mod music;
 pub mod notify;
 pub mod phone;
 pub mod oauth;
+pub mod online;
 pub mod pipeline;
 pub mod plan;
 pub mod postdue;

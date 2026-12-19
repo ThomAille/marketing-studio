@@ -7,7 +7,7 @@ export type ProjectPage =
   | 'media' | 'atelier' | 'identity' | 'voice' | 'music' | 'networks' | 'settings';
 
 /** Les parties des Réglages, chacune sur sa page. */
-export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto' | 'models' | 'about';
+export type SettingsSection = 'networks' | 'claude' | 'comments' | 'auto' | 'models' | 'online' | 'about';
 
 export type Route =
   | { view: 'planning' }
