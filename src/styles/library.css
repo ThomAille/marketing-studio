@@ -143,6 +143,14 @@ body.lib-dragging [data-lib-drop]:not(.lib-drop-on) { box-shadow: inset 0 0 0 1p
 .lib-panel-wait p > svg, .lib-panel-wait .spinner { flex: none; margin-top: 3px; }
 .lib-panel-wait button { align-self: flex-start; }
 .lib-panel-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Copie pour l'aperçu et le montage ratée (assets.rs, echecs.json) : tuile, bandeau, fiche. */
+.lib-noimg.bad { gap: 6px; align-content: center; justify-items: center; color: var(--warn); }
+.lib-waitbar.bad > svg { flex: none; color: var(--warn); }
+.lib-waitbar.bad > span { overflow-wrap: anywhere; }
+.lib-panel-bad { display: grid; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--watch-soft); }
+.lib-panel-bad p { margin: 0; font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.lib-panel-bad p > svg { color: var(--warn); vertical-align: -2px; }
+.lib-panel-bad button { justify-self: start; }
 
 /* Barre de sélection, en bas de la page */
 .lib-selbar { position: sticky; bottom: 20px; z-index: 6; justify-self: center; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 16px; border-radius: 14px; background: var(--fg); color: var(--bg-canvas); box-shadow: var(--shadow-pop); font-size: 13px; }

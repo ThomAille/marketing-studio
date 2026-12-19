@@ -139,6 +139,8 @@ export type MediaItem = {
   /** Clip vidéo : sa copie lisible (absente tant qu'elle n'est pas prête), sa durée, son son, ses passages. */
   video: { src: string | null; duration: number; audio: boolean; moments: Moment[] } | null;
   folder: string | null; tags: string[]; edited: boolean; usedIn: string[]; // rangement à la main (library.ts), accroches des posts
+  /** Pourquoi sa copie pour l'aperçu et le montage a échoué (fichier illisible, piste que ffmpeg ne lit pas…). */
+  syncError: string | null;
 };
 
 /** Un passage d'un clip, en secondes. */

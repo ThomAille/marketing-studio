@@ -325,6 +325,15 @@ pub(super) fn sync_assets(ws: &Workspace, ctx: &Ctx, log: &mut Logger) -> HashMa
     for (game, _) in ctx.games.iter().filter(|(g, _)| g.active) {
         match assets::sync_game(ws, game) {
             Ok(m) => {
+                let failures = assets::read_failures(ws, &game.unit());
+                if !failures.is_empty() {
+                    log.warn(format!(
+                        "Assets : {} : {} visuel(s) sans copie pour les vidéos : {}",
+                        game.unit(),
+                        failures.len(),
+                        assets::failures_line(&failures)
+                    ));
+                }
                 manifests.insert(game.unit(), m);
             }
             Err(e) => log.error(format!("Assets : {e:#}")),

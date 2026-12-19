@@ -133,6 +133,7 @@ pub fn run() {
             media_commands::media_move,
             media_commands::media_card,
             media_commands::media_folder_cover,
+            media_commands::media_retry_sync,
             identity_commands::identity_load,
             identity_commands::identity_save,
             identity_commands::identity_add_font,

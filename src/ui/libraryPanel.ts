@@ -25,7 +25,7 @@ function picture(e: Entry) {
   const clip = m?.video;
   const media = clip?.src && !L.zones
     ? `<video src="${fileUrl(clip.src)}" ${e.img ? `poster="${e.img}"` : ''} controls playsinline preload="metadata"></video>`
-    : e.img ? `<img src="${e.img}" alt="" />` : `<span class="muted">${clip ? 'clip en préparation' : 'pas encore converti'}</span>`;
+    : e.img ? `<img src="${e.img}" alt="" />` : `<span class="muted">${m?.syncError ? 'copie impossible' : clip ? 'clip en préparation' : 'pas encore converti'}</span>`;
   return `<div class="lib-panel-img" style="aspect-ratio:${e.ratio.toFixed(3)};width:min(100%, ${Math.round(420 * e.ratio)}px)">${media}${zones}</div>
     <div class="lib-panel-line"><strong>${esc(e.m?.endCard ? `${e.label} · écran de fin` : e.label)}</strong>${w ? `<span class="muted">${w} × ${h}</span>` : ''}<span class="sp"></span>
       ${m?.zoneDefs.length ? `<button class="lib-chip ${L.zones ? 'on' : ''}" data-lib-act="zones">${icon('phone', 12)} Cadrages vidéo <span>${m.zoneDefs.length}</span></button>` : ''}</div>`;
@@ -67,6 +67,15 @@ function described(p: Project, e: Entry) {
     <section><div class="lib-label">Utilisé dans</div>${used}</section>`;
 }
 
+/** Sa copie pour l'aperçu et le montage a échoué : pourquoi, et réessayer. */
+function syncFailed(e: Entry) {
+  const why = e.m?.syncError;
+  if (!why) return '';
+  const old = e.img ? ' La vidéo garde la version d’avant du fichier.' : ' Les vidéos ne peuvent pas encore s’en servir.';
+  return `<section class="lib-panel-bad"><p>${icon('alert', 14)} <strong>Pas prêt pour les vidéos.</strong> ${esc(why)}.${old}</p>
+    <button class="small" data-lib-act="retry-sync" ${L.busy ? 'disabled' : ''}>${icon('refresh', 13)} Réessayer</button></section>`;
+}
+
 /** La confirmation d'une suppression : ce que deviennent les fichiers, et les vidéos qui s'en servent. */
 export function removeNote(list: Entry[]) {
   const file = (e: Entry) => e.m?.file ?? e.w?.file ?? e.key;
@@ -95,6 +104,7 @@ export function libraryPanel(p: Project, e: Entry) {
       <button class="icon-btn" data-lib-act="close" title="Fermer (Échap)">${icon('x', 15)}</button>
     </div>
     ${picture(e)}
+    ${syncFailed(e)}
     ${p.folders.length
       ? `<section><label class="lib-label" for="lib-folder-of">Dossier</label>
           <select id="lib-folder-of" data-lib-move-one="${esc(e.key)}" ${L.busy ? 'disabled' : ''}><option value="">Sans dossier</option>${options}</select>

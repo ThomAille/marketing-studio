@@ -87,11 +87,26 @@ function tile(p: Project, e: Entry, shown: boolean, sel: Set<string>) {
   const classes = [sel.has(e.key) && 'sel', L.open === e.key && 'opened', e.w && 'waiting', e.scanning && 'scanning', e.m && !e.m.usable && 'off'].filter(Boolean).join(' ');
   return `<div class="lib-tile ${classes}" style="--r:${e.ratio.toFixed(3)}" data-lib-key="${esc(e.key)}" data-search="${esc(searchKey(p, e))}" draggable="true" ${shown ? '' : 'hidden'}
       title="${esc(e.m?.description ?? 'Pas encore décrit par Iris')}">
-    ${e.img ? `<img src="${e.img}" alt="" loading="lazy" draggable="false" />` : '<span class="lib-noimg">pas encore converti</span>'}
+    ${e.img ? `<img src="${e.img}" alt="" loading="lazy" draggable="false" />` : noImage(e)}
     <button class="lib-tick" data-lib-tick="${esc(e.key)}" title="Sélectionner (⇧ pour une plage)">${icon('check', 12)}</button>
     ${e.clip != null && !e.scanning ? `<span class="lib-clip">${icon('play', 10)} ${clipTime(e.clip)}</span>` : ''}
     ${state}
   </div>`;
+}
+
+/** Une tuile sans copie : en cours, ou ratée (la fiche dit pourquoi). */
+export const noImage = (e: Entry) =>
+  e.m?.syncError ? `<span class="lib-noimg bad">${icon('alert', 16)}copie impossible</span>` : '<span class="lib-noimg">pas encore converti</span>';
+
+/** Les visuels dont la copie pour l'aperçu et le montage a échoué : le dire, et proposer de réessayer. */
+function syncbar(scope: Entry[]) {
+  const failed = scope.filter((e) => e.m?.syncError);
+  if (!failed.length) return '';
+  const one = failed.length === 1;
+  const why = one ? ` : ${esc(failed[0].m!.syncError!)}` : ' : ouvre un visuel pour voir pourquoi';
+  return `<div class="lib-waitbar bad">${icon('alert', 15)}<span><strong>${plural(failed.length, 'visuel')} pas prêt${one ? '' : 's'} pour les vidéos</strong>
+      · ${one ? 'sa copie' : 'leur copie'} pour l’aperçu et le montage a échoué${why}.</span>
+    <button class="small" data-lib-act="retry-sync" ${L.busy ? 'disabled' : ''}>${icon('refresh', 13)} Réessayer</button></div>`;
 }
 
 /** Filtres par genre, étiquettes les plus présentes, recherche. */
@@ -152,7 +167,7 @@ function pageAll(p: Project, list: Entry[]) {
     <section><h2 class="lib-h">Dossiers <span class="c">${p.folders.length}</span><span class="hint">${p.folders.length ? 'Glisse des visuels sur un dossier pour les ranger.' : 'Un dossier par livre, par gamme ou par série : sa note dit à Iris de quoi il s’agit.'}</span></h2>
       ${shelf(p, list)}</section>
     <section><h2 class="lib-h">Tous les visuels <span class="c">${list.length}</span>${waiting ? `<span class="hint">${plural(waiting, 'nouveau')} en tête</span>` : ''}</h2>
-      ${list.length ? `${waitbar(list)}${toolbar(p, list)}${grid(p, list, false)}` : dropzone('Glisse ici tes images, photos et clips', 'Depuis le Finder, ou avec le bouton Ajouter. Iris regarde chacun et le décrit.')}</section>`;
+      ${list.length ? `${syncbar(list)}${waitbar(list)}${toolbar(p, list)}${grid(p, list, false)}` : dropzone('Glisse ici tes images, photos et clips', 'Depuis le Finder, ou avec le bouton Ajouter. Iris regarde chacun et le décrit.')}</section>`;
 }
 
 const dropzone = (title: string, text: string) => `<button class="lib-dropzone" data-media-add>${icon('image', 30)}<strong>${esc(title)}</strong><span>${esc(text)}</span></button>`;
@@ -203,7 +218,7 @@ function pageFolder(p: Project, f: LibraryFolder, list: Entry[]) {
   const inside = inFolder(list, f.id);
   const pick = L.pickCover ? `<div class="lib-waitbar">${icon('image', 15)}<span>Clique sur le visuel à prendre comme couverture.</span><button class="ghost small" data-lib-act="cancel">Annuler</button></div>` : '';
   return `${hero(p, f, list)}
-    ${inside.length ? `${pick}${waitbar(inside)}${toolbar(p, inside)}${grid(p, list, true)}` : dropzone('Glisse ici les visuels de ce dossier', `Depuis le Finder, ou depuis un autre dossier de la médiathèque. Iris les décrit en sachant qu’ils viennent de « ${f.name} ».`)}`;
+    ${inside.length ? `${pick}${syncbar(inside)}${waitbar(inside)}${toolbar(p, inside)}${grid(p, list, true)}` : dropzone('Glisse ici les visuels de ce dossier', `Depuis le Finder, ou depuis un autre dossier de la médiathèque. Iris les décrit en sachant qu’ils viennent de « ${f.name} ».`)}`;
 }
 
 function pageNone(p: Project, list: Entry[]) {
@@ -211,7 +226,7 @@ function pageNone(p: Project, list: Entry[]) {
   return `<header class="page-head"><div><p class="eyebrow">${esc(p.name)} · Médiathèque</p><h1>Sans dossier</h1>
       <p class="lead">Ce qui n’est rangé nulle part. Glisse chaque visuel sur son dossier, dans le menu à gauche, ou sélectionne-en plusieurs et range-les d’un coup.</p></div>
       <div class="page-actions"><button data-media-add>${icon('plus', 15)} Ajouter</button></div></header>
-    ${inside.length ? `${waitbar(inside)}${toolbar(p, inside)}${grid(p, list, true)}` : '<p class="lib-none">Tous les visuels sont rangés dans un dossier.</p>'}`;
+    ${inside.length ? `${syncbar(inside)}${waitbar(inside)}${toolbar(p, inside)}${grid(p, list, true)}` : '<p class="lib-none">Tous les visuels sont rangés dans un dossier.</p>'}`;
 }
 
 /** Les visuels cochés : les ranger, les étiqueter, les faire décrire, en faire un post. */

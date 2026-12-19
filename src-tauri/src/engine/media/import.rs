@@ -14,8 +14,8 @@ use std::process::Command;
 
 use super::video::{self, MAX_SECONDS};
 use super::{slug, MIN_SIDE};
-use crate::engine::config;
 use crate::engine::workspace::Workspace;
+use crate::engine::{assets, config};
 
 /// Gardés tels quels.
 const DIRECT: &[&str] = &["png", "jpg", "jpeg"];
@@ -159,6 +159,7 @@ pub fn import(ws: &Workspace, game_id: &str, paths: &[PathBuf]) -> Result<Import
     let index_path = dir.join(INDEX);
     let mut index: BTreeMap<String, String> = fs::read_to_string(&index_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let mut out = Imported::default();
+    let failures = assets::read_failures(ws, game_id);
     let files = expand(paths);
     for (i, src) in files.iter().enumerate() {
         let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -180,7 +181,15 @@ pub fn import(ws: &Workspace, game_id: &str, paths: &[PathBuf]) -> Result<Import
             continue;
         };
         if let Some(existing) = index.get(&print).filter(|n| dir.join(n).is_file()) {
-            skip(format!("déjà dans la médiathèque ({existing})"));
+            // Le fichier y est, mais sa copie pour les vidéos a pu échouer : le dire plutôt que « tout va bien ».
+            let file = format!("{}{existing}", config::IMPORTED);
+            match failures.values().find(|f| f.file == file) {
+                Some(f) => skip(format!(
+                    "déjà dans la médiathèque ({existing}), mais pas prêt pour les vidéos : {}. Bouton « Réessayer » en haut de la médiathèque",
+                    f.reason
+                )),
+                None => skip(format!("déjà dans la médiathèque ({existing})")),
+            }
             continue;
         }
         let stem = slug(src.file_stem().and_then(|s| s.to_str()).unwrap_or(""));

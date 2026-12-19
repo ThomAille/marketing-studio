@@ -376,6 +376,10 @@ pub async fn scan(ws: &Workspace, studio: &Studio, game_id: &str, only: Option<&
     // Vignettes et fichiers prêts pour la vidéo.
     let game = config::load_game(ws, game_id)?;
     assets::sync_game(ws, &game).map_err(|e| anyhow!("Conversion des visuels : {e:#}"))?;
+    let failures = assets::read_failures(ws, &game.unit());
+    if !failures.is_empty() {
+        log.warn(format!("{} : {} visuel(s) sans copie pour les vidéos : {}", game.name, failures.len(), assets::failures_line(&failures)));
+    }
     Ok((added, remaining_after))
 }
 
