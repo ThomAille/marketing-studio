@@ -156,6 +156,11 @@
 .ol-stays { color: var(--fg-faint) !important; }
 .ol-how { justify-self: start; width: fit-content; margin: 6px 0 2px; }
 .ol-warn { color: var(--watch) !important; }
+.ol-films { display: grid; gap: 4px; margin: 4px 0 2px; }
+.ol-films .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.ol-box { flex: none; width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--border-strong); }
+.ol-box.on { background: var(--accent); box-shadow: none; }
+.ol-box.on::after { content: ''; display: block; width: 4px; height: 8px; margin: 1px 0 0 5px; border: solid var(--accent-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .ol-limit { margin-bottom: 12px; }
 .ol-run .grow { gap: 6px; }
 .ol-run .net-state { display: inline-flex; align-items: center; gap: 6px; }

@@ -29,6 +29,9 @@ pub struct Wanted {
     /// Garder le projet déjà en ligne, et n'y ajouter que les contenus qu'il n'a pas.
     #[serde(default)]
     pub complete: bool,
+    /// « Reprendre des vidéos » : seulement celles-ci, qui redeviennent en ligne celles de ce Mac ; rien d'autre ne part.
+    #[serde(default)]
+    pub again: Vec<String>,
 }
 
 /// Où en est un projet. `step` : waiting, preparing, sending, creating, contents, done, failed.
@@ -174,8 +177,15 @@ async fn copy(ws: &Workspace, base: &str, key: &str, w: &Wanted, i: usize) -> Re
     update(i, |r| {
         r.name = project.name.clone();
         r.stays = project.stays.clone();
-        r.total = if w.complete { 0 } else { project.media.len() + project.fonts.len() };
+        r.total = if w.complete || !w.again.is_empty() { 0 } else { project.media.len() + project.fonts.len() };
     });
+    if !w.again.is_empty() {
+        update(i, |r| r.step = "contents");
+        let list: Vec<DeskFilm> = project.films.iter().filter(|f| w.again.contains(&f.id)).cloned().collect();
+        send_films(base, key, &project.id, &list, true, i).await?;
+        update(i, |r| r.step = "done");
+        return Ok(());
+    }
     // « Ajouter ce qui manque » : le projet, ses visuels et ce qui a été fait en ligne restent tels quels.
     if !w.complete {
         create(ws, base, key, &project, w.replace, i).await?;
@@ -192,7 +202,7 @@ async fn copy(ws: &Workspace, base: &str, key: &str, w: &Wanted, i: usize) -> Re
         });
     }
     let list = if w.complete { films::onto_old_pictures(&project.films) } else { project.films.clone() };
-    let sent = send_films(base, key, &project.id, &list, i).await?;
+    let sent = send_films(base, key, &project.id, &list, false, i).await?;
     if let Some(note) = films::to_reread(&list, &sent).filter(|_| w.complete) {
         update(i, |r| r.stays.push(note));
     }
@@ -231,11 +241,12 @@ async fn create(ws: &Workspace, base: &str, key: &str, project: &Project, replac
     Ok(())
 }
 
-/// Ses vidéos, avec leur date ; rend celles qui sont arrivées. Une offre qui ne les comprend pas n'arrête rien : le reste est copié, et c'est dit.
-async fn send_films(base: &str, key: &str, project: &str, films: &[DeskFilm], i: usize) -> Result<Vec<String>> {
+/// Ses vidéos, avec leur date ; rend celles qui sont arrivées (ou reprises, `again`). Une offre qui ne les comprend pas
+/// n'arrête rien : le reste est copié, et c'est dit. Ce qu'une vidéo ne retrouve pas en ligne se dit aussi.
+async fn send_films(base: &str, key: &str, project: &str, films: &[DeskFilm], again: bool, i: usize) -> Result<Vec<String>> {
     let mut added = Vec::new();
     for part in films.chunks(FILMS_PER_CALL) {
-        let out = match client::import_films(base, key, project, part).await {
+        let out = match client::import_films(base, key, project, part, again).await {
             Ok(out) => out,
             Err(e) => {
                 let status = client::refused(&e).map(|r| r.status);
@@ -253,9 +264,12 @@ async fn send_films(base: &str, key: &str, project: &str, films: &[DeskFilm], i:
             }
         };
         added.extend(out.added);
+        added.extend(out.updated);
+        let notes = films::told(part, &out.notes);
         update(i, |r| {
             r.videos = added.len();
             r.skipped.extend(out.skipped.into_iter().filter(|s| s.reason != "déjà là"));
+            r.stays.extend(notes);
         });
     }
     Ok(added)

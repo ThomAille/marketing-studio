@@ -376,10 +376,52 @@ pub fn cover_unknown<'a>(game: &Game, post: &'a Post) -> Vec<&'a str> {
 
 // ------------------------------------------------------------------ pour le rendu
 
+/// Le compte que montre le rôle `handle`.
+pub fn handle_of(game: &Game) -> String {
+    game.brand
+        .handle
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| super::carousel::render::handle(game, "instagram"))
+}
+
+/// Les écrans d'une vidéo : son style (le sien, sinon celui du projet) avec ses retouches, et les scènes qui ont les leurs.
+/// None : elle garde son modèle de montage. Ce que le rendu reçoit, et ce qui part en ligne.
+pub fn screens(p: &ProjectStyles, post: &Post) -> Option<(VideoStyle, BTreeMap<String, Screen>)> {
+    // « modele » : la vidéo garde son modèle, même quand le projet a un style par défaut.
+    let chosen = post.style.clone().or_else(|| p.default.clone()).filter(|id| id != MODEL);
+    let layout = post.layout.as_ref().filter(|l| !l.is_empty());
+    if chosen.is_none() && layout.is_none() {
+        return None;
+    }
+    let style = chosen.and_then(|id| find(p, &id)).unwrap_or_else(|| base_of_template(post.template.as_deref()).clone());
+    let only = layout
+        .map(|l| l.only.iter().filter(|(k, _)| k.parse::<usize>().is_ok_and(|i| i > 0 && i < post.scenes.len())).map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    Some((screens_of(post, &style), only))
+}
+
+/// Sa couverture : la sienne, sinon celle du projet ; dessinée, avec ses éléments.
+pub fn cover_of(p: &ProjectStyles, post: &Post) -> Option<Cover> {
+    let mut c = post
+        .cover
+        .clone()
+        .or_else(|| (p.cover == "dessin").then(|| Cover { kind: "dessin".into(), ..Default::default() }))
+        .filter(|c| COVERS.contains(&c.kind.as_str()))?;
+    if c.kind == "dessin" {
+        let mut list = c.elements.take().unwrap_or_else(|| if p.cover_design.is_empty() { base_cover().to_vec() } else { p.cover_design.clone() });
+        element::normalize(&mut list);
+        c.elements = Some(list);
+    }
+    Some(c)
+}
+
 /// Les couleurs, tailles, compte et images que les éléments désignent par leur nom.
 fn look(ws: &Workspace, game: &Game, manifest: &Manifest, screens: &[&[Element]]) -> Value {
     let b = &game.brand;
-    let handle = b.handle.as_deref().map(str::trim).filter(|h| !h.is_empty()).map(String::from).unwrap_or_else(|| super::carousel::render::handle(game, "instagram"));
+    let handle = handle_of(game);
     let mut images = BTreeMap::new();
     let mut shapes = BTreeMap::new();
     for e in screens.iter().flat_map(|l| l.iter()) {
@@ -412,28 +454,19 @@ fn look(ws: &Workspace, game: &Game, manifest: &Manifest, screens: &[&[Element]]
 /// ne changent pas.
 pub fn props(ws: &Workspace, game: &Game, post: &Post, manifest: &Manifest, total_frames: u32) -> Option<Value> {
     let p = load(ws, &game.id);
-    // « modele » : la vidéo garde son modèle, même quand le projet a un style par défaut.
-    let chosen = post.style.clone().or_else(|| p.default.clone()).filter(|id| id != MODEL);
-    let layout = post.layout.as_ref().filter(|l| !l.is_empty());
     let mut out = serde_json::Map::new();
     let mut lists: Vec<Vec<Element>> = Vec::new();
-    if chosen.is_some() || layout.is_some() {
-        let style = chosen.and_then(|id| find(&p, &id)).unwrap_or_else(|| base_of_template(post.template.as_deref()).clone());
-        let screens = screens_of(post, &style);
-        let only: BTreeMap<String, Screen> =
-            layout.map(|l| l.only.iter().filter(|(k, _)| k.parse::<usize>().is_ok_and(|i| i > 0 && i < post.scenes.len())).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    if let Some((screens, only)) = screens(&p, post) {
         lists.extend([&screens.hook, &screens.scene, &screens.end].iter().map(|s| s.elements.clone()));
         lists.extend(only.values().map(|s| s.elements.clone()));
         out.insert("style".into(), json!({ "hook": screens.hook, "scene": screens.scene, "end": screens.end, "only": only }));
     }
-    let cover = post.cover.clone().or_else(|| (p.cover == "dessin").then(|| Cover { kind: "dessin".into(), ..Default::default() }));
-    if let Some(c) = cover.filter(|c| COVERS.contains(&c.kind.as_str())) {
+    if let Some(c) = cover_of(&p, post) {
         if c.kind == "image" {
             let frame = ((c.at.unwrap_or(0.0).max(0.0) * FPS).round() as u32).min(total_frames.saturating_sub(1));
             out.insert("cover".into(), json!({ "kind": "image", "frame": frame }));
         } else {
-            let mut list = c.elements.clone().unwrap_or_else(|| if p.cover_design.is_empty() { base_cover().to_vec() } else { p.cover_design.clone() });
-            element::normalize(&mut list);
+            let list = c.elements.unwrap_or_default();
             lists.push(list.clone());
             out.insert("cover".into(), json!({ "kind": "dessin", "elements": list }));
         }
