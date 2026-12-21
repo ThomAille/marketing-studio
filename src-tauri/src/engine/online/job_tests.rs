@@ -3,7 +3,7 @@
 //! Un compte jetable est créé, relié, rempli, puis supprimé.
 
 use super::*;
-use crate::engine::config::{self, ImageDef};
+use crate::engine::config::{self, ImageDef, Rect};
 use serde_json::{json, Value};
 use std::fs;
 use std::time::Duration;
@@ -24,7 +24,8 @@ fn workspace() -> (Workspace, String) {
     image::RgbImage::from_fn(3000, 2000, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, 90])).save(imports.join("vitrine.png")).unwrap();
     image::RgbImage::from_fn(900, 900, |_, _| image::Rgb([30, 90, 160])).save(imports.join("bol.png")).unwrap();
     let mut media = config::load_media(&ws, &project);
-    media.images.insert("vitrine".into(), ImageDef { file: "@medias/vitrine.png".into(), description: "La vitrine".into(), ..Default::default() });
+    let spoilers = vec![Rect { x: 0.5, y: 0.25, w: 0.5, h: 0.125 }];
+    media.images.insert("vitrine".into(), ImageDef { file: "@medias/vitrine.png".into(), description: "La vitrine".into(), spoilers, ..Default::default() });
     config::save_media(&ws, &project, &media).unwrap();
     let drafts = ws.game_dir(&project).join("drafts");
     fs::create_dir_all(&drafts).unwrap();
@@ -81,6 +82,7 @@ async fn copies_a_project_into_a_new_account() {
     assert_eq!(online["media"].as_array().unwrap().len(), 2);
     let vitrine = online["media"].as_array().unwrap().iter().find(|m| m["id"] == "vitrine").unwrap();
     assert_eq!((vitrine["width"].as_u64(), vitrine["description"].as_str()), (Some(2400), Some("La vitrine")));
+    assert_eq!(vitrine["hidden"], json!([{ "x": 0.5, "y": 0.25, "w": 0.5, "h": 0.125 }]));
 
     // Une seconde fois sans remplacer : refusé avant le moindre envoi.
     clear();

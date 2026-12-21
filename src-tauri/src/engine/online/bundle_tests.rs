@@ -1,5 +1,5 @@
 use super::*;
-use crate::engine::config::{Card, ImageDef};
+use crate::engine::config::{Card, ImageDef, Rect};
 
 /// Un dossier de travail jetable avec un projet vide (« Boutique »).
 fn workspace(name: &str) -> (Workspace, String) {
@@ -88,6 +88,7 @@ fn reduces_big_photos_and_keeps_small_ones() {
         size: None,
         description: String::new(),
         zones: BTreeMap::new(),
+        hidden: Vec::new(),
         kind: None,
         usable: true,
         video: None,
@@ -119,11 +120,19 @@ fn payload_leaves_out_what_did_not_leave() {
     let (ws, p) = workspace("payload");
     png(&config::imports_dir(&ws, &p).join("a.png"), 900, 900);
     png(&config::imports_dir(&ws, &p).join("b.png"), 900, 900);
+    png(&config::imports_dir(&ws, &p).join("solution.png"), 900, 900);
+    let mut media = config::load_media(&ws, &p);
+    let spoilers = vec![Rect { x: 0.5, y: 0.25, w: 0.5, h: 0.125 }];
+    media.images.insert("solution".into(), ImageDef { file: "@medias/solution.png".into(), spoilers, ..Default::default() });
+    config::save_media(&ws, &p, &media).unwrap();
     let project = read(&ws, &p).unwrap();
-    let body = payload(&project, &[Some("upload:1".into()), None], &[("fonts/Titre.ttf".into(), "upload:2".into())], true);
+    let body = payload(&project, &[Some("upload:1".into()), Some("upload:3".into()), None], &[("fonts/Titre.ttf".into(), "upload:2".into())], true);
     assert_eq!(body["slug"], p.as_str());
-    assert_eq!(body["media"].as_array().unwrap().len(), 1);
-    assert_eq!(body["media"][0]["path"], "upload:1");
+    assert_eq!(body["media"].as_array().unwrap().len(), 2);
+    // Les visuels décrits d'abord : celui qui donne une réponse part avec ce qu'il cache, l'autre sans rien.
+    assert_eq!((&body["media"][0]["ref"], &body["media"][0]["path"]), (&"solution".into(), &"upload:1".into()));
+    assert_eq!(body["media"][0]["hidden"], serde_json::json!([{ "x": 0.5, "y": 0.25, "w": 0.5, "h": 0.125 }]));
+    assert_eq!((&body["media"][1]["ref"], &body["media"][1]["hidden"]), (&"a".into(), &serde_json::json!([])));
     assert_eq!(body["fonts"][0]["name"], "fonts/Titre.ttf");
     assert_eq!(body["replace"], true);
     let _ = fs::remove_dir_all(&ws.root);
