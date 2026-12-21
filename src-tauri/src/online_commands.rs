@@ -52,6 +52,8 @@ pub struct Candidate {
     stays: Vec<String>,
     online: bool,
     error: Option<String>,
+    /// Ses vidéos, pour choisir celles à reprendre : (id, titre).
+    films: Vec<(String, String)>,
 }
 
 #[derive(Serialize)]
@@ -89,13 +91,14 @@ pub async fn online_overview(state: State<'_, AppState>) -> CmdResult<Overview> 
                     videos: p.films.len(),
                     scheduled: p.films.iter().filter(|f| f.state == "ready" && f.slot_at.is_some()).count(),
                     stays: p.stays,
+                    films: p.films.iter().map(|f| (f.id.clone(), f.title.clone())).collect(),
                     online: false,
                     error: None,
                     id: p.id,
                     name: p.name,
                     color: p.color,
                 },
-                Err(e) => Candidate { name: id.clone(), id, color: "#888888".into(), visuals: 0, clips: 0, fonts: 0, contents: 0, videos: 0, scheduled: 0, stays: Vec::new(), online: false, error: Some(format!("{e:#}")) },
+                Err(e) => Candidate { name: id.clone(), id, color: "#888888".into(), visuals: 0, clips: 0, fonts: 0, contents: 0, videos: 0, scheduled: 0, stays: Vec::new(), online: false, error: Some(format!("{e:#}")), films: Vec::new() },
             })
             .collect::<Vec<_>>()
     })

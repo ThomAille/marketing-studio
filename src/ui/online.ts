@@ -23,6 +23,8 @@ type Candidate = {
   /** Ses vidéos qui ont une date à venir. */
   scheduled: number;
   stays: string[]; online: boolean; error: string | null;
+  /** Ses vidéos : [id, titre]. */
+  films: [string, string][];
 };
 type Overview = {
   account: { email: string; plan: { id: string; name: string; projects: number; photos: number | null }; used: { projects: number; photos: number }; projects: { id: string; name: string }[] };
@@ -37,6 +39,8 @@ const O = {
   picked: new Map<string, boolean>(),
   /** Un projet déjà en ligne : le remplacer, au lieu d'y ajouter ce qui manque. */
   replace: new Set<string>(),
+  /** Ou n'en reprendre que des vidéos : celles cochées. */
+  again: new Map<string, Set<string>>(),
   busy: false,
   timer: 0,
 };
@@ -159,12 +163,24 @@ function limits(o: Overview, chosen: Candidate[]) {
   return `<div class="notice-row ol-limit">${icon('alert', 15)}<span>${out.map(esc).join(' ')}</span><button class="small" data-online="offers">Voir les offres</button></div>`;
 }
 
-/** Déjà en ligne : y ajouter les contenus et les vidéos qui n'y sont pas, ou tout reprendre de ce Mac. */
+type How = 'add' | 'replace' | 'again';
+const howOf = (id: string): How => (O.replace.has(id) ? 'replace' : O.again.has(id) ? 'again' : 'add');
+
+/** Déjà en ligne : y ajouter les contenus et les vidéos qui n'y sont pas, tout reprendre de ce Mac, ou seulement des vidéos. */
 function already(p: Candidate) {
-  const all = O.replace.has(p.id);
-  const choice = (v: 'add' | 'replace', label: string) => `<button type="button" class="seg ${(v === 'replace') === all ? 'on' : ''}" aria-pressed="${(v === 'replace') === all}" data-online-how="${v}|${esc(p.id)}">${label}</button>`;
-  return `<span class="segs ol-how" role="group" aria-label="Que faire de la version en ligne">${choice('add', 'Ajouter ce qui manque')}${choice('replace', 'Remplacer')}</span>
-    ${all ? '<small class="ol-warn">Remplace la version en ligne : ce qui y a été fait sur ce projet sera effacé.</small>' : '<small>Ajoute les contenus et les vidéos qui n’y sont pas encore, avec leur date. Rien de ce qui est en ligne ne change.</small>'}`;
+  const how = howOf(p.id);
+  const choice = (v: How, label: string) => `<button type="button" class="seg ${v === how ? 'on' : ''}" aria-pressed="${v === how}" data-online-how="${v}|${esc(p.id)}">${label}</button>`;
+  const say: Record<How, string> = {
+    add: '<small>Ajoute les contenus et les vidéos qui n’y sont pas encore, avec leur date. Rien de ce qui est en ligne ne change.</small>',
+    replace: '<small class="ol-warn">Remplace la version en ligne : ce qui y a été fait sur ce projet sera effacé.</small>',
+    again: '<small>Les vidéos cochées redeviennent en ligne celles de ce Mac, textes et mise en page compris, dans une version de plus : leur date, leur légende, leur musique et leur voix en ligne restent. Rien d’autre ne change.</small>',
+  };
+  const picked = O.again.get(p.id);
+  const films = how !== 'again' ? '' : p.films.length
+    ? `<span class="ol-films">${p.films.map(([id, title]) => `<span class="check" data-online-film="${esc(p.id)}|${esc(id)}" role="checkbox" tabindex="0" aria-checked="${!!picked?.has(id)}"><i class="ol-box ${picked?.has(id) ? 'on' : ''}"></i> ${esc(title || id)}</span>`).join('')}</span>`
+    : '<small class="muted">Ce projet n’a pas de vidéo sur ce Mac.</small>';
+  return `<span class="segs ol-how" role="group" aria-label="Que faire de la version en ligne">${choice('add', 'Ajouter ce qui manque')}${choice('again', 'Reprendre des vidéos')}${choice('replace', 'Remplacer')}</span>
+    ${say[how]}${films}`;
 }
 
 function projectRow(p: Candidate) {
@@ -182,12 +198,14 @@ function projectRow(p: Candidate) {
 
 function chooseView(o: Overview) {
   const chosen = o.projects.filter((p) => O.picked.get(p.id) && !p.error);
-  const n = chosen.length;
+  // Des vidéos à reprendre sans en avoir coché une : rien ne partirait.
+  const empty = chosen.some((p) => p.online && howOf(p.id) === 'again' && !O.again.get(p.id)?.size);
+  const n = empty ? 0 : chosen.length;
   return `
     <section class="rsec"><div class="sec-head"><h2>Tes projets</h2><p>Coche ceux à copier. Un projet déjà en ligne reste tel quel : tu peux y ajouter ce qui manque, ou le remplacer.</p></div>
       ${limits(o, chosen)}
       <div class="card set-list">${o.projects.map(projectRow).join('') || '<p class="pad muted">Aucun projet sur ce Mac.</p>'}</div>
-      <div class="ol-acts ol-go"><button class="primary" data-online="copy" ${!n || O.busy ? 'disabled' : ''}>${icon('send', 15)} ${n ? `Copier ${plural(n, 'projet', 'projets')}` : 'Choisis un projet'}</button>
+      <div class="ol-acts ol-go"><button class="primary" data-online="copy" ${!n || O.busy ? 'disabled' : ''}>${icon('send', 15)} ${n ? `Copier ${plural(n, 'projet', 'projets')}` : empty ? 'Coche les vidéos à reprendre' : 'Choisis un projet'}</button>
         <span class="hint">Les fichiers partent depuis ce Mac : compte quelques minutes pour une grande médiathèque.</span></div>
     </section>
     <section class="rsec"><div class="sec-head"><h2>Ce qui reste sur ce Mac</h2></div><div class="card pad">${list(STAYS)}</div></section>`;
@@ -271,6 +289,7 @@ async function act(what: string) {
     O.overview = null;
     O.picked.clear();
     O.replace.clear();
+    O.again.clear();
     notify('L’app n’est plus reliée à Iris by Nakiros');
   });
   if (what === 'open' && s) return void openUrl(s.account?.url ?? s.url);
@@ -282,7 +301,12 @@ async function act(what: string) {
     await loadOverview();
   });
   if (what === 'copy' && O.overview) {
-    const projects = O.overview.projects.filter((p) => O.picked.get(p.id) && !p.error).map((p) => ({ id: p.id, replace: p.online && O.replace.has(p.id), complete: p.online && !O.replace.has(p.id) }));
+    const projects = O.overview.projects
+      .filter((p) => O.picked.get(p.id) && !p.error)
+      .map((p) => {
+        const how = p.online ? howOf(p.id) : 'new';
+        return { id: p.id, replace: how === 'replace', complete: how === 'add', again: how === 'again' ? [...(O.again.get(p.id) ?? [])] : [] };
+      });
     return run(async () => void (O.status = await invoke<Status>('online_copy', { projects })));
   }
 }
@@ -297,9 +321,20 @@ export function initOnline(root: HTMLElement, toast: typeof notify, rerender: ()
     if (how) {
       // Dans l'étiquette de la case à cocher : ce clic ne la décoche pas.
       ev.preventDefault();
-      const [what, id] = how.dataset.onlineHow!.split('|') as [string, string];
+      const [what, id] = how.dataset.onlineHow!.split('|') as [How, string];
       if (what === 'replace') O.replace.add(id);
       else O.replace.delete(id);
+      if (what === 'again') O.again.set(id, O.again.get(id) ?? new Set());
+      else O.again.delete(id);
+      return redraw();
+    }
+    const film = (ev.target as HTMLElement).closest<HTMLElement>('[data-online-film]');
+    if (film) {
+      ev.preventDefault();
+      const [id, which] = film.dataset.onlineFilm!.split('|') as [string, string];
+      const set = O.again.get(id) ?? new Set<string>();
+      if (!set.delete(which)) set.add(which);
+      O.again.set(id, set);
       return redraw();
     }
     const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-online]');

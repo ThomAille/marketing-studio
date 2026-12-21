@@ -25,7 +25,7 @@ pub const TEMPLATE_VERSION: &str = "short-v2";
 const FPS: f64 = 30.0;
 const DEFAULT_SCENE_SECONDS: f64 = 2.8;
 /// Un clip sans passage choisi : ses premières secondes.
-const DEFAULT_CLIP_SECONDS: f64 = 4.0;
+pub const DEFAULT_CLIP_SECONDS: f64 = 4.0;
 const END_CARD_FRAMES: u32 = 81;
 /// Le plus gros zoom d'un cadrage fait à la main.
 const MAX_CROP_ZOOM: f64 = 5.0;
@@ -88,7 +88,7 @@ pub fn speed_of(scene: &Scene) -> f64 {
 
 /// Un bloc dit son propre texte : les rôles `text` et `number` lui feraient montrer celui de la scène, ou son numéro.
 /// Il garde l'allure que ce rôle lui donnait.
-fn own_words(b: &mut Element) {
+pub fn own_words(b: &mut Element) {
     if matches!(b.role.as_deref(), Some("text" | "number")) {
         b.size = b.size.or(Some(element::default_size(b.role.as_deref())));
         b.font = b.font.take().or_else(|| element::title_font(b).then(|| "titre".to_string()));

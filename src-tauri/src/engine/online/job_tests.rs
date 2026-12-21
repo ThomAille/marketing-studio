@@ -66,7 +66,7 @@ async fn copies_a_project_into_a_new_account() {
     assert_eq!(super::super::linked(&ws).unwrap().0.email, email);
 
     // Copier.
-    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false }]).unwrap();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false, again: Vec::new() }]).unwrap();
     wait_for("la copie", || !running()).await;
     let run = current().unwrap().runs.remove(0);
     assert_eq!(run.step, "done", "{run:?}");
@@ -86,7 +86,7 @@ async fn copies_a_project_into_a_new_account() {
 
     // Une seconde fois sans remplacer : refusé avant le moindre envoi.
     clear();
-    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false }]).unwrap();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false, again: Vec::new() }]).unwrap();
     wait_for("le refus", || !running()).await;
     let again = current().unwrap().runs.remove(0);
     assert_eq!(again.step, "failed");
@@ -95,10 +95,18 @@ async fn copies_a_project_into_a_new_account() {
     // « Ajouter ce qui manque » : le projet en ligne reste, un nouveau brouillon le rejoint.
     clear();
     fs::write(ws.game_dir(&p).join("drafts/bonsoir.md"), "---\nchannel: linkedin\ntitle: Bonsoir\nstatus: draft\n---\n\nBonsoir\n").unwrap();
-    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: true }]).unwrap();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: true, again: Vec::new() }]).unwrap();
     wait_for("l’ajout", || !running()).await;
     let more = current().unwrap().runs.remove(0);
     assert_eq!((more.step, more.media, more.contents, more.skipped.len()), ("done", 0, 1, 0), "{more:?}");
+
+    // « Reprendre des vidéos » : seulement celles-ci ; en Gratuit, elles ne partent pas, c'est dit, et rien d'autre ne bouge.
+    clear();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false, again: vec!["visite".into()] }]).unwrap();
+    wait_for("la reprise", || !running()).await;
+    let redo = current().unwrap().runs.remove(0);
+    assert_eq!((redo.step, redo.media, redo.contents, redo.videos), ("done", 0, 0, 0), "{redo:?}");
+    assert!(redo.upgrade && redo.stays.iter().any(|s| s.starts_with("1 vidéo : ") && s.contains("offre Pro")), "{redo:?}");
 
     // Délier, puis supprimer le compte jetable.
     super::super::unlink(&ws).await.unwrap();

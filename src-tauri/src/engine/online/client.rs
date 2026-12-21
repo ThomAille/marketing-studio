@@ -186,17 +186,29 @@ pub struct Skipped {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
 pub struct ContentsResult {
     pub added: Vec<String>,
+    /// Les vidéos reprises (une version de plus en ligne).
+    pub updated: Vec<String>,
     pub skipped: Vec<Skipped>,
+    /// Ce qu'une vidéo arrivée n'a pas retrouvé en ligne.
+    pub notes: Vec<Note>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Note {
+    pub id: String,
+    pub lost: Vec<String>,
 }
 
 pub async fn import_contents(base: &str, key: &str, game_id: &str, contents: &[bundle::DeskDraft]) -> Result<ContentsResult> {
     post(format!("{base}/api/desk/import_contents"), Some(key), &serde_json::json!({ "gameId": game_id, "contents": contents }), 300).await
 }
 
-pub async fn import_films(base: &str, key: &str, game_id: &str, films: &[films::DeskFilm]) -> Result<ContentsResult> {
-    post(format!("{base}/api/desk/import_films"), Some(key), &serde_json::json!({ "gameId": game_id, "films": films }), 300).await
+/// `again` : celles qui sont déjà en ligne y redeviennent celles de ce Mac (« Reprendre des vidéos »).
+pub async fn import_films(base: &str, key: &str, game_id: &str, films: &[films::DeskFilm], again: bool) -> Result<ContentsResult> {
+    post(format!("{base}/api/desk/import_films"), Some(key), &serde_json::json!({ "gameId": game_id, "films": films, "again": again }), 300).await
 }
 
 use super::{bundle, films};
