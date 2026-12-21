@@ -117,6 +117,29 @@ fn status_of(game: &Game, st: &State, post: &Post) -> &'static str {
     }
 }
 
+/// Les vidéos de l'atelier qui ne sont une version d'aucun post du calendrier (leur id, leur travail en cours), et combien
+/// en sont une retouche pas encore validée. Lecture seule : « Passer en ligne » s'en sert (online/films.rs).
+pub fn loose(ws: &Workspace, project: &str, posts: &[Post]) -> (Vec<(String, Post)>, usize) {
+    let videos = content::all(ws, project);
+    let contents = Contents::of(posts, &videos);
+    let known: Vec<String> = posts.iter().map(|p| contents.post(&p.id)).collect();
+    let mut out = Vec::new();
+    let mut reworks = 0;
+    for (id, meta) in &videos {
+        let Some(work) = work_or_last(ws, project, id, meta).ok().flatten() else { continue };
+        if known.contains(&contents.atelier(id)) {
+            let saved = meta.post_id.as_ref().and_then(|pid| posts.iter().find(|p| &p.id == pid));
+            reworks += usize::from(!saved.is_some_and(|s| content::same_post(&work, s)));
+        } else if let Ok(post) = serde_json::from_value::<Post>(work) {
+            if !post.scenes.is_empty() {
+                out.push((id.clone(), post));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    (out, reworks)
+}
+
 /// La dernière sortie d'un contenu, hors du post `but`.
 fn last_out(st: &State, project: &str, posts: &[Post], contents: &Contents, root: &str, but: Option<&str>) -> Option<DateTime<Utc>> {
     posts.iter().filter(|p| Some(p.id.as_str()) != but && contents.post(&p.id) == root).filter_map(|p| published_at(st, project, &p.id)).max()

@@ -29,7 +29,7 @@ pub use moment::{is_validated, release, set_moment, unvalidate};
 pub use model::{create_for_model, discard_model_draft, draft_of_model, model_of};
 pub use notes::{add_note, mark_sent, remove_note, NewNote, Note};
 pub use withdraw::withdraw;
-pub use view::{detail, list, CalendarPost, Detail, Listing, Preview, Summary, VersionInfo};
+pub use view::{detail, list, loose, CalendarPost, Detail, Listing, Preview, Summary, VersionInfo};
 
 const MAX_VERSIONS: usize = 60;
 pub const FPS: u32 = 30;

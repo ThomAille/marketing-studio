@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::films::{self, DeskFilm};
 use crate::engine::assets;
 use crate::engine::config::{self, LibraryFolder, VideoDef, Zone};
 use crate::engine::editor::slug;
@@ -71,6 +72,8 @@ pub struct Project {
     /// (nom publié, comme assets.fonts le donne ; fichier).
     pub fonts: Vec<(String, PathBuf)>,
     pub contents: Vec<DeskDraft>,
+    /// Les vidéos du calendrier et de l'atelier, avec leur date.
+    pub films: Vec<DeskFilm>,
     /// Ce qui reste sur ce Mac, en phrases courtes.
     pub stays: Vec<String>,
 }
@@ -114,7 +117,13 @@ fn contents(dir: &Path) -> (Vec<DeskDraft>, usize, usize) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
         let Some(id) = name.strip_suffix(".md").filter(|_| !name.starts_with('.')) else { continue };
         let Ok(text) = fs::read_to_string(&path) else { continue };
-        let (header, body) = parse_draft(&text);
+        let (mut header, body) = parse_draft(&text);
+        // Un vieux post parti sans date notée : le jour de son fichier, plutôt que celui de la copie.
+        if header.get("status").is_some_and(|s| s == "done") && !header.contains_key("published") && !header.contains_key("slot") {
+            if let Some(t) = path.metadata().ok().and_then(|m| m.modified().ok()) {
+                header.insert("published".into(), chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+            }
+        }
         let channel = header.get("channel").map(String::as_str).unwrap_or("");
         // Les modèles ouverts dans l'éditeur sont des brouillons de travail, pas des contenus.
         if header.contains_key("model") {
@@ -236,11 +245,8 @@ pub fn read(ws: &Workspace, id: &str) -> Result<Project> {
         .unwrap_or_default();
 
     let (contents, replies, others) = contents(&dir.join("drafts"));
-    // Compté sur le fichier brut : une vidéo que l'app ne lirait plus reste quand même ici.
-    let videos = read_json(&dir.join("posts.json")).and_then(|v| v.as_array().map(Vec::len)).unwrap_or(0);
-    if videos > 0 {
-        stays.push(format!("{} du calendrier : les vidéos arrivent bientôt en ligne", count(videos, "vidéo", "vidéos")));
-    }
+    let videos = films::read(ws, &game, chrono::Utc::now()).unwrap_or_else(|e| films::Films { stays: vec![format!("les vidéos, illisibles : {e:#}")], ..Default::default() });
+    stays.extend(videos.stays);
     if others > 0 {
         stays.push(format!("{} Reddit, Discord ou d’article", count(others, "brouillon", "brouillons")));
     }
@@ -260,6 +266,7 @@ pub fn read(ws: &Workspace, id: &str) -> Result<Project> {
         media,
         fonts,
         contents,
+        films: videos.list,
         stays,
         doc,
     })

@@ -1,0 +1,229 @@
+//! Les vidéos d'un projet, telles qu'elles partent en ligne : leurs scènes dans le format d'Iris by Nakiros
+//! (@ms/video/film), la légende de chaque réseau, et leur moment. Une vidéo du calendrier n'a pas de date écrite : la file
+//! la lui donne (plan.rs). Elle part donc avec la date qu'elle a dans l'app aujourd'hui, et ne bouge plus une fois en ligne.
+
+use anyhow::Result;
+use chrono::{DateTime, Duration, Utc};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+use super::bundle::count;
+use crate::engine::config::{self, Game, Post, Scene, Studio};
+use crate::engine::moment::{self, When};
+use crate::engine::state::{self, PostState, State, Status};
+use crate::engine::workspace::Workspace;
+use crate::engine::{approval, atelier, captions, plan, templates, time, video_style, voice};
+
+/// Jusqu'où la file donne une date (celle que montre l'app).
+const PLAN_DAYS: i64 = 180;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Net {
+    pub network: String,
+    pub text: String,
+    pub sent: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// Une vidéo prête à partir (apps/api/src/domain/film-import.ts la reçoit).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeskFilm {
+    pub id: String,
+    pub title: String,
+    pub film: Value,
+    pub networks: Vec<Net>,
+    /// draft, ready ou published.
+    pub state: &'static str,
+    /// Millisecondes depuis 1970.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slot_at: Option<i64>,
+    /// stock, now, ou outside : l'app l'a déjà programmée et s'en occupe jusqu'au bout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moment: Option<&'static str>,
+}
+
+/// Les vidéos du projet, et ce qu'elles ne retrouvent pas en ligne, en phrases courtes.
+#[derive(Debug, Clone, Default)]
+pub struct Films {
+    pub list: Vec<DeskFilm>,
+    pub stays: Vec<String>,
+}
+
+pub fn read(ws: &Workspace, game: &Game, now: DateTime<Utc>) -> Result<Films> {
+    let posts = config::load_posts(ws, &game.id)?;
+    let (loose, reworks) = atelier::loose(ws, &game.id, &posts);
+    if posts.is_empty() && loose.is_empty() {
+        return Ok(Films::default());
+    }
+    let studio = config::load_studio(ws)?;
+    let tz = time::parse_tz(&studio.timezone)?;
+    let st = state::load(ws)?;
+    let mut held = game.clone();
+    moment::hold(ws, tz, &mut held);
+    let slots: HashMap<String, DateTime<Utc>> =
+        plan::build_plan(tz, &[(held, posts.clone())], &st, now, now + Duration::days(PLAN_DAYS))?.items.into_iter().map(|i| (i.post_id, i.slot)).collect();
+    let style = video_style::load(ws, &game.id).default;
+
+    let mut out = Films::default();
+    let (mut masked, mut drawn, mut removed) = (Vec::new(), 0, 0);
+    let all = posts.iter().map(|p| (p.id.clone(), p, true)).chain(loose.iter().map(|(id, p)| (id.clone(), p, false)));
+    for (id, post, planned) in all {
+        let entry = st.posts.get(&state::key(&game.id, &post.id)).filter(|_| planned);
+        if entry.and_then(|e| e.status) == Some(Status::Skipped) {
+            removed += 1;
+            continue;
+        }
+        let (mut state, slot, moment) = if planned { leaves(game, &st, post, entry, slots.get(&post.id).copied(), now) } else { ("draft", None, None) };
+        // Une réponse cachée ici se verrait en ligne : elle attend d'être relue, sans perdre sa date.
+        if state != "published" && moment != Some("outside") && gives_away(game, post) {
+            state = "draft";
+            masked.push(format!("« {} »", plain(&post.hook)));
+        }
+        if post.scenes.iter().any(|s| !s.blocks.is_empty()) || post.layout.as_ref().is_some_and(|l| !l.is_empty()) {
+            drawn += 1;
+        }
+        out.list.push(DeskFilm {
+            id,
+            title: Some(post.youtube_title.trim()).filter(|t| !t.is_empty()).map_or_else(|| plain(&post.hook), String::from).chars().take(200).collect(),
+            film: film(game, post, style.as_deref()),
+            networks: networks(&studio, game, post, entry, state == "published"),
+            state,
+            slot_at: slot.map(|t| t.timestamp_millis()),
+            moment,
+        });
+    }
+    if !masked.is_empty() {
+        out.stays.push(format!("le cache qui floute une réponse : à relire en ligne avant de publier {}", masked.join(", ")));
+    }
+    if drawn > 0 {
+        out.stays.push(format!("les blocs de texte et les mises en page posés à la main de {}", count(drawn, "vidéo", "vidéos")));
+    }
+    if reworks > 0 {
+        out.stays.push(count(reworks, "retouche pas validée d’une vidéo du calendrier", "retouches pas validées de vidéos du calendrier"));
+    }
+    if removed > 0 {
+        out.stays.push(count(removed, "vidéo que tu avais retirée", "vidéos que tu avais retirées"));
+    }
+    Ok(out)
+}
+
+/// Son état en ligne, sa date et son moment.
+fn leaves(
+    game: &Game,
+    st: &State,
+    post: &Post,
+    entry: Option<&PostState>,
+    planned: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> (&'static str, Option<DateTime<Utc>>, Option<&'static str>) {
+    let slot = entry.and_then(|e| e.slot);
+    match entry.and_then(|e| e.status) {
+        Some(Status::Published) => return ("published", slot, None),
+        Some(Status::Scheduled) => return ("ready", slot, Some("outside")),
+        // Un envoi raté se reprend à la main.
+        Some(Status::Failed | Status::Skipped) => return ("draft", None, None),
+        None => {}
+    }
+    let state = if game.active && !approval::awaits(game, st, post) { "ready" } else { "draft" };
+    match entry.and_then(|e| e.when) {
+        Some(When::At(t)) if !moment::late(t, now) => (state, Some(t), None),
+        Some(When::Now) if state == "draft" => (state, None, Some("now")),
+        Some(_) => (state, None, Some("stock")),
+        // Dans la file sans créneau devant elle : elle garde sa place en stock.
+        None if state == "ready" && planned.is_none() => (state, None, Some("stock")),
+        None => (state, planned, None),
+    }
+}
+
+/// Une scène montre une image dont une partie est cachée ici, sans demander à la montrer.
+fn gives_away(game: &Game, post: &Post) -> bool {
+    post.scenes.iter().any(|s| s.reveal != Some(true) && game.images.get(&s.image).is_some_and(|d| !d.spoilers.is_empty()))
+}
+
+/// Un texte sans ses astérisques de mise en couleur.
+fn plain(s: &str) -> String {
+    s.replace('*', "").trim().to_string()
+}
+
+/// La légende que l'app écrirait pour ce réseau.
+fn caption(c: &captions::Captions, network: &str) -> String {
+    match network {
+        "instagram" => &c.instagram,
+        "youtube" => &c.youtube_description,
+        "facebook" => &c.facebook,
+        "x" => &c.x,
+        _ => &c.tiktok,
+    }
+    .trim()
+    .to_string()
+}
+
+fn networks(studio: &Studio, game: &Game, post: &Post, entry: Option<&PostState>, published: bool) -> Vec<Net> {
+    let written = captions::build(game, post);
+    let used = entry.map(|e| e.platforms.clone()).filter(|p| !p.is_empty());
+    let list = used.unwrap_or_else(|| game.platforms.clone().unwrap_or_else(|| studio.platforms.clone()));
+    list.into_iter()
+        .map(|network| {
+            let direct = entry.and_then(|e| e.direct.get(&network));
+            let sent = published || direct.is_some_and(|d| d.state == state::DirectState::Published);
+            let url = direct.and_then(|d| d.url.clone()).or_else(|| entry.and_then(|e| e.results.get(&network)).and_then(|r| r.url.clone()));
+            Net {
+                text: caption(&written, &network),
+                published_at: entry.filter(|_| sent).and_then(|e| e.slot.or(e.updated_at)).map(|t| t.timestamp_millis()),
+                url: url.filter(|u| sent && u.starts_with("https://")),
+                network,
+                sent,
+            }
+        })
+        .collect()
+}
+
+/// La vidéo dans le format d'Iris by Nakiros. `style` : le style vidéo du projet (video_style.rs), qui l'emporte sur le
+/// modèle ; ceux de départ existent en ligne sous le même nom, et la transition du modèle s'écrit alors scène par scène.
+fn film(game: &Game, post: &Post, style: Option<&str>) -> Value {
+    let model = templates::of(post);
+    let look = post.style.as_deref().or(style).and_then(templates::find).unwrap_or(model);
+    let speaks = voice::wanted(game, post);
+    let lines = voice::lines(post);
+    let scenes: Vec<Value> = post
+        .scenes
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let enter = templates::transition_of(post, i).or(Some(model.transition).filter(|t| i > 0 && *t != look.transition));
+            json!({
+                "src": s.image,
+                "text": if i == 0 { Some(post.hook.as_str()) } else { s.text.as_deref() }.unwrap_or(""),
+                "at": if s.position.as_deref() == Some("bottom") { "bottom" } else { "top" },
+                "say": lines.get(i).cloned().flatten().filter(|_| speaks || s.say.is_some()).unwrap_or_default(),
+                "seconds": s.seconds,
+                "frame": frame(game, s),
+                "clip": clip(game, s),
+                "enter": enter,
+            })
+        })
+        .collect();
+    json!({ "template": look.id, "scenes": scenes, "end": { "on": true }, "voice": { "on": speaks } })
+}
+
+/// Son cadrage : celui fait à la main, sinon la zone qu'elle nomme ; écrit en entier, en ligne les zones n'ont pas de nom.
+fn frame(game: &Game, s: &Scene) -> Option<Value> {
+    let named = || s.zone.as_ref().and_then(|z| game.images.get(&s.image)?.zones.get(z));
+    let z = s.crop.as_ref().or_else(named)?;
+    Some(json!({ "x": z.x, "y": z.y, "zoom": z.zoom, "fit": if z.fit.as_deref() == Some("contain") { "contain" } else { "cover" } }))
+}
+
+fn clip(game: &Game, s: &Scene) -> Value {
+    let named = || s.moment.as_ref().and_then(|m| game.images.get(&s.image)?.video.as_ref()?.moments.get(m)).map(|m| m.start);
+    json!({ "start": s.start.or_else(named).unwrap_or(0.0), "speed": s.speed.unwrap_or(1.0), "sound": s.sound == Some(true) })
+}
+
+#[cfg(test)]
+#[path = "films_tests.rs"]
+mod tests;

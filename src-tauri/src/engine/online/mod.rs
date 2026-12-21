@@ -6,6 +6,7 @@
 
 pub mod bundle;
 pub mod client;
+pub mod films;
 pub mod job;
 
 use anyhow::Result;

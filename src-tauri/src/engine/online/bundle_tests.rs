@@ -46,7 +46,7 @@ fn reads_everything_that_leaves_and_says_what_stays() {
     draft(&ws, &p, "merci", "channel: comment\nnetwork: instagram", "Merci !");
     draft(&ws, &p, "fil", "channel: reddit\ntitle: Un fil", "Texte");
     draft(&ws, &p, "edition", "channel: instagram\nmodel: annonce", "");
-    fs::write(ws.game_dir(&p).join("posts.json"), r#"[{"id":"v1","pillar":"p","hook":"h","scenes":[],"caption":"c","youtube_title":"t"}]"#).unwrap();
+    fs::write(ws.game_dir(&p).join("posts.json"), r#"[{"id":"v1","pillar":"p","hook":"h","scenes":[],"caption":"c","youtubeTitle":"t"}]"#).unwrap();
 
     let project = read(&ws, &p).unwrap();
     assert_eq!(project.name, "Boutique");
@@ -63,11 +63,11 @@ fn reads_everything_that_leaves_and_says_what_stays() {
     let post = &project.contents[0];
     assert_eq!((post.id.as_str(), post.header["channel"].as_str(), post.body.as_str()), ("bonjour", "linkedin", "Bonjour à tous"));
     assert!(post.design.is_some());
+    assert_eq!(project.films.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["v1"]);
     assert_eq!(
         project.stays,
         [
             "1 visuel dont le fichier n’est plus sur ce Mac",
-            "1 vidéo du calendrier : les vidéos arrivent bientôt en ligne",
             "1 brouillon Reddit, Discord ou d’article",
             "1 réponse aux commentaires",
         ]

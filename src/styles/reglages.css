@@ -154,6 +154,7 @@
 .ol-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
 .ol-chip { margin-left: 6px; height: 19px; font-size: 11px; vertical-align: 1px; }
 .ol-stays { color: var(--fg-faint) !important; }
+.ol-how { justify-self: start; width: fit-content; margin: 6px 0 2px; }
 .ol-warn { color: var(--watch) !important; }
 .ol-limit { margin-bottom: 12px; }
 .ol-run .grow { gap: 6px; }
