@@ -46,6 +46,9 @@ pub struct Candidate {
     clips: usize,
     fonts: usize,
     contents: usize,
+    videos: usize,
+    /// Celles qui ont une date à venir.
+    scheduled: usize,
     stays: Vec<String>,
     online: bool,
     error: Option<String>,
@@ -83,6 +86,8 @@ pub async fn online_overview(state: State<'_, AppState>) -> CmdResult<Overview> 
                     clips: p.media.iter().filter(|m| m.clip).count(),
                     fonts: p.fonts.len(),
                     contents: p.contents.len(),
+                    videos: p.films.len(),
+                    scheduled: p.films.iter().filter(|f| f.state == "ready" && f.slot_at.is_some()).count(),
                     stays: p.stays,
                     online: false,
                     error: None,
@@ -90,7 +95,7 @@ pub async fn online_overview(state: State<'_, AppState>) -> CmdResult<Overview> 
                     name: p.name,
                     color: p.color,
                 },
-                Err(e) => Candidate { name: id.clone(), id, color: "#888888".into(), visuals: 0, clips: 0, fonts: 0, contents: 0, stays: Vec::new(), online: false, error: Some(format!("{e:#}")) },
+                Err(e) => Candidate { name: id.clone(), id, color: "#888888".into(), visuals: 0, clips: 0, fonts: 0, contents: 0, videos: 0, scheduled: 0, stays: Vec::new(), online: false, error: Some(format!("{e:#}")) },
             })
             .collect::<Vec<_>>()
     })

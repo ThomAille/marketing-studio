@@ -14,12 +14,14 @@ type Skipped = { id: string; reason: string };
 type Step = 'waiting' | 'preparing' | 'sending' | 'creating' | 'contents' | 'done' | 'failed';
 type Run = {
   id: string; name: string; step: Step; done: number; total: number;
-  media: number; fonts: number; contents: number; skipped: Skipped[]; stays: string[]; error: string | null; upgrade: boolean;
+  media: number; fonts: number; contents: number; videos: number; skipped: Skipped[]; stays: string[]; error: string | null; upgrade: boolean;
 };
 type Job = { running: boolean; runs: Run[]; expired: boolean };
 type Status = { url: string; account: Account | null; linking: { code: string; url: string } | null; notice: string | null; job: Job | null };
 type Candidate = {
-  id: string; name: string; color: string; visuals: number; clips: number; fonts: number; contents: number;
+  id: string; name: string; color: string; visuals: number; clips: number; fonts: number; contents: number; videos: number;
+  /** Ses vidéos qui ont une date à venir. */
+  scheduled: number;
   stays: string[]; online: boolean; error: string | null;
 };
 type Overview = {
@@ -33,6 +35,8 @@ const O = {
   overviewError: null as string | null,
   /** Les projets cochés ; ceux déjà en ligne ne le sont pas d'office. */
   picked: new Map<string, boolean>(),
+  /** Un projet déjà en ligne : le remplacer, au lieu d'y ajouter ce qui manque. */
+  replace: new Set<string>(),
   busy: false,
   timer: 0,
 };
@@ -97,9 +101,10 @@ const GOES = [
   'Les polices et l’identité visuelle, les mises en page et les modèles',
   'La fiche du projet et sa stratégie',
   'Les contenus : posts, carrousels, images et stories, avec leur état et leur date',
+  'Les vidéos du calendrier et de l’atelier, avec leur date et la légende de chaque réseau (dans l’offre Pro)',
 ];
 const STAYS = [
-  'Les vidéos du calendrier et les montages : elles arrivent bientôt en ligne',
+  'Les montages que Claude a codés pour un projet, et les voix et musiques déjà faites',
   'Les comptes des réseaux : tu les relies à nouveau en ligne',
   'Les conversations avec Iris, les réponses aux commentaires et le Pilote automatique',
 ];
@@ -146,7 +151,7 @@ function limits(o: Overview, chosen: Candidate[]) {
   if (fresh && used.projects + fresh > plan.projects) {
     out.push(`L’offre ${plan.name} comprend ${plural(plan.projects, 'projet', 'projets')}, et ton compte en a déjà ${used.projects} : ${fresh > 1 ? 'les projets en trop seront refusés' : 'ce projet sera refusé'}.`);
   }
-  const photos = chosen.reduce((n, p) => n + p.visuals + p.clips, 0);
+  const photos = chosen.filter((p) => !p.online || O.replace.has(p.id)).reduce((n, p) => n + p.visuals + p.clips, 0);
   if (plan.photos !== null && used.photos + photos > plan.photos) {
     out.push(`L’offre ${plan.name} garde ${plan.photos} photos et clips : ton compte en a ${used.photos}, et ta sélection en ajoute ${photos}.`);
   }
@@ -154,16 +159,24 @@ function limits(o: Overview, chosen: Candidate[]) {
   return `<div class="notice-row ol-limit">${icon('alert', 15)}<span>${out.map(esc).join(' ')}</span><button class="small" data-online="offers">Voir les offres</button></div>`;
 }
 
+/** Déjà en ligne : y ajouter les contenus et les vidéos qui n'y sont pas, ou tout reprendre de ce Mac. */
+function already(p: Candidate) {
+  const all = O.replace.has(p.id);
+  const choice = (v: 'add' | 'replace', label: string) => `<button type="button" class="seg ${(v === 'replace') === all ? 'on' : ''}" aria-pressed="${(v === 'replace') === all}" data-online-how="${v}|${esc(p.id)}">${label}</button>`;
+  return `<span class="segs ol-how" role="group" aria-label="Que faire de la version en ligne">${choice('add', 'Ajouter ce qui manque')}${choice('replace', 'Remplacer')}</span>
+    ${all ? '<small class="ol-warn">Remplace la version en ligne : ce qui y a été fait sur ce projet sera effacé.</small>' : '<small>Ajoute les contenus et les vidéos qui n’y sont pas encore, avec leur date. Rien de ce qui est en ligne ne change.</small>'}`;
+}
+
 function projectRow(p: Candidate) {
   const on = !!O.picked.get(p.id);
-  const counts = [plural(p.visuals, 'visuel', 'visuels'), p.clips ? plural(p.clips, 'clip', 'clips') : '', p.fonts ? plural(p.fonts, 'police', 'polices') : '', plural(p.contents, 'contenu', 'contenus')].filter(Boolean).join(' · ');
+  const counts = [plural(p.visuals, 'visuel', 'visuels'), p.clips ? plural(p.clips, 'clip', 'clips') : '', p.fonts ? plural(p.fonts, 'police', 'polices') : '', plural(p.contents, 'contenu', 'contenus'), p.videos ? `${plural(p.videos, 'vidéo', 'vidéos')}${p.scheduled ? ` dont ${p.scheduled} à venir` : ''}` : ''].filter(Boolean).join(' · ');
   return `<label class="set-row2 ol-project ${p.error ? 'off' : ''}">
       <input type="checkbox" data-online-pick="${esc(p.id)}" ${on ? 'checked' : ''} ${p.error ? 'disabled' : ''} />
       <i class="ol-dot" style="--c:${esc(p.color)}"></i>
       <span class="grow"><b>${esc(p.name)} ${p.online ? '<span class="who-chip ol-chip">Déjà en ligne</span>' : ''}</b>
         <small>${p.error ? esc(p.error) : counts}</small>
         ${p.stays.length ? `<small class="ol-stays">Reste ici : ${p.stays.map(esc).join(' · ')}</small>` : ''}
-        ${p.online && on ? '<small class="ol-warn">Remplace la version en ligne : ce qui y a été fait sur ce projet sera effacé.</small>' : ''}
+        ${p.online && on ? already(p) : ''}
       </span></label>`;
 }
 
@@ -171,7 +184,7 @@ function chooseView(o: Overview) {
   const chosen = o.projects.filter((p) => O.picked.get(p.id) && !p.error);
   const n = chosen.length;
   return `
-    <section class="rsec"><div class="sec-head"><h2>Tes projets</h2><p>Coche ceux à copier. Un projet déjà en ligne n’est remplacé que si tu le coches.</p></div>
+    <section class="rsec"><div class="sec-head"><h2>Tes projets</h2><p>Coche ceux à copier. Un projet déjà en ligne reste tel quel : tu peux y ajouter ce qui manque, ou le remplacer.</p></div>
       ${limits(o, chosen)}
       <div class="card set-list">${o.projects.map(projectRow).join('') || '<p class="pad muted">Aucun projet sur ce Mac.</p>'}</div>
       <div class="ol-acts ol-go"><button class="primary" data-online="copy" ${!n || O.busy ? 'disabled' : ''}>${icon('send', 15)} ${n ? `Copier ${plural(n, 'projet', 'projets')}` : 'Choisis un projet'}</button>
@@ -195,7 +208,7 @@ function runRow(r: Run) {
   const tone = r.step === 'done' ? 'ok' : r.step === 'failed' ? 'warn' : '';
   const busy = !['waiting', 'done', 'failed'].includes(r.step);
   const result =
-    r.step === 'done' ? `${plural(r.media, 'visuel', 'visuels')}${r.fonts ? `, ${plural(r.fonts, 'police', 'polices')}` : ''}, ${plural(r.contents, 'contenu', 'contenus')}`
+    r.step === 'done' ? `${r.media ? `${plural(r.media, 'visuel', 'visuels')}, ` : ''}${r.fonts ? `${plural(r.fonts, 'police', 'polices')}, ` : ''}${plural(r.contents, 'contenu', 'contenus')}${r.videos ? `, ${plural(r.videos, 'vidéo', 'vidéos')}` : ''}`
     : r.step === 'sending' ? `${r.done} sur ${r.total}`
     : '';
   return `<div class="set-row2 ol-run">
@@ -257,6 +270,7 @@ async function act(what: string) {
     O.status = await invoke<Status>('online_unlink');
     O.overview = null;
     O.picked.clear();
+    O.replace.clear();
     notify('L’app n’est plus reliée à Iris by Nakiros');
   });
   if (what === 'open' && s) return void openUrl(s.account?.url ?? s.url);
@@ -268,7 +282,7 @@ async function act(what: string) {
     await loadOverview();
   });
   if (what === 'copy' && O.overview) {
-    const projects = O.overview.projects.filter((p) => O.picked.get(p.id) && !p.error).map((p) => ({ id: p.id, replace: p.online }));
+    const projects = O.overview.projects.filter((p) => O.picked.get(p.id) && !p.error).map((p) => ({ id: p.id, replace: p.online && O.replace.has(p.id), complete: p.online && !O.replace.has(p.id) }));
     return run(async () => void (O.status = await invoke<Status>('online_copy', { projects })));
   }
 }
@@ -279,6 +293,15 @@ export function initOnline(root: HTMLElement, toast: typeof notify, rerender: ()
   redraw = rerender;
   visible = isShown;
   root.addEventListener('click', (ev) => {
+    const how = (ev.target as HTMLElement).closest<HTMLElement>('[data-online-how]');
+    if (how) {
+      // Dans l'étiquette de la case à cocher : ce clic ne la décoche pas.
+      ev.preventDefault();
+      const [what, id] = how.dataset.onlineHow!.split('|') as [string, string];
+      if (what === 'replace') O.replace.add(id);
+      else O.replace.delete(id);
+      return redraw();
+    }
     const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-online]');
     if (!b || (b as HTMLButtonElement).disabled) return;
     ev.preventDefault();

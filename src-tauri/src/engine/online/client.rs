@@ -195,4 +195,8 @@ pub async fn import_contents(base: &str, key: &str, game_id: &str, contents: &[b
     post(format!("{base}/api/desk/import_contents"), Some(key), &serde_json::json!({ "gameId": game_id, "contents": contents }), 300).await
 }
 
-use super::bundle;
+pub async fn import_films(base: &str, key: &str, game_id: &str, films: &[films::DeskFilm]) -> Result<ContentsResult> {
+    post(format!("{base}/api/desk/import_films"), Some(key), &serde_json::json!({ "gameId": game_id, "films": films }), 300).await
+}
+
+use super::{bundle, films};

@@ -30,6 +30,7 @@ fn workspace() -> (Workspace, String) {
     fs::create_dir_all(&drafts).unwrap();
     fs::write(drafts.join("bonjour.md"), "---\nchannel: linkedin\ntitle: Bonjour\nstatus: draft\n---\n\nBonjour à tous\n").unwrap();
     fs::write(drafts.join("fil.md"), "---\nchannel: reddit\ntitle: Un fil\n---\n\nTexte\n").unwrap();
+    fs::write(ws.game_dir(&project).join("posts.json"), r#"[{"id":"visite","pillar":"p","hook":"La visite","scenes":[{"image":"vitrine"}],"caption":"Venez","youtubeTitle":"La visite"}]"#).unwrap();
     (ws, project)
 }
 
@@ -64,12 +65,15 @@ async fn copies_a_project_into_a_new_account() {
     assert_eq!(super::super::linked(&ws).unwrap().0.email, email);
 
     // Copier.
-    start(&ws, vec![Wanted { id: p.clone(), replace: false }]).unwrap();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false }]).unwrap();
     wait_for("la copie", || !running()).await;
     let run = current().unwrap().runs.remove(0);
     assert_eq!(run.step, "done", "{run:?}");
     assert_eq!((run.media, run.contents, run.skipped.len()), (2, 1, 0), "{run:?}");
-    assert_eq!(run.stays, ["1 brouillon Reddit, Discord ou d’article"]);
+    // Un compte neuf est en Gratuit : sa vidéo ne part pas, c'est dit, et le reste est copié.
+    assert_eq!(run.stays[0], "1 brouillon Reddit, Discord ou d’article");
+    assert!(run.stays[1].starts_with("1 vidéo : Les vidéos") && run.stays[1].contains("offre Pro"), "{run:?}");
+    assert!(run.upgrade && run.videos == 0);
 
     // En ligne : le projet, ses deux visuels (la vitrine réduite à 2400 px), son post.
     let projects: Value = call("/api/projects", json!({})).await.unwrap().json().await.unwrap();
@@ -80,11 +84,19 @@ async fn copies_a_project_into_a_new_account() {
 
     // Une seconde fois sans remplacer : refusé avant le moindre envoi.
     clear();
-    start(&ws, vec![Wanted { id: p.clone(), replace: false }]).unwrap();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: false }]).unwrap();
     wait_for("le refus", || !running()).await;
     let again = current().unwrap().runs.remove(0);
     assert_eq!(again.step, "failed");
     assert!(again.error.as_deref().unwrap_or("").contains("déjà en ligne"), "{again:?}");
+
+    // « Ajouter ce qui manque » : le projet en ligne reste, un nouveau brouillon le rejoint.
+    clear();
+    fs::write(ws.game_dir(&p).join("drafts/bonsoir.md"), "---\nchannel: linkedin\ntitle: Bonsoir\nstatus: draft\n---\n\nBonsoir\n").unwrap();
+    start(&ws, vec![Wanted { id: p.clone(), replace: false, complete: true }]).unwrap();
+    wait_for("l’ajout", || !running()).await;
+    let more = current().unwrap().runs.remove(0);
+    assert_eq!((more.step, more.media, more.contents, more.skipped.len()), ("done", 0, 1, 0), "{more:?}");
 
     // Délier, puis supprimer le compte jetable.
     super::super::unlink(&ws).await.unwrap();

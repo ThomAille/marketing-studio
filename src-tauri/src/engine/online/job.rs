@@ -15,6 +15,8 @@ use crate::engine::workspace::Workspace;
 const PARALLEL: usize = 4;
 /// Contenus par envoi (le site en prend 500 au plus).
 const CONTENTS_PER_CALL: usize = 200;
+/// Vidéos par envoi (100 au plus).
+const FILMS_PER_CALL: usize = 25;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +25,9 @@ pub struct Wanted {
     /// Écraser le projet du même nom déjà en ligne.
     #[serde(default)]
     pub replace: bool,
+    /// Garder le projet déjà en ligne, et n'y ajouter que les contenus qu'il n'a pas.
+    #[serde(default)]
+    pub complete: bool,
 }
 
 /// Où en est un projet. `step` : waiting, preparing, sending, creating, contents, done, failed.
@@ -37,9 +42,10 @@ pub struct Run {
     pub media: usize,
     pub fonts: usize,
     pub contents: usize,
+    pub videos: usize,
     /// Ce qui n'est pas parti, et pourquoi (visuels, contenus).
     pub skipped: Vec<Skipped>,
-    /// Ce qui reste sur ce Mac par nature (vidéos, réponses aux commentaires…).
+    /// Ce qui reste sur ce Mac par nature (réponses aux commentaires, brouillons Reddit…).
     pub stays: Vec<String>,
     pub error: Option<String>,
     /// Le refus vient d'une limite de l'offre : la page propose de voir les offres.
@@ -104,6 +110,7 @@ pub fn start(ws: &Workspace, wanted: Vec<Wanted>) -> Result<()> {
                 media: 0,
                 fonts: 0,
                 contents: 0,
+                videos: 0,
                 skipped: Vec::new(),
                 stays: Vec::new(),
                 error: None,
@@ -166,15 +173,37 @@ async fn copy(ws: &Workspace, base: &str, key: &str, w: &Wanted, i: usize) -> Re
     update(i, |r| {
         r.name = project.name.clone();
         r.stays = project.stays.clone();
-        r.total = project.media.len() + project.fonts.len();
+        r.total = if w.complete { 0 } else { project.media.len() + project.fonts.len() };
     });
+    // « Ajouter ce qui manque » : le projet, ses visuels et ce qui a été fait en ligne restent tels quels.
+    if !w.complete {
+        create(ws, base, key, &project, w.replace, i).await?;
+    }
+
+    update(i, |r| r.step = "contents");
+    let mut added = 0;
+    for part in project.contents.chunks(CONTENTS_PER_CALL) {
+        let out = client::import_contents(base, key, &project.id, part).await?;
+        added += out.added.len();
+        update(i, |r| {
+            r.contents = added;
+            r.skipped.extend(out.skipped.into_iter().filter(|s| s.reason != "déjà là"));
+        });
+    }
+    send_films(base, key, &project, i).await?;
+    update(i, |r| r.step = "done");
+    Ok(())
+}
+
+/// Le projet lui-même : ses fichiers, puis sa création en ligne.
+async fn create(ws: &Workspace, base: &str, key: &str, project: &Project, replace: bool, i: usize) -> Result<()> {
     // Avant le moindre envoi : la place dans l'offre, et un projet du même nom.
-    client::check(base, key, &project.id, project.media.len(), w.replace).await?;
+    client::check(base, key, &project.id, project.media.len(), replace).await?;
 
     let scratch = Scratch(ws.tmp().join(format!("en-ligne-{}-{}", project.id, std::process::id())));
     std::fs::create_dir_all(&scratch.0)?;
     update(i, |r| r.step = "sending");
-    let paths = send_media(base, key, &project, &scratch.0, i).await?;
+    let paths = send_media(base, key, project, &scratch.0, i).await?;
     let mut fonts = Vec::new();
     for (name, file) in &project.fonts {
         let mime = bundle::mime_of(file).filter(|m| m.starts_with("font/")).unwrap_or("font/ttf");
@@ -189,23 +218,41 @@ async fn copy(ws: &Workspace, base: &str, key: &str, w: &Wanted, i: usize) -> Re
     }
 
     update(i, |r| r.step = "creating");
-    client::import_project(base, key, &bundle::payload(&project, &paths, &fonts, w.replace)).await?;
+    client::import_project(base, key, &bundle::payload(project, &paths, &fonts, replace)).await?;
     update(i, |r| {
         r.media = paths.iter().flatten().count();
         r.fonts = fonts.len();
     });
+    Ok(())
+}
 
-    update(i, |r| r.step = "contents");
+/// Ses vidéos, avec leur date. Une offre qui ne les comprend pas n'arrête rien : le reste est copié, et c'est dit.
+async fn send_films(base: &str, key: &str, project: &Project, i: usize) -> Result<()> {
     let mut added = 0;
-    for part in project.contents.chunks(CONTENTS_PER_CALL) {
-        let out = client::import_contents(base, key, &project.id, part).await?;
+    for part in project.films.chunks(FILMS_PER_CALL) {
+        let out = match client::import_films(base, key, &project.id, part).await {
+            Ok(out) => out,
+            Err(e) => {
+                let status = client::refused(&e).map(|r| r.status);
+                let left = bundle::count(project.films.len() - added, "vidéo", "vidéos");
+                let why = match status {
+                    Some(402) => format!("{e:#}"),
+                    Some(404) => "la version en ligne ne les prend pas encore".into(),
+                    _ => return Err(e),
+                };
+                update(i, |r| {
+                    r.stays.push(format!("{left} : {why}"));
+                    r.upgrade = status == Some(402);
+                });
+                return Ok(());
+            }
+        };
         added += out.added.len();
         update(i, |r| {
-            r.contents = added;
+            r.videos = added;
             r.skipped.extend(out.skipped.into_iter().filter(|s| s.reason != "déjà là"));
         });
     }
-    update(i, |r| r.step = "done");
     Ok(())
 }
 
