@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::bundle::{self, Medium, Project};
 use super::client::{self, Extra, Skipped};
+use super::films::{self, DeskFilm};
 use crate::engine::journal::Logger;
 use crate::engine::workspace::Workspace;
 
@@ -190,7 +191,11 @@ async fn copy(ws: &Workspace, base: &str, key: &str, w: &Wanted, i: usize) -> Re
             r.skipped.extend(out.skipped.into_iter().filter(|s| s.reason != "déjà là"));
         });
     }
-    send_films(base, key, &project, i).await?;
+    let list = if w.complete { films::onto_old_pictures(&project.films) } else { project.films.clone() };
+    let sent = send_films(base, key, &project.id, &list, i).await?;
+    if let Some(note) = films::to_reread(&list, &sent).filter(|_| w.complete) {
+        update(i, |r| r.stays.push(note));
+    }
     update(i, |r| r.step = "done");
     Ok(())
 }
@@ -226,15 +231,15 @@ async fn create(ws: &Workspace, base: &str, key: &str, project: &Project, replac
     Ok(())
 }
 
-/// Ses vidéos, avec leur date. Une offre qui ne les comprend pas n'arrête rien : le reste est copié, et c'est dit.
-async fn send_films(base: &str, key: &str, project: &Project, i: usize) -> Result<()> {
-    let mut added = 0;
-    for part in project.films.chunks(FILMS_PER_CALL) {
-        let out = match client::import_films(base, key, &project.id, part).await {
+/// Ses vidéos, avec leur date ; rend celles qui sont arrivées. Une offre qui ne les comprend pas n'arrête rien : le reste est copié, et c'est dit.
+async fn send_films(base: &str, key: &str, project: &str, films: &[DeskFilm], i: usize) -> Result<Vec<String>> {
+    let mut added = Vec::new();
+    for part in films.chunks(FILMS_PER_CALL) {
+        let out = match client::import_films(base, key, project, part).await {
             Ok(out) => out,
             Err(e) => {
                 let status = client::refused(&e).map(|r| r.status);
-                let left = bundle::count(project.films.len() - added, "vidéo", "vidéos");
+                let left = bundle::count(films.len() - added.len(), "vidéo", "vidéos");
                 let why = match status {
                     Some(402) => format!("{e:#}"),
                     Some(404) => "la version en ligne ne les prend pas encore".into(),
@@ -244,16 +249,16 @@ async fn send_films(base: &str, key: &str, project: &Project, i: usize) -> Resul
                     r.stays.push(format!("{left} : {why}"));
                     r.upgrade = status == Some(402);
                 });
-                return Ok(());
+                return Ok(added);
             }
         };
-        added += out.added.len();
+        added.extend(out.added);
         update(i, |r| {
-            r.videos = added;
+            r.videos = added.len();
             r.skipped.extend(out.skipped.into_iter().filter(|s| s.reason != "déjà là"));
         });
     }
-    Ok(())
+    Ok(added)
 }
 
 /// Prépare et envoie les visuels, `PARALLEL` à la fois. Un visuel que le site ne prend pas est passé (et dit) ;

@@ -46,6 +46,21 @@ pub struct DeskFilm {
     /// stock, now, ou outside : l'app l'a déjà programmée et s'en occupe jusqu'au bout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moment: Option<&'static str>,
+    /// Une de ses images cache une réponse qu'elle ne montre pas, et elle n'est pas encore partie.
+    #[serde(skip)]
+    pub masked: bool,
+}
+
+/// « Ajouter ce qui manque » ne renvoie pas les visuels : une image déjà en ligne n'a peut-être pas son cache. La vidéo
+/// qui en dépend attend alors d'être relue, sans perdre sa date.
+pub fn onto_old_pictures(films: &[DeskFilm]) -> Vec<DeskFilm> {
+    films.iter().cloned().map(|f| DeskFilm { state: if f.masked { "draft" } else { f.state }, ..f }).collect()
+}
+
+/// Ce qu'on dit de celles qui viennent d'arriver ainsi.
+pub fn to_reread(films: &[DeskFilm], added: &[String]) -> Option<String> {
+    let names: Vec<String> = films.iter().filter(|f| f.masked && added.contains(&f.id)).map(|f| format!("« {} »", f.title)).collect();
+    (!names.is_empty()).then(|| format!("le flou d’une réponse, si l’image était déjà en ligne : à vérifier avant de publier {}", names.join(", ")))
 }
 
 /// Les vidéos du projet, et ce qu'elles ne retrouvent pas en ligne, en phrases courtes.
@@ -71,7 +86,7 @@ pub fn read(ws: &Workspace, game: &Game, now: DateTime<Utc>) -> Result<Films> {
     let style = video_style::load(ws, &game.id).default;
 
     let mut out = Films::default();
-    let (mut masked, mut drawn, mut removed) = (Vec::new(), 0, 0);
+    let (mut drawn, mut removed) = (0, 0);
     let all = posts.iter().map(|p| (p.id.clone(), p, true)).chain(loose.iter().map(|(id, p)| (id.clone(), p, false)));
     for (id, post, planned) in all {
         let entry = st.posts.get(&state::key(&game.id, &post.id)).filter(|_| planned);
@@ -79,12 +94,7 @@ pub fn read(ws: &Workspace, game: &Game, now: DateTime<Utc>) -> Result<Films> {
             removed += 1;
             continue;
         }
-        let (mut state, slot, moment) = if planned { leaves(game, &st, post, entry, slots.get(&post.id).copied(), now) } else { ("draft", None, None) };
-        // Une réponse cachée ici se verrait en ligne : elle attend d'être relue, sans perdre sa date.
-        if state != "published" && moment != Some("outside") && gives_away(game, post) {
-            state = "draft";
-            masked.push(format!("« {} »", plain(&post.hook)));
-        }
+        let (state, slot, moment) = if planned { leaves(game, &st, post, entry, slots.get(&post.id).copied(), now) } else { ("draft", None, None) };
         if post.scenes.iter().any(|s| !s.blocks.is_empty()) || post.layout.as_ref().is_some_and(|l| !l.is_empty()) {
             drawn += 1;
         }
@@ -96,10 +106,8 @@ pub fn read(ws: &Workspace, game: &Game, now: DateTime<Utc>) -> Result<Films> {
             state,
             slot_at: slot.map(|t| t.timestamp_millis()),
             moment,
+            masked: state != "published" && moment != Some("outside") && gives_away(game, post),
         });
-    }
-    if !masked.is_empty() {
-        out.stays.push(format!("le cache qui floute une réponse : à relire en ligne avant de publier {}", masked.join(", ")));
     }
     if drawn > 0 {
         out.stays.push(format!("les blocs de texte et les mises en page posés à la main de {}", count(drawn, "vidéo", "vidéos")));
@@ -141,7 +149,7 @@ fn leaves(
     }
 }
 
-/// Une scène montre une image dont une partie est cachée ici, sans demander à la montrer.
+/// Une scène montre une image dont une partie est cachée, sans demander à la montrer.
 fn gives_away(game: &Game, post: &Post) -> bool {
     post.scenes.iter().any(|s| s.reveal != Some(true) && game.images.get(&s.image).is_some_and(|d| !d.spoilers.is_empty()))
 }
@@ -197,7 +205,7 @@ fn film(game: &Game, post: &Post, style: Option<&str>) -> Value {
         .enumerate()
         .map(|(i, s)| {
             let enter = templates::transition_of(post, i).or(Some(model.transition).filter(|t| i > 0 && *t != look.transition));
-            json!({
+            let mut scene = json!({
                 "src": s.image,
                 "text": if i == 0 { Some(post.hook.as_str()) } else { s.text.as_deref() }.unwrap_or(""),
                 "at": if s.position.as_deref() == Some("bottom") { "bottom" } else { "top" },
@@ -206,7 +214,12 @@ fn film(game: &Game, post: &Post, style: Option<&str>) -> Value {
                 "frame": frame(game, s),
                 "clip": clip(game, s),
                 "enter": enter,
-            })
+            });
+            // Ce que ses images cachent part avec la médiathèque (bundle.rs) ; la scène qui donne la réponse le dit ici.
+            if s.reveal == Some(true) {
+                scene["reveal"] = json!(true);
+            }
+            scene
         })
         .collect();
     json!({ "template": look.id, "scenes": scenes, "end": { "on": true }, "voice": { "on": speaks } })

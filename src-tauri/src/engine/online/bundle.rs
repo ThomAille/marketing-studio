@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use super::films::{self, DeskFilm};
 use crate::engine::assets;
-use crate::engine::config::{self, LibraryFolder, VideoDef, Zone};
+use crate::engine::config::{self, LibraryFolder, Rect, VideoDef, Zone};
 use crate::engine::editor::slug;
 use crate::engine::media::{self, video};
 use crate::engine::workspace::Workspace;
@@ -37,6 +37,8 @@ pub struct Medium {
     pub size: Option<(u32, u32)>,
     pub description: String,
     pub zones: BTreeMap<String, Zone>,
+    /// Les parties qui donnent une réponse, floutées dans ses vidéos.
+    pub hidden: Vec<Rect>,
     pub kind: Option<String>,
     pub usable: bool,
     pub video: Option<VideoDef>,
@@ -186,6 +188,7 @@ pub fn read(ws: &Workspace, id: &str) -> Result<Project> {
             source,
             description: def.description.clone(),
             zones: def.zones.clone(),
+            hidden: def.spoilers.clone(),
             kind: def.kind.clone(),
             usable: def.usable != Some(false),
             video: def.video.clone(),
@@ -206,6 +209,7 @@ pub fn read(ws: &Workspace, id: &str) -> Result<Project> {
             file: c.file,
             description: card.and_then(|c| c.description.clone()).unwrap_or_default(),
             zones: BTreeMap::new(),
+            hidden: Vec::new(),
             kind: None,
             usable: true,
             video: None,
@@ -379,6 +383,7 @@ pub fn payload(p: &Project, paths: &[Option<String>], fonts: &[(String, String)]
                 "path": path.as_ref()?,
                 "description": m.description,
                 "zones": m.zones,
+                "hidden": m.hidden,
                 "kind": m.kind,
                 "usable": m.usable,
                 "video": m.video,

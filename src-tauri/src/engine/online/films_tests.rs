@@ -137,26 +137,33 @@ fn scenes_keep_their_words_frame_and_clip() {
 }
 
 #[test]
-fn a_hidden_answer_is_never_shown_by_the_copy() {
+fn a_hidden_answer_leaves_ready_and_only_its_scene_shows_it() {
     let mut g = evenings();
     g.images.insert("reponse".into(), ImageDef { spoilers: vec![Rect { x: 0.0, y: 0.1, w: 1.0, h: 0.2 }], ..Default::default() });
     let scene = |reveal| Scene { image: "reponse".into(), reveal, ..Default::default() };
     let (mut hides, mut shows, mut blocks) = (post("enigme"), post("solution"), post("blocs"));
     hides.scenes = vec![scene(None)];
-    shows.scenes = vec![scene(Some(true))];
+    shows.scenes = vec![scene(Some(false)), scene(Some(true))];
     blocks.scenes[0].blocks = vec![Element::default()];
     let ws = workspace("cache", &g, &[hides, shows, blocks], &[]);
     let out = read(&ws, &g, now()).unwrap();
     assert_eq!(
         out.list.iter().map(row).collect::<Vec<_>>(),
-        [("enigme", "draft", Some(at(21, 17)), None), ("solution", "ready", Some(at(22, 17)), None), ("blocs", "ready", Some(at(23, 17)), None)]
+        [("enigme", "ready", Some(at(21, 17)), None), ("solution", "ready", Some(at(22, 17)), None), ("blocs", "ready", Some(at(23, 17)), None)]
     );
+    // Le cache part avec l'image : la scène qui la montre est la seule à le dire.
+    let reveals = |i: usize| out.list[i].film["scenes"].as_array().unwrap().iter().map(|s| s.get("reveal").cloned()).collect::<Vec<_>>();
+    assert_eq!((reveals(0), reveals(1)), (vec![None], vec![None, Some(json!(true))]));
+    assert_eq!(out.stays, ["les blocs de texte et les mises en page posés à la main de 1 vidéo"]);
+
+    // Sans renvoyer les visuels : l'énigme attend d'être relue, avec sa date ; c'est dit si elle vient d'arriver.
+    let list = onto_old_pictures(&out.list);
     assert_eq!(
-        out.stays,
-        [
-            "le cache qui floute une réponse : à relire en ligne avant de publier « Accroche »",
-            "les blocs de texte et les mises en page posés à la main de 1 vidéo"
-        ]
+        list.iter().map(row).collect::<Vec<_>>(),
+        [("enigme", "draft", Some(at(21, 17)), None), ("solution", "draft", Some(at(22, 17)), None), ("blocs", "ready", Some(at(23, 17)), None)]
     );
+    assert_eq!(to_reread(&list, &["blocs".into()]), None);
+    let note = to_reread(&list, &["enigme".into(), "blocs".into()]).unwrap();
+    assert!(note.ends_with(&format!("à vérifier avant de publier « {} »", list[0].title)), "{note}");
     let _ = fs::remove_dir_all(&ws.root);
 }
